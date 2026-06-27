@@ -2,8 +2,16 @@
 
 **Date:** 2026-06-27
 **Origin:** GitHub strategy hunt (`GITHUB_HUNT_REPORT.md`) → the one candidate that cleared every gate.
-**Status:** Fully validated in research. **NOT deployed.** Live portfolio untouched. This is a
-candidate for `add-module` only if/when the user explicitly chooses to deploy it.
+**Status:** **INTEGRATED into the live Python book 2026-06-27** (user-approved) as `USTEC_ORB_Long`
++ `US500_ORB_Long`, RR5 / 1.25×ATR / **20-bar hold** / 0.25% risk each. New book: **PF 1.55, MaxDD
+−30.2% (down from −30.9%), N 15,449.** MQL5 EA `Indices_ORB_Session_Breakout_EA.mq5` built + headless
+parity-proven (count within 0.5% of Python). **Not yet on the VPS** (user's manual migrate step).
+
+**Hold = 20 (5h) is deliberate — a 7th gate.** A time-stop sweep showed longer holds earn MORE
+standalone avgR (48-bar/12h = 0.170 vs 0.136) but go overnight and LOSE the negative book-correlation
+that is ORB's entire value → the 12h variant WORSENED portfolio DD (−30.9%→−33.2%) and dropped Ret/DD
+below baseline. So the hold is fixed at 20 to keep ORB intraday and uncorrelated. Standalone-optimal
+≠ portfolio-optimal.
 
 ---
 

@@ -32,18 +32,18 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-27 to the Book C portfolio (gold EMA20-reclaim RR8.8 +
-# InsideBreakout, USTEC D1EMA50-hours reclaim + NR7-short re-added at 0.10% each).
-# The prior baseline (captured 2026-06-24, pre-Book-C) was intentionally
-# superseded — Book C deliberately changed portfolio_trades.csv. Verified output:
-# PF 1.61, SumR ~5,963R, MaxDD ~-30.9%, N 12,895.
+# RE-BASELINED 2026-06-27 to the ORB-integrated book: added USTEC_ORB_Long +
+# US500_ORB_Long (US-session opening-range breakout, RR5, 1.25xATR, 20-bar hold,
+# 0.25% ea) on top of Book C. Deliberate change (the GitHub-hunt edge that cleared
+# all gates). Verified output: PF 1.55, MaxDD -30.2% (down from -30.9%), N 15,449.
+# (Prior baseline was Book C: PF 1.61, N 12,895.)
 BASELINE = {
-    "portfolio_trades.csv": "4BD7255FFBD8E00B1DC09565F3B4CC338DB5ED6E08298E09605628590382B567",
-    "portfolio_equity.csv": "9F20759012C5441E4011209127973D28F775C65197423DB4A4DDBFF75387672E",
+    "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
+    "portfolio_equity.csv": "0AFF7D1CB64163E1496943457C506AE04B58DCE1D0E11507E197EA88CB4C3FA4",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "94F48FA5C1C834C8974F0C71C76AE9AEAF99832D2EFE71C7BF28D5C36F4D6C27"
+REPORT_NO_TS_BASELINE = "363BCD424A204DF80980D154FA6A5D8BFB6BD0D7ECED5636B51931CD67F79EE3"
 
 
 def _sha256_bytes(path):

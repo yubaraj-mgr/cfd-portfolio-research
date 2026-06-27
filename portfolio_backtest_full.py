@@ -927,6 +927,42 @@ COST_LEVELS = [0.05, 0.08, 0.10, 0.12, 0.15, 0.20]
 RISK_LEVELS  = [0.5, 1.0, 1.5, 2.0]
 
 
+def build_orb_indices_trades() -> list[dict]:
+    """
+    US-session Opening-Range Breakout — long only, indices (USTEC + US500).
+    Added 2026-06-27 from the GitHub strategy hunt (the one candidate that cleared every gate:
+    screening, session-window robustness, redundancy, portfolio impact, RR sweep, stop sweep).
+
+    OR     = high of the M15 bars in 16:00-17:00 server time (the US cash open, located
+             empirically — range spikes ~2.2x there).
+    Entry  = during 17:00-21:00, an M15 bar CLOSES above the OR high -> next-bar open, LONG,
+             one trade per day, no overlap.
+    Stop   = 1.25 x ATR14 (M15).   Target = RR 5.   max_hold = 20 M15 bars (5h, INTRADAY).
+
+    HOLD STAYS AT 20 (5h): longer holds earn more standalone avgR but go overnight and LOSE the
+    negative book-correlation (-0.18/-0.24) that is ORB's entire value -> 12h test WORSENED
+    portfolio DD -30.9%->-33.2%. Thin standalone (~35% win, PF ~1.1); valuable as an intraday
+    DIVERSIFIER (the portfolio-impact test cut MaxDD -30.9%->-30.2% and lifted Ret/DD 193->210
+    at 0.25% risk). Mirrors MQL5 Indices_ORB_Session_Breakout_EA (MT5 count parity <0.5%).
+    See research/github_hunt/ORB_EDGE_REPORT.md.
+    """
+    all_trades = []
+    for sym in ["USTEC.a", "US500.a"]:
+        h = _read_csv(CANDLE_2018 / f"{sym}_M15.csv")
+        h["atr14"] = _atr(h, 14)
+        h["date_"] = h["dt"].dt.date
+        h["tod"]   = h["dt"].dt.hour * 60 + h["dt"].dt.minute
+        in_or = (h["tod"] >= 16 * 60) & (h["tod"] < 17 * 60)
+        in_bo = (h["tod"] >= 17 * 60) & (h["tod"] < 21 * 60)
+        orh   = h[in_or].groupby("date_")["high"].max()
+        h["orh"] = h["date_"].map(orh)
+        sig = in_bo & h["orh"].notna() & (h["close"] > h["orh"])
+        mod = f"{sym.split('.')[0]}_ORB_Long"
+        all_trades.extend(sim(h, sig, +1, lambda r: max(1.25 * float(r["atr14"]), 1e-6),
+                              5.0, 20, sym, mod, one_per_day=True, allow_overlap=False))
+    return all_trades
+
+
 # ────────────────────────────── MAIN ──────────────────────────────────────────
 
 def main():
@@ -969,6 +1005,14 @@ def main():
     us500_t = build_us500_trades()
     all_trades.extend(us500_t)
     print(f"  US500 trades: {len(us500_t)}")
+
+    # ORB ADDED 2026-06-27 — US-session opening-range breakout (long, USTEC+US500), the one
+    # GitHub-hunt candidate that cleared all gates. Intraday diversifier (negatively correlated
+    # with the book -> cuts MaxDD). 0.25% risk each. See build_orb_indices_trades / ORB_EDGE_REPORT.md.
+    print("── Indices ORB (US-session opening-range breakout, long, USTEC+US500, 0.25% ea) ──")
+    orb_t = build_orb_indices_trades()
+    all_trades.extend(orb_t)
+    print(f"  ORB trades: {len(orb_t)}")
 
     print("── XAUUSD 3-Module System (InsideBreakout + EMA20_Reclaim + H4Bull_EMA20, RR=7) ──")
     xau_t = build_xauusd_trades()

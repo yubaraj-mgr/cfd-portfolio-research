@@ -48,7 +48,7 @@ def build_orb(sym):
     sig = in_bo & h["_orh"].notna() & (h["close"] > h["_orh"])
     mod = f"{sym.split('.')[0]}_ORB_Long"
     return pbf.sim(h, sig, +1, lambda r: max(1.25 * float(r["atr14"]), 1e-6),
-                   5.0, 20, sym, mod, one_per_day=True, allow_overlap=False)
+                   5.0, 20, sym, mod, one_per_day=True, allow_overlap=False)   # 5h hold (intraday)
 
 
 def run(trades, extra_risk):

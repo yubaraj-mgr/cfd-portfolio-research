@@ -22,6 +22,8 @@ MODULE_META = {
     "USTEC_NR7_Short":        ("USTEC.a",  "short",  0, True),
     "US500_PDL_Sweep":        ("US500.a",  "long",  24, False),
     "US500_NR7_Short":        ("US500.a",  "short",  0, True),
+    "USTEC_ORB_Long":         ("USTEC.a",  "long",  20, False),   # M15 ORB (5h hold, intraday)
+    "US500_ORB_Long":         ("US500.a",  "long",  20, False),   # M15 ORB (5h hold, intraday)
     "XAUUSD_InsideBreakout":  ("XAUUSD.a", "long",   0, True),
     "XAUUSD_EMA20_Reclaim":   ("XAUUSD.a", "long",   0, True),
     "BTC_EMA50_Long":         ("BTCUSD.a", "long",  48, False),
@@ -42,6 +44,8 @@ MODULE_RISK_PCT = {
     "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
     "XAUUSD_InsideBreakout":       0.52,
     "US500_NR7_Short":             0.17,
+    "USTEC_ORB_Long":              0.25,   # ORB diversifier — best Ret/DD in the portfolio-impact test
+    "US500_ORB_Long":              0.25,
     "USTEC_NR7_Short":             0.10,   # was 0.16 — small risk for the thin re-add
     "USDJPY_Long":                 0.68,
     "AUDJPY_Long":                 0.42,
