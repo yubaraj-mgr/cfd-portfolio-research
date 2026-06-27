@@ -42,5 +42,6 @@ desktop.ini
 # Local one-time helper (writes your personal Telegram creds to .env) — never track.
 setup_telegram.py
 
-# Research-hunt deliverable CSV — track despite the global *.csv ignore.
+# Research-hunt deliverable CSVs — track despite the global *.csv ignore.
 !research/github_hunt/GITHUB_IDEA_SHORTLIST.csv
+!TRADINGVIEW_STRATEGY_SHORTLIST.csv
