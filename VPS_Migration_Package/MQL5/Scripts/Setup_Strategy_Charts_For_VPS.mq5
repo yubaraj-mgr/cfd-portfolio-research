@@ -11,6 +11,7 @@ input bool IncludeIndividualJpyEAs = false;   // default false: JPY_ThreePair al
 input bool UseRiskPercentForAll = false;       // default false: each strategy uses its OWN locked per-module risk %
 input double RiskPercentForAll = 0.5;          // only used if UseRiskPercentForAll = true
 input int PauseBetweenChartsMs = 700;
+input bool CloseExistingChartsFirst = true;  // close other open charts first => clean rebuild, no duplicate EAs
 
 #define PORTFOLIO_RISK_GLOBAL "PortfolioRiskPercentForAll"
 #define PORTFOLIO_RISK_FILE   "portfolio_risk_percent.txt"
@@ -23,36 +24,27 @@ struct SetupItem
 
 bool OpenAndApply(const string symbol, const string template_name)
 {
-   long chart_id;
-
-   // If the script is already running on this symbol's chart, reuse it
-   // instead of trying to open a duplicate.
-   if(symbol == _Symbol)
+   // Always open a NEW chart (never apply in-place). Applying a template to the
+   // script's OWN chart deinitialises and kills this script mid-run — that is why
+   // earlier runs stopped after the in-place chart and left the rest unopened.
+   if(!SymbolSelect(symbol, true))
    {
-      chart_id = ChartID();
-      Print("Current chart is ", symbol, " — applying template in place.");
+      Print("FAILED: could not select symbol ", symbol);
+      return false;
    }
-   else
+
+   Sleep(500);  // give MT5 time to load symbol data before opening chart
+
+   long chart_id = ChartOpen(symbol, ChartTimeframe);
+   if(chart_id == 0)
    {
-      if(!SymbolSelect(symbol, true))
-      {
-         Print("FAILED: could not select symbol ", symbol);
-         return false;
-      }
-
-      Sleep(500);  // give MT5 time to load symbol data before opening chart
-
-      chart_id = ChartOpen(symbol, ChartTimeframe);
-      if(chart_id == 0)
-      {
-         Print("FAILED: could not open chart for ", symbol);
-         return false;
-      }
-
-      ChartSetInteger(chart_id, CHART_BRING_TO_TOP, true);
-      ChartSetInteger(chart_id, CHART_SHOW_PERIOD_SEP, false);
-      Sleep(PauseBetweenChartsMs);
+      Print("FAILED: could not open chart for ", symbol);
+      return false;
    }
+
+   ChartSetInteger(chart_id, CHART_BRING_TO_TOP, true);
+   ChartSetInteger(chart_id, CHART_SHOW_PERIOD_SEP, false);
+   Sleep(PauseBetweenChartsMs);
 
    if(template_name == "")
    {
@@ -118,9 +110,27 @@ void SaveRiskOverride()
          "% per trade/module. Re-migrate VPS after running this setup.");
 }
 
+void CloseOtherCharts()
+{
+   long me = ChartID();
+   long id = ChartFirst();
+   int closed = 0;
+   while(id >= 0)
+   {
+      long nxt = ChartNext(id);
+      if(id != me) { ChartClose(id); closed++; }
+      id = nxt;
+   }
+   Print("Closed ", closed, " existing chart(s) before setup.");
+}
+
+//+------------------------------------------------------------------+
 void OnStart()
 {
    SaveRiskOverride();
+
+   if(CloseExistingChartsFirst)
+      CloseOtherCharts();
 
    SetupItem items[];
 
@@ -129,8 +139,8 @@ void OnStart()
       AddItem(items, "BTCUSD.a", "BTC_H1_D1_Stacked_Portfolio_EA.tpl");
       AddItem(items, "USDJPY.a", "JPY_ThreePair_LongShort_Portfolio_EA.tpl");
       AddItem(items, "US500.a",  "US500_H1D1_PDL_Sweep_EA.tpl");
-      // USTEC DROPPED 2026-06-27 (thin edge: PF 1.13, ~37% DD). Do not deploy.
-      // AddItem(items, "USTEC.a",  "USTEC_H1D1_EMA20_Reclaim_EA.tpl");
+      // USTEC RE-ADDED 2026-06-27 (Book C): D1EMA50-hours reclaim + NR7-short, validated.
+      AddItem(items, "USTEC.a",  "USTEC_H1D1_EMA20_Reclaim_EA.tpl");
       AddItem(items, "XAUUSD.a", "XAUUSD_H1D1_Inside_Breakout_EA.tpl");
       AddItem(items, "EURUSD.a", "EURUSD_FailedNR7_Short_EA.tpl");
    }
@@ -146,10 +156,20 @@ void OnStart()
          AddItem(items, "USDJPY.a", "USDJPY_H1D1_LongShort_Combined_EA.tpl");
       }
       AddItem(items, "US500.a",  "US500_H1D1_PDL_Sweep_EA.tpl");
-      // USTEC DROPPED 2026-06-27 (thin edge: PF 1.13, ~37% DD). Do not deploy.
-      // AddItem(items, "USTEC.a",  "USTEC_H1D1_EMA20_Reclaim_EA.tpl");
+      // USTEC RE-ADDED 2026-06-27 (Book C): D1EMA50-hours reclaim + NR7-short, validated.
+      AddItem(items, "USTEC.a",  "USTEC_H1D1_EMA20_Reclaim_EA.tpl");
       AddItem(items, "XAUUSD.a", "XAUUSD_H1D1_Inside_Breakout_EA.tpl");
       AddItem(items, "EURUSD.a", "EURUSD_FailedNR7_Short_EA.tpl");
+      // Mean-Reversion dip-fade sleeve (added 2026-06-27). EURUSD & USDJPY get a
+      // SECOND chart each for their MR module; USDCHF is a brand-new asset.
+      AddItem(items, "EURUSD.a", "EURUSD_MR_DipFade_EA.tpl");
+      AddItem(items, "USDJPY.a", "USDJPY_MR_DipFade_EA.tpl");
+      AddItem(items, "USDCHF.a", "USDCHF_MR_StretchFade_EA.tpl");
+      // ORB ADDED 2026-06-27 — US-session opening-range breakout (intraday diversifier from
+      // the GitHub hunt; cut portfolio MaxDD -30.9%->-30.2%). The symbol-agnostic ORB EA gets
+      // a SECOND M15 chart on USTEC.a and US500.a (symbol-matched templates).
+      AddItem(items, "USTEC.a",  "Indices_ORB_USTEC.tpl");
+      AddItem(items, "US500.a",  "Indices_ORB_US500.tpl");
    }
 
    int ok = 0;
@@ -165,4 +185,9 @@ void OnStart()
 
    Print("VPS chart setup finished. OK=", ok, " Failed/warnings=", failed,
          ". After charts/EAs look correct, turn Algo Trading on and click VPS Migrate.");
+
+   // Remove the chart this script ran on, so EXACTLY the portfolio charts remain
+   // (no leftover/duplicate host chart). Done last — all 9 charts are open by now.
+   if(CloseExistingChartsFirst)
+      ChartClose(ChartID());
 }
