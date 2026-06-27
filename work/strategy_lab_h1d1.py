@@ -733,6 +733,42 @@ def run_scan(symbol: str, family: str = "all"):
                     simulate(h, base, -1, sea_stop, target, hold, True),
                 )
 
+    # 6. ORB -- US-session Opening-Range Breakout (M15, indices). Added 2026-06-27.
+    #    The live ORB modules (USTEC_ORB_Long / US500_ORB_Long) are M15 + session-anchored,
+    #    so they are NOT covered by the H1 families above. Brute-forced in-lab here (mirrors
+    #    research/github_hunt). OR = high of the M15 bars in the OR-start hour (US cash open
+    #    ~16:00 server); go long when an M15 bar in the breakout window CLOSES above it,
+    #    next-bar open, one per day. Validated live config = OR16:00 / RR5 / 1.25xATR / hold20.
+    if family in ("all", "orb") and symbol in ("USTEC.a", "US500.a"):
+        m = read_export(symbol, "M15")
+        pc = m["close"].shift(1)
+        m["tr"] = pd.concat(
+            [(m["high"] - m["low"]).abs(), (m["high"] - pc).abs(), (m["low"] - pc).abs()],
+            axis=1,
+        ).max(axis=1)
+        m["atr14"] = m["tr"].rolling(14, min_periods=14).mean()
+        m["hour"] = m["dt"].dt.hour
+        m["day"] = m["dt"].dt.date
+        m["year"] = m["dt"].dt.year
+        for or_start in (15, 16, 17):
+            in_or = m["hour"] == or_start
+            in_bo = m["hour"].between(or_start + 1, 20)
+            orh = m[in_or].groupby("day")["high"].max()
+            m["_orh"] = m["day"].map(orh)
+            sig = in_bo & m["_orh"].notna() & (m["close"] > m["_orh"])
+            for target in (3.0, 5.0):
+                for smult in (1.0, 1.25, 1.5):
+                    for hold in (20, 48):
+                        add_result(
+                            rows, trades_store, symbol,
+                            f"orb long OR{or_start}:00 stop{smult}ATR hold{hold}", target,
+                            simulate(
+                                m, sig, 1,
+                                lambda row, entry, side, sm=smult: sm * row["atr14"],
+                                target, hold, one_per_day=True,
+                            ),
+                        )
+
     res = pd.DataFrame(rows)
     if len(res) == 0:
         return res
@@ -745,7 +781,7 @@ def main():
     parser.add_argument(
         "--family",
         default="all",
-        choices=["all", "ema", "sweep", "breakout", "mr", "seasonality"],
+        choices=["all", "ema", "sweep", "breakout", "mr", "seasonality", "orb"],
     )
     parser.add_argument("--top", type=int, default=25)
     args = parser.parse_args()
