@@ -1,0 +1,7 @@
+# Treat these as binary — never apply CRLF/text conversion (would corrupt them).
+*.pdf binary
+*.png binary
+*.jpg binary
+*.ex5 binary
+*.tpl binary
+*.parquet binary
