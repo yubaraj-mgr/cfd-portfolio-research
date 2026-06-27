@@ -1,0 +1,35 @@
+repo_url,category,family,useful_idea,ohlcv_only,mt5_adaptable,risk,score,decision
+https://github.com/je-suis-tm/quant-trading,Strategy,Breakout-intraday,"London Breakout (prior-hour range, EOD flat) + Dual Thrust (prior-OHLC range bands)",yes,yes,"lookahead+no-cost in source; rebuild needed",7,Rebuild test spec
+https://github.com/robcarver17/pysystemtrade,Strategy/Risk/Architecture,Trend-following,"EWMAC vol-normalised trend forecast; volatility targeting; forecast diversification",yes,yes,"daily-futures paradigm; don't import position model wholesale",9,Use architecture idea + rebuild EWMAC
+https://github.com/chrism2671/PyTrendFollow,Strategy/Risk,Trend-following,"Carver-lite futures trend + vol targeting (simpler reference)",yes,yes,"futures continuous exposure; ~25% vol",7,Use architecture idea
+https://github.com/OktayBogazkaya/turtle-trading-strategy,Strategy,Trend/Breakout,"Donchian 20/55 breakout + ATR position sizing + pyramiding",yes,yes,"whipsaw in chop; needs trend gate",7,Rebuild test spec
+https://github.com/jesse-ai/example-strategies,Strategy,Trend/Breakout,"TurtleRules: Donchian 20 & 55 breakout systems",yes,yes,"canonical; low overfit",6,Rebuild test spec
+https://github.com/vp275/pj_orb_backtester,Strategy,Breakout-intraday,"Opening Range Breakout backtester (first N-min range)",yes,yes,"costs often absent; fix opening-bar lookahead",6,Rebuild test spec
+https://github.com/althk/zerobha,Strategy,Breakout/MeanRev,"ORB with ATR/volume filters + CPR+VWAP intraday mean-reversion confluence",yes,yes,"filters tunable to death; India-market",6,Rebuild test spec
+https://github.com/thekioskman/mean_reversion_strategies,Strategy/DataPipeline,Mean-reversion,"Ernie-Chan Bollinger reversion + ADF/Hurst/half-life stationarity toolkit",yes,yes,"stationarity is regime-dependent; gate+holdout",7,Use analysis tools + rebuild
+https://github.com/zazhang/ep-chan-book-algo-trading,Strategy/DataPipeline,Mean-reversion,"Chan book strategies: half-life sizing, Bollinger reversion, cointegration",yes,yes,"notebooks; light on costs",6,Use analysis tools
+https://github.com/AnjayGoel/algorithmic-trading,Strategy,Mean-reversion,"Chan strategies incl. adf_and_hurst stationarity tests",yes,yes,"India data; idea-level",5,Save idea
+https://github.com/trustdan/trend-following-backtesting-strategies,Strategy,Trend/Breakout,"Finding: 55-bar Donchian beats 20-bar (293 backtests)",yes,no,"Pine not Python; multiple-testing selection",5,Save idea
+https://github.com/polakowo/vectorbt,Backtest Architecture,Framework,"Vectorised scans + walk-forward optimization + robustness suite (MC/noise/sensitivity)",yes,yes,"vectorised stop != our path-dependent SL-wins; use for screening/WFO only",8,Use architecture idea
+https://github.com/kernc/backtesting.py,Backtest Architecture,Framework,"Lightweight OHLCV engine w/ SL/TP + commission; independent cross-check of our sim()",yes,yes,"low",7,Use architecture idea
+https://github.com/coding-kitties/investing-algorithm-framework,Backtest Architecture,Framework,"Scan thousands -> rank store -> event-driven validate -> deploy pipeline",yes,yes,"conceptual",6,Use architecture idea
+https://github.com/mementum/backtrader,Backtest Architecture,Framework,"Analyzer/sizer/observer separation as a design pattern",yes,yes,"heavyweight; reference only",6,Use architecture idea
+https://github.com/nikolakov/bn_backtest_framework,Backtest Architecture,Framework,"Minimal event-driven OHLCV multi-position loop reference",yes,yes,"less mature",5,Save idea
+https://github.com/ranaroussi/quantstats,Reporting,Analytics,"One-call HTML tearsheets (Sharpe/Sortino/Calmar, drawdown, monthly heatmap)",yes,yes,"low",8,Use
+https://github.com/quantopian/empyrical,Risk,Metrics,"Vetted risk/perf metrics: max_dd, sharpe, sortino, calmar, tail ratio, VaR",yes,yes,"low",7,Use
+https://github.com/wdm0006/keeks,Risk,Position-sizing,"Fractional Kelly + drawdown-adjusted Kelly bankroll allocators",yes,yes,"Kelly needs regime-stable edge; uniform already won",6,Save idea / study
+https://github.com/dcajasn/Riskfolio-Lib,Risk/Portfolio,Allocation,"Risk parity / HRP / mean-risk budgeting across modules",yes,na,"HIGH overfit on 19 noisy module-return series",6,Save idea
+https://github.com/thk3421-models/KellyPortfolio,Risk,Position-sizing,"Kelly-optimal allocations from forecasts",yes,na,"forecast-dependent",4,Save idea
+https://github.com/ilahuerta-IA/mt5_live_trading_bot,Risk/Execution,MT5,"Portfolio-level <=1% risk cap + ATR SL/TP + live monitor (MT5 Python API)",yes,yes,"its 6-layer filters smell of curve-fitting (ignore those)",5,Save idea
+https://github.com/Zsunflower/Monn,Execution,MT5,"MT5 multi-strategy multi-timeframe bot structure",yes,yes,"reference only",4,Save idea
+https://github.com/MegaJoctan/StrategyTester5,Execution/Backtest,MT5,"Python wrapper over the MT5 strategy tester",yes,yes,"reference; ties us to MT5 tester",4,Save idea
+https://github.com/joshyattridge/smart-money-concepts,Strategy,Liquidity-sweep,"SMC primitives: order blocks, liquidity, FVG, BOS, swing H/L",yes,yes,"OUR sweep research is CLOSED/REJECTED - do not re-chase",4,Reject (don't re-chase)
+https://github.com/nkaz001/hftbacktest,Backtest,HFT,"Tick + order book + queue/latency HFT backtester",no,no,"order-book/tick dependency violates constraints",1,Reject
+https://github.com/python-telegramBot/crypto-liquidity-ai-trading-bot,Strategy,Microstructure,"Order-book depth / sweep detection",no,no,"order-book dependency",1,Reject
+https://github.com/carlosrod723/MQL5-Trading-Bot,Strategy,SMC+ML,"SMC EA with LSTM probability filter",yes,yes,"opaque/overfit ML; trailing already rejected",2,Reject
+https://github.com/HKUDS/Vibe-Trading,Agent,AI-bot,"Multi-agent finance agent, 29 swarm presets, 7 engines, options",na,no,"AI kitchen-sink / magic-bot smell; options",1,Reject
+https://github.com/Qoyyuum/Forex-MT5-Bot,Strategy,AI-predict,"Auto-learn and predict Forex then autotrade",na,yes,"price-prediction AI, no rigor",1,Reject
+https://github.com/blankly-finance/KellyBot,Strategy,Toy,"RSI bot + Kelly",yes,no,"toy magic-bot, no validation",2,Reject
+https://github.com/yllvar/Kalshi-Quant-TeleBot,Strategy,Prediction-market,"Kelly-sized Kalshi event-market bot",na,no,"prediction markets, not CFD",1,Reject
+https://github.com/stockalgo/stolgo,Strategy,Toy,"Price-action pattern/breakout APIs",yes,yes,"educational/toy, no holdout/costs",2,Reject
+https://github.com/atilaahmettaner/tradingview-mcp,Data Pipeline,Tool,"TradingView data/screener/backtest MCP",na,na,"data scrape, not a strategy; ToS/quality",2,Reject
