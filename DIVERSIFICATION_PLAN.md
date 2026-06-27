@@ -88,7 +88,17 @@ re-chase the already-rejected USDCHF MR-fade-short.)
 
 ---
 
-## Phase 2 — Open an uncorrelated MARKET: crude oil (blocked on data → kick off NOW in parallel)
+## Phase 2 — Open an uncorrelated MARKET: crude oil — ✅ DATA CAPTURED + RAN 2026-06-27: WATCHLIST
+
+**Data unblocked:** pulled Dukascopy WTI (`LIGHT.CMD`) + Brent (`BRENT.CMD`) H1/H4/Daily 2018→now via
+`research/diversifier/fetch_crude.py` (MT5Client, from the user's running Dukascopy demo). **Result
+(`research/diversifier/PHASE2_CRUDE_FINDINGS.md`):** the diversification THESIS is **confirmed** — crude
+is genuinely uncorrelated with our book (all 18 configs corr −0.17..+0.06) and the one surviving config
+(Donchian-48 breakdown short, RR3) **lowers MaxDD −30.2%→−29.3%** as risk rises (the ORB signature). BUT
+the edge is statistically weak (**DSR 0.25, flat test block, short-only, WTI≈Brent not independent**) →
+**WATCHLIST, do NOT deploy.** Crude is the right *market*; a robust crude *edge* needs a deeper hunt (WTI/
+Brent separately, broader entries + D1 regime filters, DSR-clear + consistent 3-block, cost stress).
+*(Best campaign result so far — beats squeeze and range-fades. Original Phase-2 plan retained below.)*
 
 Highest-value *new asset* — crude trends on OPEC / oil supply-demand, drivers ~unrelated to stocks/gold/FX.
 A modest crude edge could be hugely additive simply because it's **uncorrelated**.
