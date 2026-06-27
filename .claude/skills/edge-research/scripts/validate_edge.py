@@ -10,6 +10,7 @@ A SURVIVOR=True is necessary but NOT sufficient — then run references/red-flag
 """
 import pandas as pd
 import portfolio_backtest_full as pbf
+from src.research.psr import psr, per_trade_sharpe   # PSR = skew/kurtosis-aware confidence
 
 # ── 1. capture every module's exact signal by wrapping sim (no re-implementation) ──
 cap = []
@@ -45,8 +46,10 @@ def judge(c, stop_fn=None, target_r=None):
     tr = df[df.y <= 2022]["r_net"]; te = df[(df.y >= 2023) & (df.y <= 2024)]["r_net"]; fw = df[df.y >= 2025]["r_net"]
     surv = (len(tr) >= 30 and len(te) >= 15 and len(fw) >= 8
             and tr.mean() > 0 and te.mean() > 0 and fw.mean() > 0)
+    rn = df["r_net"].values
     return dict(n=len(df), tr=tr.mean(), te=te.mean(), fw=fw.mean(),
-                ntr=len(tr), nte=len(te), nfw=len(fw), surv=surv)
+                ntr=len(tr), nte=len(te), nfw=len(fw), surv=surv,
+                sharpe=per_trade_sharpe(rn), psr_all=psr(rn), psr_fw=psr(fw.values))
 
 
 found = False
@@ -64,11 +67,15 @@ for c in cap:
     print(f"  test (23-24) : {r['te']:+.3f}  ({r['nte']} trades)")
     print(f"  forward(>=25): {r['fw']:+.3f}  ({r['nfw']} trades)")
     print(f"  SURVIVOR (all 3 blocks +ve, min samples): {r['surv']}")
+    print(f"  per-trade Sharpe={r['sharpe']:.3f}  PSR full={r['psr_all']:.3f}  PSR forward={r['psr_fw']:.3f}")
     print("-" * 78)
     print("  READ the TRAIN block as all-weather truth. Forward can be regime-inflated — do NOT")
     print("  annualize it. SURVIVOR=True is necessary, NOT sufficient: now run the RED-FLAG")
     print("  checklist (references/red-flags.md) — recency mirage, boundary-pinned, regime luck,")
     print("  redundancy, multiple-testing — before trusting it.")
+    print("  PSR = P(true per-trade Sharpe > 0), corrected for sample size + fat tails. Low PSR on a")
+    print("  thin/small block = the avgR is probably luck. If this edge came from a MULTI-CONFIG scan,")
+    print("  read the lab's DEFLATED-Sharpe (DSR) too — PSR alone does NOT penalise multiple testing.")
 
 if not found:
     mods = sorted({c["module"] for c in cap})

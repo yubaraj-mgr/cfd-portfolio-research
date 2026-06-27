@@ -1,8 +1,18 @@
 import argparse
+import sys
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
+
+# Project root on the path so we can import the shared research stats package.
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from src.research.psr import (  # noqa: E402
+    per_trade_sharpe,
+    skew_kurt,
+    psr,
+    deflated_sharpe_from_moments,
+)
 
 
 DATA_DIR = Path(
@@ -225,13 +235,20 @@ def simulate(
 def metrics(trades: pd.DataFrame):
     if len(trades) == 0:
         return None
-    equity = trades["r"].cumsum()
+    r = trades["r"]
+    equity = r.cumsum()
+    sk, ku = skew_kurt(r.values)
     return {
         "n": len(trades),
-        "win": (trades["r"] > 0).mean() * 100,
-        "avgR": trades["r"].mean(),
-        "sumR": trades["r"].sum(),
+        "win": (r > 0).mean() * 100,
+        "avgR": r.mean(),
+        "sumR": r.sum(),
         "ddR": (equity - equity.cummax()).min(),
+        # PSR inputs: per-trade Sharpe + the fat-tail moments it corrects for.
+        "sharpe": per_trade_sharpe(r.values),
+        "skew": sk,
+        "kurt": ku,
+        "psr": psr(r.values),   # P(true per-trade Sharpe > 0), skew/kurtosis-aware
     }
 
 
@@ -772,6 +789,27 @@ def run_scan(symbol: str, family: str = "all"):
     res = pd.DataFrame(rows)
     if len(res) == 0:
         return res
+
+    # ── Deflated Sharpe Ratio: penalise multiple testing across ALL scanned configs.
+    # n_trials = how many configs we tried; the deflation benchmark is the Sharpe you
+    # would EXPECT as the best of that many random tries (scaled by how spread out the
+    # configs' Sharpes are). DSR = P(true Sharpe > that benchmark). Computed on the
+    # full-sample ('all') moments so it reflects the whole record, not one block.
+    n_trials = len(res)
+    trials_sr_std = (
+        float(res["all_sharpe"].dropna().std(ddof=1)) if n_trials > 1 else 0.0
+    )
+
+    def _dsr(row):
+        d, star = deflated_sharpe_from_moments(
+            row["all_sharpe"], row["all_n"], row["all_skew"], row["all_kurt"],
+            n_trials, trials_sr_std,
+        )
+        return pd.Series({"all_dsr": d, "dsr_benchmark": star})
+
+    res[["all_dsr", "dsr_benchmark"]] = res.apply(_dsr, axis=1)
+    res.attrs["n_trials"] = n_trials
+    res.attrs["trials_sr_std"] = trials_sr_std
     return res.sort_values(["test_avgR", "test_sumR"], ascending=False)
 
 
@@ -807,6 +845,8 @@ def main():
                 "all_avgR",
                 "all_sumR",
                 "all_ddR",
+                "all_psr",
+                "all_dsr",
                 "train_n",
                 "train_avgR",
                 "train_sumR",
@@ -820,6 +860,34 @@ def main():
         .to_string(index=False),
         flush=True,
     )
+
+    # ── Deflated-Sharpe reality check: is the winner real, or multiple-testing luck? ──
+    n_trials = res.attrs.get("n_trials", len(res))
+    top = res.iloc[0]
+    strong = res[res["all_dsr"] >= 0.95]
+    print("\n" + "=" * 72, flush=True)
+    print("DEFLATED-SHARPE REALITY CHECK (multiple-testing correction)", flush=True)
+    print(f"  configs scanned (trials)          : {n_trials}", flush=True)
+    print(f"  benchmark Sharpe (best-of-N luck)  : {float(top['dsr_benchmark']):.3f}",
+          flush=True)
+    print(f"  top-by-test-avgR: {top['name']} RR{top['target']}", flush=True)
+    print(f"     per-trade Sharpe={float(top['all_sharpe']):.3f}  "
+          f"PSR(vs 0)={float(top['all_psr']):.3f}  DSR={float(top['all_dsr']):.3f}",
+          flush=True)
+    print(f"  configs with DSR >= 0.95 (survive multiple testing): {len(strong)}",
+          flush=True)
+    if len(strong):
+        print(
+            strong.sort_values("all_dsr", ascending=False)
+            .head(10)[["name", "target", "all_n", "all_sharpe", "all_psr", "all_dsr"]]
+            .round(3).to_string(index=False),
+            flush=True,
+        )
+    print("  Reading: DSR = P(true Sharpe > the Sharpe you'd EXPECT as the best of", flush=True)
+    print(f"  {n_trials} random tries). DSR>=0.95 is unlikely to be data-mining luck;", flush=True)
+    print("  a high test_avgR with LOW DSR is probably multiple-testing noise.", flush=True)
+    print("=" * 72, flush=True)
+
     def _fam(s):
         if s.startswith("mr "):
             return "mean-reversion"

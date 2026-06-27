@@ -49,8 +49,12 @@ A "survivor" flag is necessary, not sufficient. Read `references/red-flags.md` a
 4. **Redundancy** — "more trades / more R" that lands on the SAME days as an existing module
    (gold M15 InsideBreakout was 98% same-day overlap with live H1) = leverage, not new alpha.
 5. **Multiple testing** — N configs scanned ⇒ some pass by chance (~5%). Survivor *count* after
-   pre-selecting top performers is confirmation, not a discovery rate. The frauds are caught by
-   judgment, not the automated flag.
+   pre-selecting top performers is confirmation, not a discovery rate. **Now quantified:** the lab
+   (`work/strategy_lab_h1d1.py`) prints a **Deflated-Sharpe (DSR)** column + reality-check — DSR =
+   P(true Sharpe > the Sharpe you'd expect as the *best of N tries*). **DSR ≥ 0.95 = unlikely to be
+   data-mining luck; a high test_avgR with LOW DSR is the multiple-testing trap.** For a single
+   captured edge, `validate_edge.py` prints **PSR** (skew/kurtosis + sample-size-aware confidence the
+   Sharpe > 0) — but PSR alone does NOT penalise multiple testing, so for scanned edges read the DSR.
 
 ## 5. Don't re-chase what's already rejected
 Before starting, check memory. These are CLOSED/REJECTED — do not re-litigate without a new angle:
@@ -68,7 +72,8 @@ sizing works); gold on lower timeframe / M15 (reclaim decays, breakout redundant
 ## 7. Output
 Write an institutional-style report (methodology table, Stage-1 scan, Stage-2 holdout, red-flag
 findings, portfolio-impact through the real engine, honest caveats, recommendation). Mirror the
-structure of `XAUUSD_USTEC_Edge_Report.md`. State what was NOT done (walk-forward, Deflated-Sharpe).
+structure of `XAUUSD_USTEC_Edge_Report.md`. **Report PSR + DSR** (now built in — `src/research/psr.py`,
+surfaced by the lab and `validate_edge.py`). State what was NOT done (e.g. walk-forward).
 
 ## Helper
 `scripts/validate_edge.py` — copy, plug in your build function + module name, run. It capture-wraps

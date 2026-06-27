@@ -1,5 +1,14 @@
 # ARCHITECTURE — YUBI Systematic Trading Portfolio
 
+> **Institutional cross-reference (2026-06-27):** `LEAN_INSTITUTIONAL_REVIEW.md` benchmarks this
+> architecture against QuantConnect's open-source LEAN engine. Key confirmations: our layered target
+> below (data → strategy → portfolio → risk → execution → reporting) **matches LEAN's separation of
+> concerns**, and our event-driven shared-equity sim, no-lookahead discipline, and golden-master CI are
+> at/above institutional grade. Key gaps to adapt (not migrate): a formal `Insight`-like **signal
+> contract** between layers, a composable **risk layer** (circuit-breaker + margin/exposure ceiling),
+> **PSR/Deflated-Sharpe** in validation, and backtest↔live **reconciliation**. See `ROADMAP.md` →
+> "Institutional Improvement Backlog" for the ROI-ranked list.
+
 ---
 
 ## 1. CURRENT ARCHITECTURE (as of 2026-06-24)
@@ -365,6 +374,8 @@ RAW DATA (MT5 CSV / Parquet / Databento)
 **Status:** STABLE. Do not modify the hardcoded numbers without rerunning the backtest.
 
 **Note:** This is a manually maintained document — numbers are not auto-generated from CSVs. This is a known gap: the PDF should eventually be generated automatically from `portfolio_trades.csv`.
+
+**UPDATE 2026-06-27:** `portfolio_report_auto.py` now auto-generates a full analytics report (`outputs/portfolio_analytics.md` + `portfolio_metrics.csv`) entirely from `portfolio_trades.csv` + `portfolio_equity.csv` — never hardcoded — adding LEAN-grade metrics (PSR, monthly-R table, drawdown depth+duration, rolling Sharpe, per-module attribution). The reportlab PDF here is still hardcoded; feeding it from `portfolio_metrics.csv` is the trivial remainder of ROADMAP Step 10. See `LEAN_INSTITUTIONAL_REVIEW.md`.
 
 ---
 

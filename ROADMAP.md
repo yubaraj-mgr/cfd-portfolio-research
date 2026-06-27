@@ -328,6 +328,47 @@ On every code change to strategy logic:
 
 ---
 
+## INSTITUTIONAL IMPROVEMENT BACKLOG (LEAN/QuantConnect study, 2026-06-27)
+
+Full analysis + rationale + adopt/adapt/ignore decisions: **`LEAN_INSTITUTIONAL_REVIEW.md`**.
+Conclusion: **do NOT migrate to LEAN** (its continuous weight-rebalancing paradigm would break our
+fat-tailed runner edge). But these ideas, ranked by ROI, are worth taking — **none touch strategy logic**:
+
+| # | Idea | Bucket | Effort |
+|---|---|---|---|
+| 1 | ✅ **DONE (2026-06-27)** — **PSR / Deflated Sharpe** in the lab + `edge-research` gate. `src/research/psr.py` (stdlib only) + `tests/test_psr.py` (7/7); lab prints DSR reality-check + per-config PSR; `validate_edge.py` prints PSR. | High | Low–Med |
+| 2 | ⏸️ **PARKED (2026-06-27)** — **Python↔MQL5 reconciliation**. Blocked: live demo log is 92k *tester* rows + only ~44 live rows (mostly `magic=0` test noise) and is polluted (issue #4). Unblock = scrub the cost log + let real live trades accumulate, then build. | High | Low–Med |
+| 3 | ✅ **DONE (2026-06-27)** — **Stop-slippage / gap stress test**. `stress_slippage.py` (+ `tests/test_stress_slippage.py` 5/5); slip=0 self-check reproduces the live book. Finding: **edge/PF is slip-robust, drawdown is the sensitive axis** (71% of trades are stops; ~0.1×stop gap → SumR −17%, MaxDD_R −201→−246). | High | Low |
+| 4 | ✅ **DONE (2026-06-27)** — **Auto-generated report** + LEAN-grade metrics. `portfolio_report_auto.py` (+ `tests/test_report_auto.py` 5/5) computes everything LIVE from the CSV artifacts (never hardcoded) → `outputs/portfolio_analytics.md` + `portfolio_metrics.csv`: PSR, monthly-R table, DD depth+duration, rolling Sharpe, per-module attribution (overall + by year). Headline reproduces the book (PF 1.55, DD −30.2%). Wiring these numbers into the reportlab PDF is the trivial remainder of Step 10. | High | Med |
+| 5 | **Module correlation / exposure matrix** as standing telemetry | Medium | Low |
+| 6 | **Portfolio circuit-breaker** (new-entry pause at hard DD; runners untouched) — operational ruin guardrail, not a backtest improvement | Medium | Med |
+| 7 | **Margin / concurrent-exposure ceiling** enforced in the equity sim (`portfolio_equity_capped()` is the seed) | Medium | Med |
+| 8 | **Single signal contract** (`Insight`-like record) + converge monolith onto the registry — = Step 9, shape confirmed by LEAN | Medium | Med |
+| 9 | **Live spread-spike entry gate** (LEAN Spread Execution idea) | Nice-to-have | Low |
+| 10 | **Consolidation utility** to replace bespoke D1/H4 merges | Nice-to-have | Low–Med |
+
+**Settled rejects (documented decisions, not omissions):** trailing/break-even/profit-lock exits
+(kill the runners — `exit-rules-rejected`); MeanVariance/BlackLitterman weighting (error-maximization on
+thin modules); VWAP/StdDev execution (we have no market-impact problem); full LEAN migration.
+
+### From the Collective2 / Myfxbook / Darwinex study (`PLATFORM_ANALYTICS_REVIEW.md`, 2026-06-27)
+
+Track-record/analytics/risk platforms → juice is in METRICS, not strategies. **Trap: never mine their
+leaderboards for edges (survivorship/hypothetical bias).** Candidates, ROI-ranked:
+
+| # | Idea | Source | Bucket |
+|---|---|---|---|
+| A1 | ✅ **DONE (2026-06-27)** — **MAE/MFE per-trade excursion analysis** `mae_mfe.py` (capture-wraps `sim()`; `tests/test_mae_mfe.py` 4/4) → `outputs/mae_mfe_report.md` + per-trade CSV. Findings: e-ratio 1.74 (good entries); winners' MAE median −0.44R (stops have buffer, 21% dip past −0.75R); 40% of losers were up ≥+1R first; timeout give-back median +2.12R. Diagnostic only — confirms (with numbers) why we don't trail. | Myfxbook | High |
+| A1b | ✅ **DONE (2026-06-27)** — **Equity-curve quality** in `portfolio_report_auto.py` (user-requested): linearity R², K-ratio (slope t-stat), Ulcer index, Sortino, gain-to-pain, % profitable months + per-module R²/K-ratio. Book: **R² 0.95, K-ratio 548, gain/pain 8.7, 76% profit-months.** | classic | High |
+| A2 | **Per-module VaR + CVaR** in `portfolio_report_auto.py` (pair with the stress test — never VaR alone, our tails are fat) | Darwinex | Medium |
+| A3 | **Hour/weekday/duration/long-short** breakdowns added to the auto-report | Myfxbook | Medium |
+| A4 | **Connect demo account to Myfxbook** — free verified track record + dashboard (ops, no code) | Myfxbook | Medium |
+| A5 | **"Divergence"** = theoretical-vs-actual P&L as a live headline metric (folds into the parked #2) | Darwinex/C2 | Medium |
+| A6 | **Module health score + C2Star-style deploy gate** (rolls up avgR/PF/PSR/DSR/DD/VaR/corr) | C2/Darwinex | Nice |
+| A7 | **Entry/exit ±1-bar perturbation** + **beta-to-underlying** robustness/honesty checks | Darwinex Os/Cs/Mc | Nice |
+
+---
+
 ## PRIORITY RULES
 
 When deciding what to work on next, use this priority order:
