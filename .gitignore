@@ -32,7 +32,8 @@ data/databento/
 .pytest_cache/
 
 # ─────────────── Local tooling / settings ───────────────
-.claude/
+.claude/*
+!.claude/skills/
 .vscode/
 .idea/
 Thumbs.db

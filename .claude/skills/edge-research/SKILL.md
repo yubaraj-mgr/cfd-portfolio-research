@@ -1,0 +1,76 @@
+---
+name: edge-research
+description: >
+  Use when researching, brute-forcing, or validating a trading edge/strategy in this CFD
+  portfolio project — e.g. "find an edge in X", "is this strategy real", "validate / forward-test
+  this", "should we add/deploy this module", "test it on a lower timeframe / different asset".
+  Enforces the project's falsification-first protocol (capture-wrap sim, no-lookahead, 3-block
+  forward holdout, cost model) and auto-checks for the overfitting / recency / regime-luck /
+  lookahead traps this project has been burned by before.
+---
+
+# Edge Research & Validation
+
+The value of this project's research depends entirely on **not fooling ourselves**. This skill
+codifies the hard-won protocol. Follow it for ANY new-edge or strategy-validation work.
+
+## 0. Source of truth & golden rule
+- `portfolio_backtest_full.py` is the **source of truth**. Never re-implement a signal by hand —
+  **capture-wrap `pbf.sim`** to record a module's exact `(h, signal, side, stop_fn, target_r, …)`
+  as the build functions run (zero drift). Template: `scripts/validate_edge.py`.
+- **Do NOT touch the live Python strategy logic** unless the user explicitly authorizes a change.
+  Research is isolated; the live portfolio stays untouched until a deploy decision is made.
+
+## 1. No-lookahead (non-negotiable)
+- Signal fires on a **closed** bar `i-1`; **entry on the next bar's OPEN** (or signal-bar close in
+  the scan harness — be consistent and state which).
+- Stops/indicators use only completed-bar data. Past lookahead bugs (failed-continuation v1) used
+  post-trigger `run_max` and entry-bar ATR → faked PF 2.3. **Capture the stop AT the trigger bar.**
+
+## 2. Costs
+- Always apply costs: `pbf.apply_costs(trades)` → `r_net = r - cost_r`, where
+  `cost_r = spread / stop_dist` (per-symbol `SPREAD_PRICE`). Tighter stops = costs eat more R —
+  this is why lower-timeframe edges often decay. Judge on `r_net`, never gross.
+
+## 3. The 3-block forward holdout (the bar every candidate must clear)
+- **train ≤ 2022 / test 2023-24 / forward ≥ 2025** (forward is UNTOUCHED — never used to pick).
+- **SURVIVOR** = avgR > 0 in **all three** blocks, with min sample (train ≥ 30, test ≥ 15, fwd ≥ 8).
+- **Read the TRAIN block as the all-weather truth.** Gold/index forward numbers are inflated by the
+  2023-26 bull run — **do NOT annualize the forward avgR**.
+
+## 4. RED-FLAG checklist — run EVERY time before trusting a SURVIVOR
+A "survivor" flag is necessary, not sufficient. Read `references/red-flags.md` and check:
+1. **Recency mirage** — big forward, ~0 train, thin forward n (e.g. USTEC InsideDay RR10: train +0.14,
+   80 fwd trades, PF 3.5 all from 2025 = fraud). Survivor flag ≠ real edge.
+2. **Boundary-pinned optimum** — best stop/param sits at the edge of the swept range (0.5×/3.0× ATR) =
+   overfitting, not signal. Real optima are smooth interior peaks / broad plateaus.
+3. **Regime luck / doesn't travel** — works on one asset/period only (USDCHF MR-short did not
+   generalize cross-asset). Demand multi-asset or multi-regime repetition.
+4. **Redundancy** — "more trades / more R" that lands on the SAME days as an existing module
+   (gold M15 InsideBreakout was 98% same-day overlap with live H1) = leverage, not new alpha.
+5. **Multiple testing** — N configs scanned ⇒ some pass by chance (~5%). Survivor *count* after
+   pre-selecting top performers is confirmation, not a discovery rate. The frauds are caught by
+   judgment, not the automated flag.
+
+## 5. Don't re-chase what's already rejected
+Before starting, check memory. These are CLOSED/REJECTED — do not re-litigate without a new angle:
+liquidity-sweep (trend/breakout residual, not a sweep edge); mean-reversion USDCHF-short (regime luck);
+exit rules / break-even / trailing (kill the 1:7 runners); loss-clustering management (only uniform
+sizing works); gold on lower timeframe / M15 (reclaim decays, breakout redundant).
+
+## 6. Decision protocol
+- Deploy only **distinct, validated** edges (not more of the same concentration). Diversifiers that
+  *lower* drawdown beat thin edges that only add R.
+- Drawdown is solved by **per-strategy sizing**, never by exit-meddling.
+- If deploying: Python source-of-truth first → mirror to MQL5 EA + recompile + **verify parity**
+  (see the `mql5-parity` workflow) → user re-migrates the VPS.
+
+## 7. Output
+Write an institutional-style report (methodology table, Stage-1 scan, Stage-2 holdout, red-flag
+findings, portfolio-impact through the real engine, honest caveats, recommendation). Mirror the
+structure of `XAUUSD_USTEC_Edge_Report.md`. State what was NOT done (walk-forward, Deflated-Sharpe).
+
+## Helper
+`scripts/validate_edge.py` — copy, plug in your build function + module name, run. It capture-wraps
+`pbf.sim`, applies costs, and prints the 3-block survivor verdict. Run with
+`PYTHONUTF8=1 PYTHONIOENCODING=utf-8` (cp1252 console crash otherwise).
