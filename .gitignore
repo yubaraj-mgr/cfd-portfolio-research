@@ -37,3 +37,6 @@ data/databento/
 .idea/
 Thumbs.db
 desktop.ini
+
+# Local one-time helper (writes your personal Telegram creds to .env) — never track.
+setup_telegram.py
