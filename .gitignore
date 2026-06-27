@@ -1,0 +1,39 @@
+# Secrets — never commit
+.env
+*.env
+!.env.example
+
+# Logs
+logs/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Local data cache (large; reproducible from source)
+data/databento/
+
+# ─────────────── Large / regenerable DATA (738 MB) ───────────────
+# Scan outputs + candle exports. Regenerable from the scripts, or backed up
+# separately to Drive. Keeping them out keeps the repo lean & pushable.
+*.csv
+*.parquet
+*.zip
+
+# ─────────────── Compiled MT5 binaries (regenerate from .mq5) ───────────────
+*.ex5
+
+# ─────────────── More logs / caches ───────────────
+*.log
+*.pyo
+*.pyd
+.pytest_cache/
+
+# ─────────────── Local tooling / settings ───────────────
+.claude/
+.vscode/
+.idea/
+Thumbs.db
+desktop.ini

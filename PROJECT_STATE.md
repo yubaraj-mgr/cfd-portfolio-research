@@ -1,0 +1,387 @@
+# PROJECT STATE
+
+_Last updated: 2026-06-27. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest change: USTEC dropped from the live portfolio — see the final section._
+
+## What we are testing
+**Research only (isolated, never touches the live portfolio):** does a liquidity sweep
+contain a systematic, after-cost, out-of-sample-robust edge across CFD markets?
+Falsification-first — reject unless it survives costs + OOS + parameter plateau + multi-asset repetition.
+
+## Current strategy rules (Research)
+Generic sweep event = FRESH breach of a reference level by `>0.10*ATR14` that did not
+breach on the prior bar. Two interpretations, two level sources:
+- **Levels:** `swing` (pivots confirmed k bars late, no lookahead) OR `pdhl` (previous
+  completed day's high/low, constant intraday, no lookahead).
+- **Mode `reversal`:** close BACK INSIDE (`> buf*ATR` past level) → fade. High→short, low→long.
+- **Mode `continuation`:** close BEYOND level → go with break. High→long, low→short.
+- No-lookahead: event on closed bar `i`, **entry next bar open**. Stops: `sweep_extreme`
+  (protective extreme ±0.25*ATR) or `atr` (1.25*ATR). Exits: RR 1.5/2/3, time stop 48 H1 bars,
+  **SL wins** on same-bar SL+TP. Costs (spread+commission) deducted into `r_net`.
+- HTF filter `d1align`: yesterday's D1 close vs its EMA50 (no lookahead).
+
+## Assets / timeframes
+- **Assets (9):** XAUUSD, US500, USTEC, BTCUSD, EURUSD, USDJPY, AUDJPY, GBPJPY, USDCAD (`.a`).
+- **Done:** H1 (Stage 0 reversal + Stage 1 full matrix). **Pending:** M1/M5/M15/M30/H4 + Stage 2 robustness.
+
+## Current files / scripts
+- `liquidity_sweep_research/`: `config.py`, `run_research.py` (Stage 0), `run_stage1.py` (Stage 1), `README.md`,
+  `lsr/{mt5_export, indicators, levels, sweeps, backtest, metrics}.py`.
+  - NEW: `lsr/levels.py` (swing + PDH/PDL reference levels), `lsr/sweeps.py::detect_generic`
+    (reversal+continuation), `backtest.py` now threads a `tag` label.
+- `data/*.parquet` — 9 assets, H1 + D1 (fresh from MT5).
+- `results/`: Stage 0 → `sweep_events_H1.csv`, `summary_H1.csv`; Stage 1 → `stage1_events_H1.csv`
+  (1,378,944 trades), `stage1_summary_H1.csv` (432 config-runs), `export_audit.csv`.
+- LIVE (separate, do NOT modify): `run_portfolio_live.py`, `src/execution/portfolio_engine.py`, `start_live.bat`.
+
+## Latest results (Stage 1, H1, after costs)
+**Faithfulness check PASSED:** generic `swing|reversal` reproduces Stage 0 `detect()` event
+counts exactly on all 9 assets → continuation / PDH-PDL numbers are trustworthy.
+
+| level | mode | status |
+|---|---|---|
+| swing | reversal | **REJECTED** (Stage 0; median exp −0.043) |
+| swing | continuation | **REJECTED** (median −0.041, 3/9 OOS-pos) |
+| pdhl | reversal | **REJECTED** (median −0.088, 3/9) |
+| **pdhl** | **continuation** | **SURVIVES screening → Stage 2** |
+
+PDH/PDL continuation, best contiguous plateau = **rr3 + d1align** (both stop methods agree;
+rr3>rr2>rr1.5, d1align>none — a plateau, not a spike). Ex-BTC: median exp **+0.071R**, mean **+0.046R**,
+7/8 full-positive, 5/8 OOS-positive. Per-asset OOS (best cfg): XAU +57 (pf1.40), US500 +49 (1.29),
+AUDJPY +29 (1.19) clearly positive; USTEC/EURUSD ~flat positive; **USDJPY strong IS but −25 OOS**
+(overfit smell), GBPJPY ~flat neg, **USDCAD negative throughout**.
+**BTC excluded** on a documented structural-cost basis (wide spread 12.05 + tiny structure stops
+→ cost_in_r explodes & time-stop losses >> −1R; needs a min-stop floor).
+
+## Stage 2 results (benchmark + slippage)
+- **Stage 2a — sweep gate vs naive PDH/PDL breakout** (`run_stage2_benchmark.py`,
+  `results/stage2_benchmark_H1.csv`): sweep beats naive in **13/18 asset-cells**, median delta
+  **+0.030R** (ex-BTC +0.034R). BUT the **naive breakout is itself weakly positive ex-BTC**
+  (+0.030R best cell), and BOTH collapse to ~0 without `d1align`+`rr3`. **XAU prefers naive.**
+  → The edge is ~mostly **trend-aligned breakout momentum**; the sweep gate is a small, inconsistent
+  add-on, NOT the source of edge. The "liquidity sweep as a unique mechanism" claim is largely falsified.
+- **Stage 2b — slippage fragility** (pandas on candidate cell): ex-BTC median exp degrades
+  +0.071R → +0.038R at +1.0×spread slippage; stays positive on median & 6/8 assets, but OOS breadth
+  falls 5/8 → 3/8. Survives costs+slippage on the median asset; OOS breadth is the weak point.
+
+## Verdict so far
+- **Reversal family: fully REJECTED** (both level sources). **Swing continuation: REJECTED.**
+- **"Liquidity sweep as a distinct edge": effectively FALSIFIED.** What remains is a *weak,
+  trend-conditioned PDH/PDL breakout-continuation* (RR3 + D1-EMA50 filter), small (~+0.04–0.07R ex-BTC),
+  OOS-fragile (3–5/8 assets), asset-inconsistent (dies on USDCAD/BTC). The sweep filter adds ~+0.03R —
+  real but minor and not essential. Not deployable as-is; not a sweep edge.
+- **Open fork for the user:** (A) close out sweep research with this rejection + institutional writeup,
+  or (B) pursue the residual reframed as **trend/breakout momentum** (multiple-testing correction,
+  walk-forward, other timeframes). 432+216 configs tested → any further claim needs Deflated-Sharpe/White.
+
+## NEW project — Failed-Continuation Reversal (counter-edge research, 2026-06-25)
+Isolated in `failed_continuation_research/`. Question: when the PROFITABLE USTEC continuation long
+fails, is there a separate diversifying SHORT edge? Original strategy = event-anchors only, never modified.
+- Exact live trade found: USTEC.a BUY order 6752034, entry 29553.5 @ 2026-06-24 15:00, SL 29398.1, TP 30485.91,
+  `USTEC_EMA20_Reclaim_Long` magic 26230101 (an MQL5 EA — NOT the python engine 9900xx), hit SL −1R 16:11.
+- Exported full M15(+H1/H4/D1) for USTEC.a + US500.a back to 2012 (`failed_continuation_research/data/`).
+- `run_failed_continuation_reversal_research.py`: anchors from portfolio_trades.csv (4 modules), triggers
+  A/B/C/E on M15, counter opposite dir, stop{peak,atr1.5} target{1R,2R,orig_sl} tstop{16,32}, costs+slippage, IS/OOS.
+- **CAUGHT 2 lookahead bugs in v1** (peak stop used post-trigger run_max; atr stop used entry-bar atr).
+  v1 looked great (PF 2.3) BECAUSE of the bug. Fixed: peak captured AT trigger bar; atr uses completed bar.
+- **HONEST RESULT (post-fix):** triggers A (no-follow) & B (level-reject) DEAD (−0.065, −0.086R). Only
+  C (structure-break) & E (exhaustion) survive, ONLY with target=orig_sl (P−S). Best C·atr1.5·orig_sl·t16:
+  +0.106R, PF1.30, OOS+259, win61.5%, n3057; positive 7/9yr pooled, ALL 9yr on USTEC_EMA20_Reclaim.
+  US-session-only (ny_pm/overlap), USTEC-only (US500 flat/neg). corr −0.28 with original.
+- **Verdict: WEAK BUT INTERESTING, NOT deployable.** Generic short (fixed RR) loses → it's a stop-cascade
+  to the original stop cluster (Osler), not a reversal edge. Counter fires while original still open →
+  on netting = early-exit (forbidden); on hedging = offsets original's own loss = mechanical hedge, not new alpha.
+- Report: `failed_continuation_research/Failed_Continuation_Reversal_Edge_Report.md` (19 sections). Live untouched.
+- Next-if-pursued: randomized-entry control, walk-forward, netting-vs-hedging execution reality.
+
+## NEW — Diversifier brute-force (2026-06-25)
+Isolated in `diversifier_scan/`. Goal: find a genuinely-independent asset + brute-force a strategy on it.
+- Broker (IC Markets, 4462 symbols) genuine diversifiers: oil XTIUSD.a, Brent XBRUSD.a, gas XNGUSD.a (all
+  ONLY ~16 months history → too short to brute-force safely), USDCHF.a (deep, to 1971), bonds via UST*_U6/TLT.
+- `scan_usdchf.py`: reused `work/strategy_lab_h1d1.py` grid via monkeypatch + ADDED guardrails (costs ~0.00015/trade,
+  2018+ window, 3-way split train<2023 / test 2023-24 / FORWARD 2025-26 holdout not used for ranking).
+- **USDCHF result: NO edge.** 1096 configs; top-by-test are overfits (#1 nr7-breakout-long: test +0.49 but train
+  −0.32 / forward −0.56 = DIES). Only 3/1096 positive in all 3 periods, all marginal (+0.01..+0.06R) = noise-level.
+  Guardrails worked (caught the fantasy a naive scan would have sold). Verdict: do NOT add USDCHF.
+- Oil = better diversifier conceptually but needs longer history (user to source). Standing advice unchanged:
+  the real fix is trimming Gold+Nasdaq long concentration + leaning on shorts, not adding assets.
+
+## Errors / bugs
+- **FIXED:** FX H1 export `Terminal: Call failed` → `symbol_select` + retry/backoff in `mt5_export.py`.
+- BTC structure-stop cost pathology (above) — needs min-stop floor before BTC is judged.
+- Known (live side): cp1252 console crash in `portfolio_backtest_full.py` prints → run with `PYTHONIOENCODING=utf-8`.
+- Open (live side, undecided): `portfolio_equity()` same-timestamp ordering (entries-before-exits).
+
+## Status — CLOSED (2026-06-25)
+Sweep research is **closed and REJECTED** — basic (`REPORT.md`) AND conditional (`REPORT_CONDITIONAL.md`).
+Decision (user, 2026-06-25): close out + write report. No deployment, no live-portfolio integration.
+
+### Stage 3 — conditional REVERSAL (range regime / level / session) — REJECTED
+- `run_stage3_regime.py` + `lsr/{regime.py, levels.py(pwhl,session), indicators.py(adx)}`; min-stop floor added.
+- 354,006 reversal trades, 324 cells. **Every level×regime×RR cell negative (−0.066 to −0.200R).**
+- Hypotheses H1–H5 all falsified: range NOT better than trend (often worse); range_strict worse;
+  textbook Asian-sweep-in-London is the WORST session; win rate stuck ~48% at RR1; all 9 assets negative IS+OOS.
+- Min-stop floor fixed BTC (−4.3R → −0.25R) → rejection is real, not a cost artifact.
+- 16/324 "positive" cells = ~5% = chance; land on control level (swing/mid), best one neg-IS/pos-OOS = noise.
+- Microstructure backbone (Osler 2003/2005): stops cluster beyond levels → sweeps drive CONTINUATION not reversal.
+- Diversification vs live = moot (no positive-expectancy candidate to add).
+- Untested low-prior stones (§15): isolated exhaustion sweep, displacement-candle confirm, LTF confirm.
+
+- Stage 2a (mechanism control) falsified the sweep as a distinct edge; residual is trend/breakout momentum.
+- Stage 2b (slippage) — candidate survives on median ex-BTC but OOS breadth weak; does not change verdict.
+- **Did NOT run** walk-forward / multiple-testing correction / BTC min-stop floor — deliberately, since
+  the mechanism test already removed the reason to pursue them. These remain open ONLY if the residual is
+  ever reopened as a separate **momentum** project (not a sweep project).
+- **Live portfolio untouched** throughout. Research never integrated.
+
+## NEW — Brute-force POWERHOUSE: 3 families in one lab (2026-06-25)
+`work/strategy_lab_h1d1.py` now runs THREE families together (`family="all"`), closing the gap that
+we had only ever brute-forced ONE branch of the family tree (Trend).
+- **Trend** (unchanged, 1096 scorable on USDCHF): EMA reclaim/reject, PDH/PDL sweep, breakout/breakdown, low-vol.
+- **Mean Reversion (NEW, §4, ~1726 configs):** FADE shapes — RSI extreme, stretch-from-EMA (k·ATR),
+  single-bar shock, 2/3-bar exhaustion. Regimes `flat` (range) + `dip` (buy dips up-trend / sell rips down-trend).
+  Tight ATR stop {1.0,1.5}, small targets {1,1.5,2}, fast time-exit {12,24}. No candle-color confirm (avoids empty-mask bug).
+- **Seasonality (NEW, §5, ~108 configs, kept deliberately small):** day-of-week, turn-of-month, session-drift.
+- All inherit guardrails via `diversifier_scan/scan_usdchf.py`: costs ~0.00015, no-lookahead (signal closed bar,
+  enter next open), 3-way split train<2023 / test 2023-24 / **forward holdout 2025-26 never used for ranking**.
+- scan_usdchf now labels family + prints best forward-survivor PER family so new-family winners aren't buried.
+
+### USDCHF re-scan with powerhouse — 2930 configs (mean-rev 1726 / trend 1096 / season 108)
+**Theory confirmed directionally: MR fits USDCHF far better than trend.** Survivors (train>0 & test>0 & fwd>0, n>=200)
+= **30/2930, of which 24 mean-rev, 3 trend, 3 season.** (Trend alone earlier gave only 3/1096 marginal.)
+- **BUT 4 red flags — NOT deployable yet:** (1) every MR survivor is SHORT = "sell the rally" in USDCHF's
+  multi-year downtrend → partly a directional USD-down bet, not pure MR; (2) train≈0 / forward-big asymmetry
+  (e.g. +0.012 train vs +0.582 fwd) → edge is RECENT-regime, not all-weather; (3) sample-thin ~200-260 trades
+  (<300 bar); (4) clustered ONLY in US session + dip regime.
+- **Best single candidate (most consistent across all 3 blocks):** `mr stretch>EMA20+2.5ATR short dip us`
+  (train +0.082 / test +0.203 / fwd +0.167, t2.0, n207, win ~53%). The only one balanced across periods.
+- Seasonality found nothing worth it (best `sea drift-asia long` +0.03R razor-thin, cost-fragile).
+### Cross-asset powerhouse run (2026-06-25) — `diversifier_scan/scan_all_assets.py`, `all_assets_scan.csv`
+Ran all 3 families on 10 assets (XAU/US500/USTEC/BTC/EUR/USDJPY/AUDJPY/GBPJPY/USDCAD/USDCHF), per-asset
+ALL-IN cost in **basis points of notional** (1.2–5.0 bps; USDCHF 1.5bps ≈ prior 0.00015), 3-way split + fwd holdout.
+- **Survivors-per-asset confirm the family/asset match:** trend dominates the TRENDING markets (XAU 346, USTEC 347,
+  US500 131, AUDJPY 151, BTC 87); mean-rev only shows up on the RANGE FX pairs (EURUSD 20 > trend 19; USDCHF 26 > 6;
+  USDJPY 14). So MR is genuinely an FX/range phenomenon — theory holds directionally.
+- **KEY TEST — did the USDCHF MR-fade-SHORT generalize? NO.** MR-short survives on only **3/10** (USDCHF, USTEC, XAUUSD —
+  and on USTEC/XAU it's a tiny minority vs hundreds of trend survivors). **The USDCHF short was NOT a portable edge.**
+- MR-fade-LONG survives on more assets (6/10), and the most-repeated shape is `stretch<EMA50-2.0ATR long dip`
+  (4 assets) = "buy the oversold dip in an uptrend" — but that **overlaps what the live trend book already does**
+  (EMA reclaim / buy-dip), so it is NOT a new diversifier.
+- **RED FLAG over the whole table:** nearly every "best per asset" winner has ~0 train (2017–22) and a huge forward
+  (2025–26): e.g. EURUSD MR tr+0.016/te+0.381/fw+0.883; USDCHF MR tr+0.020/te+0.180/fw+0.609; US500 te+1.055 (n176).
+  The edge is concentrated in the RECENT regime — MR is even MORE guilty of this than trend. Not durable.
+- **VERDICT: no deployable new edge.** USDCHF MR-short = regime luck, did not travel. MR-long = buy-the-dip we already trade.
+  Methodological win only: 3-family powerhouse now permanent; we avoided being fooled.
+- **Only honest thread (LOW priority, if ever):** EURUSD + USDCHF are the sole pairs where MR genuinely beats trend.
+  A dedicated range-FX mean-reversion sleeve could be researched later — but ONLY with walk-forward AND a rule that it
+  must work in the OLD years (2017–22), not just 2025. Until then: do not pursue.
+- Research only; live portfolio untouched. No integration.
+
+### MR engine COMPLETED (6 shapes) + cross-asset re-run (2026-06-25)
+Added the 2 missing canonical mean-reversion shapes so the family is now complete:
+**VWAP reversion** (fade distance from intraday session VWAP, reset daily, causal cumulative) +
+**Opening-gap fade** (day_open vs yesterday d1_close in d1_ATR units, act in first 3 bars, one/day).
+Lab `work/strategy_lab_h1d1.py` MR section now: RSI / stretch / shock / consec / **vwap** / **gap** (6 types).
+Re-ran `scan_all_assets.py` on all 10 (configs rose ~2274→2490 XAU, 2919→3317 EUR — proves the new shapes scored).
+- **Completing the engine changed NOTHING structural.** MR survivors ticked up slightly (USDJPY 14→20 biggest,
+  XAU 8→10, US500 6→8, USTEC 7→9, USDCHF 26→30) but: (1) NO vwap/gap config became the best on ANY asset
+  (best-per-asset list identical to the 4-shape run); (2) NO vwap/gap shape repeats across multiple assets
+  (the cross-asset repeat list is still all stretch/Ndown/shock/RSI — zero vwap, zero gap); (3) MR-fade-short
+  STILL generalizes to only 3/10 assets. So the 2 "famous missing" shapes added nothing portable here.
+- **MR lives ONLY on the 3 range-FX pairs:** EURUSD (20 > trend 19), USDCHF (30 > 6), USDJPY (20). DEAD on
+  BTC / AUDJPY / GBPJPY (0). Minority on trending XAU/US500/USTEC. Coherent: MR is a range-FX phenomenon.
+- **Same red flag persists everywhere:** every best config has ~0 train (2017–22) + big forward (2025–26) →
+  recent-regime, not durable. MR winners worst offenders (EURUSD RSI fade tr+0.016/fw+0.883; USDCHF tr+0.020/fw+0.609).
+- **VERDICT (now airtight): no deployable new edge; engine is complete so the rejection can't be blamed on missing
+  shapes.** Sole follow-up if ever: a range-FX MR sleeve on EUR/CHF/JPY, validated with walk-forward + must-work-in-old-years.
+- Research only; live portfolio untouched. No integration.
+
+## MQL5 ↔ PYTHON PARITY AUDIT (2026-06-26) — ✅ COMPLETE (all 9 EAs), see `MQL5_PYTHON_PARITY.md`
+User reports MQL5 EA backtests differ from Python. Task: make every EA's LOGIC match Python (Python = source of
+truth, DO NOT touch). Found a SYSTEMATIC bug (all EAs) + per-EA bugs. ALL 9 FIXED:
+- **Systematic:** MQL5 `iATR()` = Wilder smoothing; Python = simple MA of TR. Fix = self-contained `PyATR()` in each EA
+  (+ `PyATRPctRank100/200` for the low-vol gates). iATR fully removed everywhere.
+- **EURUSD** ✅ stop floor 0.5→1.25 + PyATR. **USTEC** ✅ M1 phantom 48h→0 + PyATR. **US500** ✅ M1 stop ask→close + PyATR.
+- **XAUUSD** ✅ d1Bull missing slope200>0 (both mods); M1 stop ask→close-ll12; M1+M2 phantom 48h→0; risk 1.0/1.0→0.52/0.10.
+- **AUDJPY** ✅ RR 4→7; Thu/Nov calendar filter removed (Python use_filter=False); overlap block removed (allow_overlap=True);
+  risk→0.42/0.65. **GBPJPY** ✅ Long RR 3→7; **EnableShort=false** (Python disabled it); filter/overlap removed; risk→0.67.
+- **USDJPY** ✅ Long+Short RR 4→7; Long stop ask→close-ll12; Short stop high-bid→high-close; filter/overlap removed
+  (one-per-day kept); atr_rank200 on simple-MA; risk→0.68/1.00.
+- **JPY_ThreePair** ✅ (already RR7/no-filter/overlap/GBPJPY-short-off) — PyATR ×3 + atr_rank200; USDJPY long/short +
+  GBPJPY-short stops →close; single 0.5%→per-module 0.42/0.65/0.67/0.68/1.00.
+- **BTC (5-mod)** ✅ **Module-3 PDL sweep was using d1[1].low — Python uses d1_prev2_low = d1[2].low (2 days back)**;
+  stop-ref bug in ALL 5 (→signal-bar close); PyATR + PyATRPctRank100; risk 0.50→1.00.
+- **⚠️ RECOMPILE all 9 in MetaEditor (F7)** — .mq5 edits do nothing until compiled.
+- Residual nuances (NOT bugs): per-module risk only applies if the PortfolioRiskOverride global is UNSET; BTC mod-5
+  h4_bear reference bar differs slightly (no locked risk); EMA-seed/engine diffs expected. Details in MQL5_PYTHON_PARITY.md.
+
+## DEPLOYMENT (2026-06-26) — adding 2 MR modules to the LIVE (demo) Python engine
+Drill-downs done on the 3 range-FX MR strategies (reports saved): `MR_FX_Full_Report.md`, `MR_RR_Sweep.md`,
+`MR_Stress_Test.md`. Best per pair (most-consistent pick = max of worst train/test/fwd block):
+- **EURUSD**: `3-down-bars fade LONG, flat regime, US session, stop 1.5ATR, hold 24, target 2R` →
+  win 48.5%, PF 1.40, exp +0.209R, train/test/fwd +.21/+.21/+.21, 8/10 yrs green. **STRESS: PASS (strong)** —
+  survives 3x cost (+0.076), wide plateau 23/27, survives 2-bar fill delay.
+- **USDCHF**: stretch>EMA20+2.5ATR fade SHORT, US, hold12, 2R → PF 1.35 but **STRESS: MARGINAL** —
+  DIES at 3x cost (-0.011), narrow plateau 19/27. **HELD BACK** (user decision after seeing stress).
+- **USDJPY**: `2-down-bars fade LONG, flat regime, US session, stop 1.5ATR, hold 24, target 4R` →
+  win 42.8%, PF 1.29, exp +0.173R. **STRESS: PASS** (best plateau 25/27) but had a NEGATIVE 2025 year (recency risk).
+
+**Duplicate check (user-requested) — NEITHER duplicates the engine:**
+- EURUSD live = `EURUSD_FailedNR7_Short` (a SHORT, failed-NR7). New = LONG dip-fade → different dir + trigger. NOT same.
+- USDJPY live = `USDJPY_Long` (low-vol BREAKOUT, buys new highs in uptrend). New = LONG dip-fade (buys weakness in flat).
+  Same dir+symbol but OPPOSITE mechanism, never fire same bar. NOT same. (Note: adds to USDJPY long exposure.)
+
+**Decision (user, AskUserQuestion):** ADD EURUSD + USDJPY MR now; HOLD USDCHF; layer = Python source-of-truth engine.
+Walk-forward NOT run (user chose add-now); acceptable because run_live.py is **DEMO-ONLY** (hard ALLOW_REAL_TRADING gate
++ is_demo() check). **Feature parity CONFIRMED**: src/data/indicators.py atr14/ema50/slope50 are byte-identical to the
+research lab → transcription gives the exact validated strategy, no drift.
+
+**Integration steps (Python engine pattern, mirrors EURUSD_FailedNR7):**
+1. `portfolio_backtest_full.py`: add `eurusd_mr_dipfade_long()` + `usdjpy_mr_dipfade_long()` (source of truth) + main() calls.
+2. `src/strategy/module_meta.py`: add `EURUSD_MR_DipFade_Long` + `USDJPY_MR_DipFade_Long` (long, hold 24, overlap True).
+3. `src/strategy/eurusd_mr_dipfade.py` + `usdjpy_mr_dipfade.py`: build()/stop_dist_fn/NAME/SYMBOL/SIDE/RR/MAX_HOLD.
+4. `src/strategy/registry.py`: register both. 5. parity tests. 6. run backtest + tests to verify.
+NEW magic numbers auto-assigned (990018, 990019). Live still demo-gated.
+
+### DONE + VERIFIED (2026-06-26)
+- `tests/test_mr_dipfade_parity.py` **PASSES** — live modules reproduce the monolith trade-for-trade
+  (EURUSD 301, USDJPY 480 identical). Registry serves 3 strategies. No drift.
+- Full portfolio backtest re-run: **16→18 modules, 13,279→14,060 trades.** `portfolio_trades.csv` regenerated.
+  - `EURUSD_MR_DipFade_Long`: n301, win 48.8%, avgR **+0.214**, PF **1.42** (≈ research +0.209/1.40 → CONFIRMED).
+  - `USDJPY_MR_DipFade_Long`: n480, win 43.8%, avgR **+0.336**, PF **1.60** (> research +0.173 because the monolith
+    assumes a TIGHTER USDJPY spread (0.002) than the conservative 1.2bps research cost; truth is in between).
+- Both comparable to existing book (PF 1.41–1.84). USDCHF NOT added (stress-fragile; user held it).
+- Live run (demo only): `python run_live.py --mode demo --strategy EURUSD_MR_DipFade_Long` (and USDJPY variant).
+- OPEN/optional: walk-forward (user chose add-now); per-strategy live process orchestration (engine runs one --strategy
+  per process — to run all live you need a process-per-module or a portfolio runner; not built here).
+
+### USDCHF ADDED too (2026-06-26) — user reversed the hold after a cost re-check
+- User asked to add USDCHF anyway, reasoning real costs < my conservative 1.5bps. **Verified (usdchf_cost_check.py):**
+  the earlier "dies at 3x" was 3x of 1.5bps = 4.5bps (unrealistic). At REAL costs (0.8-2bps) USDCHF is +0.10..+0.16R,
+  PF 1.28-1.46. Cost concern was overstated; only the narrower plateau (19/27) remains as a mild "watch it".
+- New asset needed extra wiring: converted `USDCHF.a_{H1,Daily}.csv` into CANDLE_2018 (52,760 H1 bars 2018+,
+  `diversifier_scan/export_usdchf_to_candledir.py`); added USDCHF to the 4 cost dicts (spread 0.00005, tick 1e-5,
+  tickval 1.10, comm 7.0 → ~1.25bps); `usdchf_mr_stretch_short()` source func + `src/strategy/usdchf_mr_stretch.py`
+  + registry + module_meta (magic 990020) + parity test. **Parity PASSES (356 trades identical).**
+- **PORTFOLIO NOW: 9 assets, 19 strategy modules, 14,416 trades.** USDCHF_MR_StretchFade_Short in-portfolio:
+  n356, win 56.5%, avgR **+0.180**, PF **1.64** (best win-rate of the 3 MR adds; user's cost instinct confirmed).
+- **FIDELITY NOTE:** all 3 MR live modules use `allow_overlap=True` (book default) → MORE trades than the
+  single-position research test (USDCHF 356 vs 207, EUR 301 vs 200, JPY 480 vs 265). Still positive/better, but it's a
+  more-active, more-stacking-exposure variant than what was stress-tested. **User chose to KEEP allow_overlap=True**
+  (2026-06-26) — final. Live still demo-gated; walk-forward still not run.
+- **LOSS-PATTERN BRUTE FORCE + REGIME-PAUSE TEST (2026-06-26) — REJECTED.** `loss_pattern_study.py` scanned 529
+  slices (session/dow/month/vol/trend/stop/streak) with IS+OOS-both-negative guard: 27 flagged = 5.1% (chance).
+  Only coherent signal = LOSS CLUSTERING (after-loss / 2+ streak negative across ~9 strategies, IS+OOS, huge n); rest
+  scattered noise. Then `regime_pause_test.py` tested it END-TO-END (pause after K losses, resume on shadow recovery;
+  K{2-5}×resume{1,2}, IS/OOS, + random-pause placebo): **every variant LOST money** (OOS −1,720R best … −2,732R worst);
+  DECISIVE — after-loss pausing (+765R OOS) is WORSE than random same-size skipping (+921R) by −2.7σ. Only 2/19 improved.
+  Why: recovery glued to drawdown; pause dodges the bounce = the edge. Loss-clustering real but NOT exploitable.
+  Then tested 2 more "manage the losers" levers (`exposure_and_vix_test.py`, `cap_vs_downsize.py`):
+  (A) VIX regime filter (real CBOE data, yesterday's close): high VIX = your BEST regime (+1.26R OOS vs +0.45 calm);
+  filtering on fear throws away profit → DEAD. (B) Exposure cap on concurrent open risk LOOKED like it cut DD
+  (compounded) but head-to-head vs uniform downsizing (honest non-compounded risk-weighted R) it LOSES at every level
+  IS+OOS (MAR 49 baseline vs ≤37 capped; uniform@same-DD returns ~2x); cap removes the big-move trades = the edge.
+  **FINAL: the ONLY honest risk lever is UNIFORM position sizing. Nothing selective (filter/exit/pause/VIX/cap) beats it.
+  Edge = fat-tailed momentum; participation in big moves IS the edge. Confirmed ~5 independent ways.**
+- **EXIT-RULE STUDY (2026-06-26) — break-even / trailing REJECTED.** `exit_rule_study.py` replayed all 14,416 trades
+  bar-by-bar (instrumented sim, MFE tracked, faithful: baseline reproduces +5,708R) under BE@1R/BE@2R/Trail@1R/Trail@2R.
+  **Every rule LOST money:** BE@1R −1,514R, BE@2R −840R, Trail@1R −3,015R (nearly halves profit), Trail@2R −1,967R.
+  They cut max DD (−179R→ −70..−149R) but at a brutal profit cost. WHY: of 10,626 losers 38% first touched +1R (BE
+  would rescue), BUT of 2,603 TP winners 33% would be KILLED by BE before target — and a +7R runner killed costs 7×
+  a −1R loser saved. The 1:7 runners ARE the edge. Big engines hit hardest (XAU_EMA20 +1894→+428 under trail).
+  A few modules showed +4..+18R blips (BE@2R/Trail@2R) = noise. **VERDICT: keep fixed SL+TP; do NOT add BE/trailing.**
+  EXTENDED (user pushed to test higher triggers): swept BE+Trail armed at EVERY level 1R-6R. Monotonic — damage shrinks
+  with higher trigger (BE@1R −1,514R … BE@3R −555R … BE@6R −9R) but **NEVER flips positive**; at 6R it's a near no-op
+  (DD −173 vs −179, ~unchanged) because only 1% of losers reach +6R. Trailing same/worse. Conclusion now airtight: NO
+  level 1R-6R beats fixed SL+TP.
+  Drawdown was already solved correctly via per-strategy risk sizing (−88%→−33%, no expectancy lost). Saved: exit_rule_study_trades.csv.
+- **PER-STRATEGY FIXED RISK set (2026-06-26, user request):** new `MODULE_RISK_PCT` map in src/strategy/module_meta.py
+  holds a fixed risk% per module (XAU_EMA20 0.10 … US500_PDL/EURUSD/USDCHF/BTC/USDJPY_Short 1.00; full table in code).
+  Engine (src/execution/engine.py) resolves `MODULE_RISK_PCT.get(NAME, --risk)` → these OVERRIDE the CLI/default so each
+  strategy ALWAYS risks exactly its set %. Verified: 19 entries, all names match module_meta, no typos.
+  SCOPE: enforced by the PYTHON live engine only → the 4 Python-live modules (EURUSD_FailedNR7 + 3 MR) use it now; the
+  other 15 still run as MQL5 EAs (their risk lives in the EA / portfolio_risk_percent.txt, NOT this map) until migrated.
+  Backtest NOW reflects it too (2026-06-26): main() tags each trade with `trades_df["risk_pct"]=module→MODULE_RISK_PCT`
+  (fallback BASE_RISK); portfolio_equity already reads a per-trade risk_pct col. Stress grid kept UNIFORM (drops the col).
+  Report fixes: header now says "per-strategy fixed (0.10-1.00%/trade)"; blow-up cells show "BLOWN UP"/"BLOWN" not a
+  complex CAGR (compute_stats guards final_eq<=0 → cagr=-100). **Result: per-strategy sizing cut max DD from ~-88%
+  (uniform 1%, see stress grid) to -33.1% while keeping all R-stats identical. PF 1.52, +5,707R, every year green.**
+- **LIVE overlap cap REMOVED (2026-06-26, user request):** the engine's duplicate-position guard
+  (src/execution/engine.py) is now gated by new flag `LC.ALLOW_OVERLAP` (default **True**). The live engine will now
+  STACK positions on the same symbol (matches the backtest). **Open risk stacks: N concurrent trades = N*risk_pct.**
+  Live risk_pct default still 0.25%/trade. Flip ALLOW_OVERLAP=False to restore the one-position-per-symbol cap.
+
+## USTEC DROPPED from live portfolio (2026-06-27)
+User decision after reviewing MT5 backtest reports (`ustech.html` / `xausd.html`, period 2018.01.16–2026.06.19, H1).
+**Reason — thin standalone edge:** USTEC PF **1.13**, ~**37%** steady-state drawdown, a 105-trade losing streak;
+profit rode on a handful of runners only. **XAUUSD KEPT** (workhorse: PF 1.63, ~15–20% DD, +$29.5k on $3k).
+**Parity confirmed FIRST (this is a quality call, not a bug-fix):** combined win rates matched Python within ~1pt on
+every module — XAUUSD +2.8% count / −1.3pt win; USTEC long +11.6% count but −0.6pt win, short −5.4% / −0.8pt.
+
+**Removed from (all 2026-06-27):**
+- `portfolio_backtest_full.py` `main()`: USTEC registration commented out. **`build_ustec_trades()` logic LEFT INTACT** (uncomment to restore). Syntax-checked OK.
+- MQL5 live `Setup_Strategy_Charts_For_VPS.mq5`: USTEC `AddItem` commented out (both branches); recompiled **0/0**.
+- MQL5 files: `USTEC_H1D1_EMA20_Reclaim_EA.{ex5,mq5,log}` + `.tpl` → moved to `MQL5\Experts\_Retired_2026-06-27\`.
+- Verification: `compare_final.py` (USTEC magic map commented out) + `python_baseline_per_module.csv` (2 USTEC rows removed).
+- `VPS_Migration_Package/`: USTEC EA files deleted, setup script edited + recompiled **0/0**, README updated (9→8 EAs + symbol list), `VPS_Migration_Package.zip` rebuilt (verified 0 USTEC entries).
+
+**STILL LIVE until the user acts** (read-only MT5 access — cannot click/type): USTEC keeps trading on local MT5 +
+VPS until the user **either** re-runs `Setup_Strategy_Charts_For_VPS` (CloseExistingChartsFirst=true rebuilds charts
+without USTEC) **or** closes the `USTEC.a` chart, then **re-migrates the VPS**. Safe to remove: USTEC SL/TP are
+server-side, so any open USTEC positions still close at their stop/target after the EA is detached.
+
+**NOTE — VPS package is otherwise stale:** it predates the 3 MR EAs (EURUSD/USDJPY/USDCHF MR sleeve) and still carries the
+0.5% global-risk-override note. It is a Path-B (file-copy) backup only; the live VPS uses Path-A (MetaQuotes built-in
+migration). Rebuild it fresh if Path B is ever actually used.
+
+**Live MQL5 portfolio now = 8 EA files:** BTC_Stacked, JPY_ThreePair, US500_PDL, XAUUSD_Inside, EURUSD_FailedNR7,
++ 3 MR (EURUSD_MR_DipFade, USDJPY_MR_DipFade, USDCHF_MR_StretchFade).
+
+## BRUTE-FORCE + FORWARD-VALIDATION of XAUUSD & USTEC edges (2026-06-27)
+After dropping USTEC, user asked to brute-force search for the edge in XAUUSD + USTEC, then validate the top
+candidates. Two stages, both reuse `scan_xauusd_all.py` / `scan_ustec_all.py` data+sim (CandleExports_2018 CSVs,
+costs in: XAU 0.09px / USTEC 0.97px, no-lookahead, entry at signal-bar close).
+- **Stage 1 — full scan** (39 strats × 9 RR, IS 2018-22 / OOS 2023-26). Outputs `xauusd_all_scan.csv`, `ustec_all_scan.csv`.
+  Result: the TOP-ranked, most IS=OOS-stable edges on BOTH assets are the strategies already live — EMA20-reclaim
+  longs + InsideDay(=InsideBreakout) + NR7. **No hidden better edge exists.** Gold edges PF 1.6-2.8 OOS; USTEC thin ~PF 1.2.
+- **Stage 2 — strict 3-block forward holdout** (`validate_top_candidates.py` → `validate_top_candidates.csv`):
+  train<=2022 / test 2023-24 / **forward 2025-26 = untouched holdout**; SURVIVOR = avgR>0 in all 3 blocks. 28/29 survived.
+  Read the TRAIN block as all-weather truth (gold's huge forward = the 2024-25 rally, regime-inflated).
+  - **XAUUSD = durable, top-tier.** InsideDay all-weather train avgR **+0.55 / PF 1.72** (quality king); EMA20-reclaim
+    **+0.22 (RR7) → +0.34 (RR10)** — train avgR RISES with RR, so **gold genuinely wants higher RR (NOT just the rally)**;
+    catch = win rate 19%→14%, deeper DD. H4Bull = recency-leaning (thin train).
+  - **USTEC = real all-weather but THIN.** EMA20-reclaim train≈test≈forward ~+0.15-0.18 (NOT inflated → genuine, just
+    low-octane, PF ~1.2). NR7_Short best (train +0.29, PF 1.34). `D1EMA50_EMA20_Reclaim_Hours` = cleaner M1 variant,
+    8/9 yrs green. So USTEC drop was a QUALITY/DD call, not a validity call; re-adding small is defensible.
+  - **RECENCY TRAP CAUGHT:** USTEC `InsideDay RR8/10` technically "survived" (train barely +0.03-0.14) but is a fraud —
+    only 80 fwd trades, PF 3.5 all from 2025. Survivor flag ≠ real; flagged manually. Classic "fooled by recent regime".
+- **Portfolio A/B test done** (`experiment_variants.py` → `experiment_variants_results.csv`, real engine): Baseline PF1.62/4358R/-31.6%;
+  A gold RR10 PF1.73/5255R; B +USTEC PF1.55/5397R/-30.4%; C(A+B) PF1.64/6294R/-31.0%; MAX PF1.60/7677R/-35.4%.
+  Full report written: `XAUUSD_USTEC_Edge_Report.md`. Gold RR sweep + break-even + heartbreak studies:
+  `gold_reclaim_rr_detail.py`, `gold_breakeven_test.py`, `gold_mfe_heartbreak.py`, `gold_rr_sweetspot.py`.
+  - Break-even REJECTED again (gold-specific, all triggers): never lifts PF, only chops SumR; sizing dominates it.
+  - Gold near-miss ("+9R then -1R") = 0.76% of trades (~4/yr); once at +9R it finishes 92%. Fear > math.
+  - Gold RR sweet spot = ~RR9 (shallowest DD -241R, streak 108 not 151, best train avgR). **User chose RR 8.8.**
+
+## DEPLOYMENT — Book C (2026-06-27) — user decision: deploy all DISTINCT validated edges
+**Final book = gold EMA20-reclaim RR 8.8 + re-added USTEC (D1EMA50-hours reclaim RR6 + NR7-short RR7, 0.10% ea).**
+Portfolio backtest of final book: **PF 1.61, SumR 5,963R (+37% vs pre-USTEC baseline), MaxDD -30.9%, N 12,895** — PF held,
+drawdown slightly better, +37% R. (NOT MAX: excluded the extra gold-long modules = concentration; excluded H4Bull = redundant;
+excluded USTEC InsideDay RR10 = recency fraud.)
+
+**PYTHON (source of truth) — DONE + verified:**
+- `portfolio_backtest_full.py`: build_xauusd M2 RR 7→8.8; build_ustec M1 swapped to D1EMA50-hours (D1 EMA50 gate + hours 08-18,
+  module renamed `USTEC_D1EMA50_Reclaim`); USTEC re-enabled in main().
+- `src/strategy/module_meta.py`: MODULE_META USTEC_EMA20_Reclaim→USTEC_D1EMA50_Reclaim; MODULE_RISK_PCT USTEC_D1EMA50_Reclaim 0.10,
+  USTEC_NR7_Short 0.16→0.10. Backtest reproduces the experiment numbers exactly.
+
+**MQL5 (live EAs) — EDITED + COMPILED 0/0, parity-reviewed:**
+- `XAUUSD_H1D1_Inside_Breakout_EA.mq5`: M2_RewardR 7→8.8 (only change; M2 logic already matched Python).
+- `USTEC_H1D1_EMA20_Reclaim_EA.mq5` (un-retired): M1 rebuilt to D1EMA50-hours — D1 gate iMA EMA200→EMA50, added M1_StartHour=8/
+  M1_EndHour=18 session filter (broker time, inclusive), tag→USTEC_D1EMA50_Reclaim_Long, M1 risk 0.19→0.10, M2 risk 0.16→0.10.
+- `Setup_Strategy_Charts_For_VPS.mq5`: USTEC AddItem un-commented (both branches). USTEC template restored to Templates.
+- Templates carry NO pinned inputs → compiled defaults (RR8.8, risks 0.10) take effect on apply.
+
+**STILL TODO (user-driven, I have read-only MT5):** (1) EMPIRICAL parity = headless tester backtest of the 2 edited EAs vs Python
+(needs MT5 CLOSED; logic parity already confirmed by review). (2) User re-runs Setup_Strategy_Charts_For_VPS + re-migrates VPS.
+**Parity caveat to confirm empirically:** USTEC hours filter uses broker server-time hour of the signal bar — same broker as the
+CSV export, so should match, but the headless backtest is the proof.

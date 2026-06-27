@@ -1,0 +1,66 @@
+"""
+Per-module live metadata, transcribed from the source-of-truth backtest
+functions in portfolio_backtest_full.py (the sim() args: side, max_hold bars,
+allow_overlap). Used by the live engine for per-module magic numbers, timeout
+management, and overlap/dedupe rules.
+
+(symbol, side, max_hold_bars, allow_overlap)
+max_hold_bars = 0 means no time-based exit (only SL/TP).
+"""
+
+MODULE_META = {
+    "AUDJPY_Long":            ("AUDJPY.a", "long",  48, True),
+    "AUDJPY_Short":           ("AUDJPY.a", "short", 48, True),
+    "GBPJPY_Long":            ("GBPJPY.a", "long",   0, True),
+    "USDJPY_Long":            ("USDJPY.a", "long",  48, True),
+    "USDJPY_Short":           ("USDJPY.a", "short", 24, True),
+    "EURUSD_FailedNR7_Short": ("EURUSD.a", "short",  0, True),
+    "EURUSD_MR_DipFade_Long": ("EURUSD.a", "long",  24, True),
+    "USDJPY_MR_DipFade_Long": ("USDJPY.a", "long",  24, True),
+    "USDCHF_MR_StretchFade_Short": ("USDCHF.a", "short", 12, True),
+    "USTEC_D1EMA50_Reclaim":  ("USTEC.a",  "long",   0, True),
+    "USTEC_NR7_Short":        ("USTEC.a",  "short",  0, True),
+    "US500_PDL_Sweep":        ("US500.a",  "long",  24, False),
+    "US500_NR7_Short":        ("US500.a",  "short",  0, True),
+    "XAUUSD_InsideBreakout":  ("XAUUSD.a", "long",   0, True),
+    "XAUUSD_EMA20_Reclaim":   ("XAUUSD.a", "long",   0, True),
+    "BTC_EMA50_Long":         ("BTCUSD.a", "long",  48, False),
+    "BTC_Momentum_Long":      ("BTCUSD.a", "long",   0, False),
+    "BTC_PDL_Sweep_Long":     ("BTCUSD.a", "long",  24, False),
+    "BTC_D1Bear_Short":       ("BTCUSD.a", "short", 48, False),
+    "BTC_H4PDH2_Short":       ("BTCUSD.a", "short", 24, False),
+}
+
+MODULES = list(MODULE_META)
+
+# Per-module FIXED risk % of equity per trade (user-set 2026-06-26). The live
+# engine uses these VERBATIM and they OVERRIDE the CLI --risk / DEFAULT_RISK_PCT,
+# so each strategy always risks exactly this much regardless of how it's launched.
+# Any module not listed here falls back to the engine's --risk / default.
+MODULE_RISK_PCT = {
+    "XAUUSD_EMA20_Reclaim":        0.10,
+    "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
+    "XAUUSD_InsideBreakout":       0.52,
+    "US500_NR7_Short":             0.17,
+    "USTEC_NR7_Short":             0.10,   # was 0.16 — small risk for the thin re-add
+    "USDJPY_Long":                 0.68,
+    "AUDJPY_Long":                 0.42,
+    "GBPJPY_Long":                 0.67,
+    "USDJPY_MR_DipFade_Long":      0.97,
+    "AUDJPY_Short":                0.65,
+    "US500_PDL_Sweep":             1.00,
+    "EURUSD_FailedNR7_Short":      1.00,
+    "EURUSD_MR_DipFade_Long":      0.83,
+    "USDCHF_MR_StretchFade_Short": 1.00,
+    "BTC_EMA50_Long":              1.00,
+    "BTC_D1Bear_Short":            1.00,
+    "USDJPY_Short":                1.00,
+    "BTC_PDL_Sweep_Long":          1.00,
+    "BTC_Momentum_Long":           1.00,
+}
+
+# Stable per-module magic numbers: 990001..990017 (distinct from the EAs' 2606xxxx).
+MAGIC_BASE = 990000
+MODULE_MAGIC = {m: MAGIC_BASE + i + 1 for i, m in enumerate(MODULES)}
+MAGIC_MODULE = {v: k for k, v in MODULE_MAGIC.items()}
+OUR_MAGICS = set(MAGIC_MODULE)

@@ -1,0 +1,10 @@
+# Live execution dependencies (Python -> MT5).
+# Install ON TOP of requirements.txt, on the Windows machine that runs the MT5
+# terminal:
+#     pip install -r requirements.txt -r requirements-live.txt
+#
+# MetaTrader5 is Windows-only and requires a running, logged-in MT5 terminal.
+# It is NOT needed for `--mode dry-run --source csv`, which is why it lives in a
+# separate file from the core backtest dependencies.
+
+MetaTrader5>=5.0.45

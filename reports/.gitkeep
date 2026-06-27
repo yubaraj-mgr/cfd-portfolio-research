@@ -1,0 +1,4 @@
+# Placeholder so this directory is tracked once git is initialized.
+# Generated artifacts (PDF audit report, and eventually the trade/equity CSVs)
+# will be written here. NOTE: the live backtest still writes its outputs to the
+# project root today — nothing is redirected here until a later roadmap step.

@@ -1,0 +1,4 @@
+# Placeholder so this directory is tracked once git is initialized.
+# Unit tests land here in Step 4 of ROADMAP.md (test_sim, test_equity,
+# test_merge, test_indicators). Intentionally NOT a Python package (no
+# __init__.py) so pytest uses rootdir-based discovery.

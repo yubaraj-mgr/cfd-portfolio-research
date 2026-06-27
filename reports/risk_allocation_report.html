@@ -1,0 +1,33 @@
+<!doctype html><html><head><meta charset='utf-8'><style>body{font-family:Segoe UI,Arial,sans-serif;margin:24px}table{border-collapse:collapse;margin:8px 0 20px;font-size:13px}th,td{border:1px solid #ccc;padding:4px 8px;text-align:right}th{background:#f0f0f0}td:first-child,th:first-child{text-align:left}.n{color:#a00;font-size:13px}</style></head><body>
+<h1>Drawdown-Based Risk Allocation (risk layer only)</h1>
+<p class='n'>Derived from IN-SAMPLE (&lt;2023) drawdowns, target IS MaxDD 25%. Validated on OUT-OF-SAMPLE (&ge;2023). Strategy logic unchanged. Dollar equity remains compounding-distorted; judge by MaxDD%.</p>
+<p><b>Verdict:</b> OOS drawdown stays under 30% -> the IS-derived sizing held out of sample. (new-map OOS MaxDD -17.3%, full -25.1%)</p>
+<h3>Validation: MaxDD by scenario (IS / OOS / FULL)</h3>
+<table>
+<tr><th>scenario</th><th>IS_MaxDD%</th><th>OOS_MaxDD%</th><th>FULL_MaxDD%</th></tr>
+<tr><td>CURRENT risk</td><td>-52.2</td><td>-38.1</td><td>-52.2</td></tr>
+<tr><td>NEW DD-weighted (IS target 25%)</td><td>-25.1</td><td>-17.3</td><td>-25.1</td></tr>
+<tr><td>NEW + exposure cap (2.31% concurrent)</td><td>-24.3</td><td>-16.7</td><td>-24.3</td></tr>
+</table>
+<h3>Per-module risk: current vs new (sorted by IS drawdown)</h3>
+<table>
+<tr><th>Module</th><th>Symbol</th><th>N_total</th><th>N_IS</th><th>IS_DD_R</th><th>base_risk%</th><th>new_risk%</th><th>low_sample</th></tr>
+<tr><td>XAUUSD_EMA20_Reclaim</td><td>XAUUSD.a</td><td>3953</td><td>1757</td><td>234.5</td><td>0.25</td><td>0.056</td><td></td></tr>
+<tr><td>USTEC_NR7_Short</td><td>USTEC.a</td><td>961</td><td>624</td><td>143.9</td><td>0.25</td><td>0.092</td><td></td></tr>
+<tr><td>US500_NR7_Short</td><td>US500.a</td><td>1074</td><td>649</td><td>135.0</td><td>0.25</td><td>0.098</td><td></td></tr>
+<tr><td>USTEC_EMA20_Reclaim</td><td>USTEC.a</td><td>3776</td><td>1847</td><td>119.3</td><td>0.25</td><td>0.111</td><td></td></tr>
+<tr><td>AUDJPY_Long</td><td>AUDJPY.a</td><td>685</td><td>334</td><td>53.2</td><td>1.0</td><td>0.249</td><td></td></tr>
+<tr><td>XAUUSD_InsideBreakout</td><td>XAUUSD.a</td><td>484</td><td>166</td><td>43.2</td><td>1.0</td><td>0.306</td><td></td></tr>
+<tr><td>BTC_H4PDH2_Short</td><td>BTCUSD.a</td><td>269</td><td>163</td><td>34.1</td><td>1.0</td><td>0.388</td><td></td></tr>
+<tr><td>USDJPY_Long</td><td>USDJPY.a</td><td>668</td><td>309</td><td>32.5</td><td>1.0</td><td>0.407</td><td></td></tr>
+<tr><td>AUDJPY_Short</td><td>AUDJPY.a</td><td>281</td><td>201</td><td>30.9</td><td>1.0</td><td>0.429</td><td></td></tr>
+<tr><td>GBPJPY_Long</td><td>GBPJPY.a</td><td>309</td><td>142</td><td>25.9</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>EURUSD_FailedNR7_Short</td><td>EURUSD.a</td><td>263</td><td>146</td><td>21.4</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>US500_PDL_Sweep</td><td>US500.a</td><td>161</td><td>78</td><td>15.9</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>BTC_EMA50_Long</td><td>BTCUSD.a</td><td>353</td><td>167</td><td>14.7</td><td>1.0</td><td>0.898</td><td></td></tr>
+<tr><td>BTC_PDL_Sweep_Long</td><td>BTCUSD.a</td><td>215</td><td>71</td><td>10.0</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>USDJPY_Short</td><td>USDJPY.a</td><td>81</td><td>51</td><td>8.9</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>BTC_D1Bear_Short</td><td>BTCUSD.a</td><td>90</td><td>57</td><td>6.8</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+<tr><td>BTC_Momentum_Long</td><td>BTCUSD.a</td><td>85</td><td>43</td><td>6.4</td><td>1.0</td><td>0.5</td><td>yes</td></tr>
+</table>
+</body></html>

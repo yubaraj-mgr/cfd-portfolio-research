@@ -1,0 +1,15 @@
+# requirements.txt — YUBI Systematic Trading Portfolio
+# Step 2 of ROADMAP.md.
+#
+# A full-codebase import scan (2026-06-24) found exactly three third-party
+# packages imported anywhere in the project; everything else used is in the
+# Python standard library. Only those three are pinned here.
+#
+# Verified working on 2026-06-24 with: Python 3.14.6, numpy 2.4.6, pandas 3.0.3.
+# (reportlab was not installed in that environment — it is required by
+#  generate_report.py and the work/ report scripts. Install it before
+#  generating the PDF audit report.)
+
+numpy>=1.26
+pandas>=2.2
+reportlab>=4.0

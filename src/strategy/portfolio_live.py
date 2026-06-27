@@ -1,0 +1,96 @@
+"""
+Live portfolio signal adapter — reuses the EXACT backtest strategy functions to
+detect fresh signals on the latest closed bar, with ZERO re-implementation.
+
+How it stays the single source of truth:
+  The backtest functions (audjpy_long, build_btc_trades, ...) compute the signal
+  and run sim(), which enters on the bar AFTER a signal. We append ONE synthetic
+  "forming" H1 bar so a signal on the last CLOSED bar produces an entry on that
+  synthetic bar. Any trade whose entry lands on the synthetic bar == a live
+  signal right now. We read side / stop distance / SL & TP offsets straight from
+  that trade dict, so live orders use identical logic to the backtest.
+
+No strategy code is modified — loaders are monkeypatched (data source + a
+synthetic bar) and restored afterwards.
+"""
+
+from pathlib import Path
+
+import pandas as pd
+
+import portfolio_backtest_full as pbf
+
+# Mirrors main()'s invocation list exactly (GBPJPY_Short stays commented out).
+BUILDERS = [
+    lambda: pbf.audjpy_long(allow_overlap=True, use_filter=False),
+    lambda: pbf.audjpy_short(allow_overlap=True, use_filter=False),
+    lambda: pbf.gbpjpy_long(allow_overlap=True, use_filter=False),
+    lambda: pbf.usdjpy_long(allow_overlap=True, use_filter=False),
+    lambda: pbf.usdjpy_short(allow_overlap=True, use_filter=False),
+    lambda: pbf.build_btc_trades(allow_overlap=True),
+    lambda: pbf.build_ustec_trades(),
+    lambda: pbf.build_us500_trades(),
+    lambda: pbf.build_xauusd_trades(),
+    lambda: pbf.eurusd_failed_nr7_short(),
+]
+
+
+def evaluate(data_dir, as_of=None):
+    """
+    Return a list of fresh-signal dicts for the latest closed bar in data_dir:
+      {symbol, module, side, stop_dist, sl_offset, tp_offset}
+    sl_offset/tp_offset are price offsets from the entry reference, so live code
+    applies them to the real fill price. as_of (Timestamp) truncates all data to
+    <= as_of for point-in-time testing.
+    """
+    d = Path(data_dir)
+    saved = (pbf.CANDLE_2018, pbf.SHORT_HUNT, pbf.BTC_DIR,
+             pbf.load_h1, pbf.load_d1, pbf.load_h4)
+    pbf.CANDLE_2018 = pbf.SHORT_HUNT = pbf.BTC_DIR = d
+    orig_h1, orig_d1, orig_h4 = saved[3], saved[4], saved[5]
+    synth_times = {}
+
+    def _trunc(df):
+        return df[df["dt"] <= as_of].reset_index(drop=True) if as_of is not None else df
+
+    def live_load_h1(symbol):
+        df = _trunc(orig_h1(symbol))
+        last = df.iloc[-1]
+        st = last["dt"] + pd.Timedelta(hours=1)
+        synth_times[symbol] = st
+        row = {c: last[c] for c in df.columns}
+        row["dt"] = st
+        for c in ("open", "high", "low", "close"):
+            if c in row:
+                row[c] = last["close"]
+        return pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+
+    def live_load_d1(symbol):
+        return _trunc(orig_d1(symbol))
+
+    def live_load_h4(symbol):
+        df = orig_h4(symbol)
+        return _trunc(df) if df is not None else None
+
+    pbf.load_h1, pbf.load_d1, pbf.load_h4 = live_load_h1, live_load_d1, live_load_h4
+    try:
+        fresh = []
+        for build in BUILDERS:
+            try:
+                trades = build()
+            except Exception:
+                trades = []
+            for t in trades:
+                st = synth_times.get(t["symbol"])
+                if st is not None and pd.Timestamp(t["entry_dt"]) == st:
+                    entry = float(t["entry_px"])
+                    fresh.append(dict(
+                        symbol=t["symbol"], module=t["module"], side=t["side"],
+                        stop_dist=float(t["stop_dist"]),
+                        sl_offset=float(t["sl"]) - entry,
+                        tp_offset=float(t["tp"]) - entry,
+                    ))
+        return fresh
+    finally:
+        (pbf.CANDLE_2018, pbf.SHORT_HUNT, pbf.BTC_DIR,
+         pbf.load_h1, pbf.load_d1, pbf.load_h4) = saved
