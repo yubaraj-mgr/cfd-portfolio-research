@@ -6,6 +6,32 @@
 
 ---
 
+## 🚫 CAMPAIGN CLOSED — 2026-06-28
+
+**Outcome: no new diversifier deployed. The existing book stands as-is.** Three independent routes were
+rigorously tested and all came back null/rejected:
+
+| Route | Uncorrelated? | Robust edge? | Verdict |
+|---|---|---|---|
+| Volatility squeeze (TradingView) | ❌ (+0.245, worsened DD) | — | Rejected |
+| Range / mean-reversion fades (Phase 1) | ✅ | ❌ (net-negative after costs) | Null |
+| **Crude oil — full brute force** (Phase 2, ~8,500 configs, every family, WTI+Brent) | ✅ | ❌ (0 clear DSR≥0.95) | Null |
+
+**Conclusion:** *uncorrelation is easy to find; uncorrelation + a robust positive-expectancy edge is rare.*
+Our 21-module book has very likely **already captured most of what is genuinely harvestable** — a strong
+endorsement of the portfolio, not a failure. The discipline (DSR + correlation + portfolio-impact gates)
+did its job: it refused to deploy lucky-looking junk across thousands of candidates.
+
+**Banked for the future (not deleted):** the reusable diversifier screener + gate stack
+(`research/diversifier/`), the DSR tooling (`src/research/psr.py`), and the captured **crude 2018→now
+data** (`research/diversifier/crude_data/`) — all reusable if a genuinely new idea or data source appears.
+**Phase 3 (calendar/overnight) was NOT pursued** — parked, available if revisited. Do not re-chase squeeze,
+range-fades, or crude trend/breakout/MR (all exhaustively tested and rejected here).
+
+*(Original plan retained below for reference.)*
+
+---
+
 ## 0. The mission (one sentence)
 
 Add a genuinely **independent return driver** that **lowers the ~31% drawdown floor** — i.e. a module
