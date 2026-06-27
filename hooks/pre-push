@@ -1,0 +1,18 @@
+#!/bin/sh
+# ── HEAVY pre-push gate (~5 min) ─────────────────────────────────────────────
+# The wall that stops parity drift or an un-re-baselined output change from
+# leaving your machine. Runs the FULL suite: MQL5<->Python parity tests + the
+# golden-master regression (re-runs the entire backtest and SHA-256s the output
+# against the frozen Book C baseline in tests/test_regression.py).
+echo "[pre-push] FULL suite: parity + golden-master regression (~5 min, please wait)..."
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest tests/ -q
+if [ $? -ne 0 ]; then
+  echo "[pre-push] BLOCKED — tests failed."
+  echo "           * Parity test red  -> an EA/Python logic drift; fix it."
+  echo "           * Regression red   -> backtest output changed. If INTENTIONAL,"
+  echo "             re-baseline the hashes in tests/test_regression.py, then push."
+  echo "           Bypass once with:  git push --no-verify"
+  exit 1
+fi
+echo "[pre-push] OK — parity holds, golden-master matches Book C."
+exit 0

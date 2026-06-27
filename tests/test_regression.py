@@ -31,16 +31,19 @@ sys.path.insert(0, str(ROOT))
 
 import config  # noqa: E402
 
-# Frozen baseline hashes (captured 2026-06-24, Step 1).
+# Frozen baseline hashes.
+# RE-BASELINED 2026-06-27 to the Book C portfolio (gold EMA20-reclaim RR8.8 +
+# InsideBreakout, USTEC D1EMA50-hours reclaim + NR7-short re-added at 0.10% each).
+# The prior baseline (captured 2026-06-24, pre-Book-C) was intentionally
+# superseded — Book C deliberately changed portfolio_trades.csv. Verified output:
+# PF 1.61, SumR ~5,963R, MaxDD ~-30.9%, N 12,895.
 BASELINE = {
-    "portfolio_trades.csv": "F362F6F366CE55BA2B3C710E971419049C5D0F18F83222C95DBE090EBF908125",
-    "portfolio_equity.csv": "E031D83D6BBC73B13573EDEA898A922481DBBADF2E12C88E722FF2268AC569EC",
+    "portfolio_trades.csv": "4BD7255FFBD8E00B1DC09565F3B4CC338DB5ED6E08298E09605628590382B567",
+    "portfolio_equity.csv": "9F20759012C5441E4011209127973D28F775C65197423DB4A4DDBFF75387672E",
 }
-# Canonical UTF-8 normalization of the report with the per-run "Generated :"
-# line removed. (Supersedes the Step 1 value computed via PowerShell Get-Content,
-# which misread the BOM-less UTF-8 box-drawing chars as cp1252. Content is
-# unchanged — the CSV byte hashes above match across both methods.)
-REPORT_NO_TS_BASELINE = "1123E16CC286FB6E958ACA53FB33712B6CF2DE0124C34A671C7DAFBA17864BD0"
+# Canonical UTF-8 normalization of the report with the per-run "Generated :" line
+# removed (the box-drawing chars are BOM-less UTF-8).
+REPORT_NO_TS_BASELINE = "94F48FA5C1C834C8974F0C71C76AE9AEAF99832D2EFE71C7BF28D5C36F4D6C27"
 
 
 def _sha256_bytes(path):

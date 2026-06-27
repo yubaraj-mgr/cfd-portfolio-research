@@ -1,0 +1,15 @@
+#!/bin/sh
+# ── FAST pre-commit gate (~1s) ───────────────────────────────────────────────
+# Runs the engine unit tests (indicators / sim / merge / equity) on every commit.
+# The heavier MQL5<->Python parity tests and the golden-master regression run on
+# pre-push instead (they re-run the whole backtest, ~5 min).
+echo "[pre-commit] engine unit tests (fast)..."
+PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python -m pytest \
+  tests/test_indicators.py tests/test_sim.py tests/test_merge.py tests/test_equity.py -q
+if [ $? -ne 0 ]; then
+  echo "[pre-commit] BLOCKED — engine unit tests failed."
+  echo "             Fix them, or bypass once with:  git commit --no-verify"
+  exit 1
+fi
+echo "[pre-commit] OK"
+exit 0
