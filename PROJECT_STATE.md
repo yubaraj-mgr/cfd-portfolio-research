@@ -2,6 +2,15 @@
 
 _Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: DROUGHT HUNT — brute-force found a validated GOLD SHORT drought-filler (see next section); preceded by verified broker specs + capital floors, the 26-yr DEEP institutional report + MT5↔Python reconciliation, and the $20K IC backtest._
 
+## EDGE STRUCTURE — the book is ~3 edges, not 21 strategies (2026-06-28) ⭐
+Classified the live book by UNDERLYING EDGE (`research/portfolio_edge_structure.py`, writeup
+`PORTFOLIO_EDGE_STRUCTURE.md`). **MOMENTUM = 15 modules, 89% of trades, ~95% of P&L, −409R = 96% of the
+2013-17 drought bleed.** Mean-reversion 4 (9% trades), sweep 2. The momentum block is ~5 recipes re-skinned
+across instruments ("same strategy, different costume"). The book is **instrument-diversified but NOT
+edge-diversified** → a momentum-hostile regime droughts all 15 at once; the 7-yr drought is STRUCTURAL.
+**Research filter for every future idea: new EDGE or another momentum costume?** (a costume can't help the
+drought). This is why the diversification campaign hit nulls and why the crude crash-short (a 2nd edge) helped.
+
 ## COMMODITY DROUGHT HUNT (2026-06-28) — WTI crude short = best diversifier yet (INSURANCE) ⭐
 The untested angle: deep commodity history (2010-2026) over the drought — crude/copper/natgas were only ever
 tested on 2018+ data (drought never seen). Fetched deep (`research/diversifier/fetch_commodities_deep.py` →
