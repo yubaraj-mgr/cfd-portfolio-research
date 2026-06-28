@@ -1,7 +1,7 @@
 ========================================================================
 PORTFOLIO BACKTEST — INSTITUTIONAL AUDIT
-Generated : 2026-06-28 09:32:45
-Capital   : $3,000  |  Risk: per-strategy fixed (0.05-1.00%/trade)  |  Leverage: 1:500
+Generated : 2026-06-28 09:54:23
+Capital   : $3,000  |  Risk: per-strategy fixed (0.04-0.80%/trade)  |  Leverage: 1:500
 ========================================================================
 
 ── HEADLINE METRICS ─────────────────────────────────────────────────
@@ -12,12 +12,12 @@ Capital   : $3,000  |  Risk: per-strategy fixed (0.05-1.00%/trade)  |  Leverage:
   Sum R (net)      : 6331.89R
   Average R (net)  : 0.4099R
   Median R (net)   : -1.0160R
-  Max closed DD    : -30.4%
+  Max closed DD    : -25.0%
   Worst loss streak: 70 consecutive
-  Final equity     : $68,271,728,794
-  Net profit       : $68,271,725,794
-  Total return     : 2275724193.1%
-  CAGR             : 641.2%  (8.5 yrs)
+  Final equity     : $3,640,583,216
+  Net profit       : $3,640,580,216
+  Total return     : 121352673.9%
+  CAGR             : 424.1%  (8.5 yrs)
 
 ── PER-STRATEGY RANKING (sorted by SumR) ────────────────────────────
                      Module   Symbol    N  WR%  AvgR   SumR   PF  MaxDD_R Verdict

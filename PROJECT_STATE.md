@@ -34,14 +34,21 @@ validated: GBPJPY KEEP, gold is a DD-reducer KEEP; the one real problem = risk s
 **SYNTHESIS** (`experiment_synthesis.py`): rebalance + a LIGHT global scale beats the heavy 0.5x haircut B3 first implied:
 rebalance x1.0 → drought -56% (IC -30); x0.85 → -50% (IC -26); x0.70 → -43% (IC -22). All keep crash protection.
 
-**RECOMMENDATION (pending user decision — NO live change yet):** apply Exp 1's rebalance (free win), then a light
-0.70-0.85 global scale to land drought worst-case at ~-43 to -50%. This is a uniform `MODULE_RISK_PCT` change only — no
-logic, no new module, gold untouched. Applying = edit MODULE_RISK_PCT, re-baseline golden master (Phase C), re-verify
-py↔MQL5 parity, user re-deploys VPS.
-**Rebalance map:** bump USTEC_ORB_Long+US500_ORB_Long 0.25→0.50, AUDJPY_Long 0.42→0.70; trim US500_NR7_Short 0.17→0.085,
-USTEC_NR7_Short 0.10→0.05 (then optional global x0.70-0.85).
-**Uncommitted:** PORTFOLIO_FIX_PLAN.md (A+B3 results), phaseA_validation.py, phaseB3_risk_calibration.py, drought_autopsy.py,
-drought_lib.py, experiment1_rebalance.py, experiment2_fx_mr.py (+csv), exp3_probe_*.py, experiment_synthesis.py.
+**APPLIED + COMMITTED (2026-06-28) — Python source-of-truth, all tests green:**
+- **Rebalance** (commit ee696ca research, 723877e apply): bumped USTEC_ORB_Long+US500_ORB_Long 0.25→0.50, AUDJPY_Long
+  0.42→0.70; trimmed US500_NR7_Short 0.17→0.085, USTEC_NR7_Short 0.10→0.05. These are now the `_CALIBRATED_RISK_PCT` map.
+- **Global trim** (commit pending): `RISK_SCALE=0.80` in module_meta.py; live `MODULE_RISK_PCT = _CALIBRATED_RISK_PCT x 0.80`.
+  Drought worst-case ~-48%, IC era -25.0% (was -30.2 pre-campaign), crash protection intact. Concurrent risk 13.71→11.48%.
+- Sizing only — trade list byte-identical (trades.csv hash unchanged), R-stats identical (PF 1.55, SumR 6332R, N 15,449).
+  Golden master re-baselined twice (equity+report hashes); 5 parity+regression tests pass. **Re-tune = change RISK_SCALE alone.**
+
+**STILL TODO for LIVE (user-driven, read-only MT5):** mirror the new risk into the live MQL5 EA inputs before VPS redeploy —
+ORB longs are NOT live yet (backtest-only, no action); AUDJPY_Long (JPY_ThreePair EA) + the 2 NR7 shorts (their EAs) need
+the scaled risk (calibrated x 0.80) set in the EA inputs, recompile, re-migrate VPS. The VPS_Migration_Package EA files still
+carry the OLD locked risk values (0.42/0.17/etc.) — stale, update when deploying.
+
+**Data for a future trending diversifier (Exp 3 was null on Dukascopy):** FRED (fred.py — USD index DTWEXM to 1973, Treasury
+yields decades) for the regime check; Stooq/Yahoo (TLT, IEF, DX-Y.NYB) for tradeable OHLC. Live path exists (IC has bond CFDs).
 
 ## What we are testing
 **Research only (isolated, never touches the live portfolio):** does a liquidity sweep

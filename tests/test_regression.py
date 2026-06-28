@@ -32,23 +32,21 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-28 — DROUGHT REBALANCE of MODULE_RISK_PCT (sizing only, no
-# logic/trade-list change). Bumped USTEC_ORB_Long + US500_ORB_Long 0.25->0.50 and
-# AUDJPY_Long 0.42->0.70 (under-sized drought-winners); trimmed US500_NR7_Short
-# 0.17->0.085 and USTEC_NR7_Short 0.10->0.05 (weak + drought-toxic shorts). See
-# research/dukascopy/experiment1_rebalance.py. trades.csv hash is UNCHANGED (no
-# risk_pct column -> trade list identical, R-stats identical PF 1.55 / SumR 6332R /
-# N 15,449); only equity.csv + report change. IC-book MaxDD -30.2% -> -30.4%
-# (recent era unchanged by design; the benefit is the deep-history drought tail
-# -73% -> -56%, which the IC-only backtest does not contain).
-# Prior re-baseline 2026-06-27: ORB-integrated book (PF 1.55, N 15,449).
+# RE-BASELINED 2026-06-28 (2) — DROUGHT GLOBAL TRIM. Added RISK_SCALE=0.80 on top of
+# the rebalanced calibrated map (module_meta.py): the live MODULE_RISK_PCT is now
+# _CALIBRATED_RISK_PCT x 0.80. Sizing only — no logic/trade-list change. trades.csv
+# hash is UNCHANGED (no risk_pct column; R-stats identical PF 1.55 / SumR 6332R /
+# N 15,449); only equity.csv + report change. IC-book MaxDD -30.4% -> -25.0%; the
+# deep-history (Dukascopy 2000-26) drought drawdown -56% -> ~-48% (the survival target).
+# Re-tune by changing RISK_SCALE alone -> then re-run + re-baseline these 2 hashes.
+# Prior re-baselines: 2026-06-28(1) drought rebalance; 2026-06-27 ORB-integrated book.
 BASELINE = {
     "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
-    "portfolio_equity.csv": "A5A55E753A04B1FA75318204E6FC35AD26307E70008C8A0EB03D433560729F87",
+    "portfolio_equity.csv": "F13C7492C72994492B4360EFCBACF1789C182924CD269EA69698EF7652872DF7",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "286FBF46B1C797C6B6AC34E588B3D482EEA7475E5405422DF839C72C451C5712"
+REPORT_NO_TS_BASELINE = "3DF2C4BD9E02487EB2B56843E7012BD6D135FC703AA73D5DAF1FC461A5035C92"
 
 
 def _sha256_bytes(path):

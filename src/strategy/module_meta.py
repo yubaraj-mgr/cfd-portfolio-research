@@ -47,7 +47,10 @@ MODULES = list(MODULE_META)
 # +88%/+140% equity bull). Right-sizing winners + trimming the weak shorts cuts the
 # deep drought drawdown -73% -> -56% with the recent era unchanged, crash protection
 # intact, and lifetime return higher. Logic untouched — sizing only.
-MODULE_RISK_PCT = {
+#
+# This is the CALIBRATED map — each module sized to its own merit. The live/backtest
+# MODULE_RISK_PCT (defined below) = this map x RISK_SCALE (the global drought trim).
+_CALIBRATED_RISK_PCT = {
     "XAUUSD_EMA20_Reclaim":        0.10,
     "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
     "XAUUSD_InsideBreakout":       0.52,
@@ -70,6 +73,17 @@ MODULE_RISK_PCT = {
     "BTC_PDL_Sweep_Long":          1.00,
     "BTC_Momentum_Long":           1.00,
 }
+
+# Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a
+# 2013-2017 drought repeat would draw ~-81% on the un-trimmed calibrated map; the
+# rebalance alone gets the deep-history drought drawdown to -56%, and this 0.80x trim
+# takes it to ~-48% (recent IC era -25%, crash protection intact) — "size for the
+# drought, not the boom." Uniform scaling is the ONLY risk lever that works on this
+# fat-tailed momentum book: the circuit-breaker and every selective filter were tested
+# and REJECTED (research/dukascopy/phaseB3_risk_calibration.py). Re-tune by changing
+# RISK_SCALE alone; set to 1.0 to run the un-trimmed calibrated map.
+RISK_SCALE = 0.80
+MODULE_RISK_PCT = {m: round(r * RISK_SCALE, 4) for m, r in _CALIBRATED_RISK_PCT.items()}
 
 # Stable per-module magic numbers: 990001..990017 (distinct from the EAs' 2606xxxx).
 MAGIC_BASE = 990000
