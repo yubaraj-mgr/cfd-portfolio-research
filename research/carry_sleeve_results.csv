@@ -1,0 +1,11 @@
+pair,variant,ann_sharpe,full_ret,drought_ret,covid,y2022,corr
+AUDJPY.a,pure carry,0.488,109.256,9.437,0.0,8.707,0.05
+AUDJPY.a,vol-gated carry,0.04,7.441,2.761,0.0,-1.375,0.067
+GBPJPY.a,pure carry,0.372,74.082,13.178,0.0,4.071,-0.057
+GBPJPY.a,vol-gated carry,0.303,56.144,23.653,0.0,0.569,-0.073
+USDCHF.a,pure carry,0.004,0.727,12.403,-1.335,3.507,-0.133
+USDCHF.a,vol-gated carry,0.004,0.553,16.222,1.428,1.944,-0.151
+EURUSD.a,pure carry,-0.026,-4.044,-11.796,0.16,6.981,-0.014
+EURUSD.a,vol-gated carry,0.009,1.279,-14.121,3.506,2.931,-0.023
+CARRY-BASKET,BASKET pure,0.344,42.87,8.15,-0.588,5.816,-0.06
+CARRY-BASKET,BASKET vol-gated,0.184,19.469,9.219,2.467,1.017,-0.061
