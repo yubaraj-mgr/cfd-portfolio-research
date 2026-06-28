@@ -106,10 +106,28 @@ is a large fraction of risk; cost sensitivity: net +66R @$0.20, +33R @$0.30, **�
 implies real cost is at the ~$0.40 end → the edge is eaten. **The Python flat-cost model (0.023R/trade)
 under-counted gold spread**, which is what inflated the backtest to +99R.
 
-**VERDICT: REJECTED on execution cost — NOT deployed.** Python integration reverted (book back to 21 modules);
-EA `.ex5` deleted; `.mq5` kept with a REJECTED banner. The 5 statistical gates were all real — the edge just
-**doesn't clear realistic gold transaction costs.** Lesson: every brute-force survivor must pass the empirical
-real-spread tester *before* the statistical gates are trusted, especially tight-stop / thin-edge strategies.
+**IMPORTANT NUANCE (don't over-read the −$3,749).** That MT5 loss is **2018-2026 IC data, which has NO drought**
+— it's purely the *bull-era* bleed (gold ripped up, esp. 2024-25). Costed at the SAME harsh $0.40 spread on the
+deep history that DOES include the drought, the split is:
+
+| spread | drought 2013-17 net | rest of history | full cycle |
+|---|---:|---:|---:|
+| $0.30 | **+94R** | +146R | +240R |
+| $0.40 | **+64R** | +49R | **+112R** |
+
+So even at the punishing spread, **the drought window still paid (+64R) and the full cycle is net positive (+112R).**
+The short is **bear/drought insurance that charges a premium in bull years.** BUT as an ALWAYS-ON module the
+drought drawdown relief shrinks to ~3 pts (−56.3%→−53.6% @0.5%, real cost) AND the full-curve DD gets WORSE
+(−71.8%→−77.3%, from the bull-era bleed) — those roughly cancel.
+
+**VERDICT: NOT deployed as an always-on module** (bull-era premium ≈ drought benefit; deepens full-curve DD).
+Python reverted (21 modules); `.ex5` deleted; `.mq5` kept with a banner. The drought VALUE is real (+64R even at
+$0.40); it's the always-on packaging that fails. Lesson: run the empirical real-spread tester before trusting
+statistical gates — AND split the result by regime, because a single lifetime P&L can hide real conditional value.
+
+**OPEN (untested) idea:** a regime-CONDITIONAL gold short — active only when gold is in a confirmed downtrend —
+would keep the +64R drought value and skip the bull-era premium. Caveat: regime filters have a poor track record
+in this book (the index trend-filter above was rejected), but this one has the clearest economic rationale.
 
 ## Status
 - **Gold short: REJECTED on execution cost.** A statistically real but sub-transaction-cost edge.
