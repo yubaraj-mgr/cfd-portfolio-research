@@ -32,18 +32,23 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-27 to the ORB-integrated book: added USTEC_ORB_Long +
-# US500_ORB_Long (US-session opening-range breakout, RR5, 1.25xATR, 20-bar hold,
-# 0.25% ea) on top of Book C. Deliberate change (the GitHub-hunt edge that cleared
-# all gates). Verified output: PF 1.55, MaxDD -30.2% (down from -30.9%), N 15,449.
-# (Prior baseline was Book C: PF 1.61, N 12,895.)
+# RE-BASELINED 2026-06-28 — DROUGHT REBALANCE of MODULE_RISK_PCT (sizing only, no
+# logic/trade-list change). Bumped USTEC_ORB_Long + US500_ORB_Long 0.25->0.50 and
+# AUDJPY_Long 0.42->0.70 (under-sized drought-winners); trimmed US500_NR7_Short
+# 0.17->0.085 and USTEC_NR7_Short 0.10->0.05 (weak + drought-toxic shorts). See
+# research/dukascopy/experiment1_rebalance.py. trades.csv hash is UNCHANGED (no
+# risk_pct column -> trade list identical, R-stats identical PF 1.55 / SumR 6332R /
+# N 15,449); only equity.csv + report change. IC-book MaxDD -30.2% -> -30.4%
+# (recent era unchanged by design; the benefit is the deep-history drought tail
+# -73% -> -56%, which the IC-only backtest does not contain).
+# Prior re-baseline 2026-06-27: ORB-integrated book (PF 1.55, N 15,449).
 BASELINE = {
     "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
-    "portfolio_equity.csv": "0AFF7D1CB64163E1496943457C506AE04B58DCE1D0E11507E197EA88CB4C3FA4",
+    "portfolio_equity.csv": "A5A55E753A04B1FA75318204E6FC35AD26307E70008C8A0EB03D433560729F87",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "363BCD424A204DF80980D154FA6A5D8BFB6BD0D7ECED5636B51931CD67F79EE3"
+REPORT_NO_TS_BASELINE = "286FBF46B1C797C6B6AC34E588B3D482EEA7475E5405422DF839C72C451C5712"
 
 
 def _sha256_bytes(path):

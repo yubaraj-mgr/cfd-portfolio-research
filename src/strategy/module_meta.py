@@ -35,20 +35,28 @@ MODULE_META = {
 
 MODULES = list(MODULE_META)
 
-# Per-module FIXED risk % of equity per trade (user-set 2026-06-26). The live
-# engine uses these VERBATIM and they OVERRIDE the CLI --risk / DEFAULT_RISK_PCT,
-# so each strategy always risks exactly this much regardless of how it's launched.
-# Any module not listed here falls back to the engine's --risk / default.
+# Per-module FIXED risk % of equity per trade (user-set 2026-06-26; DROUGHT
+# REBALANCE 2026-06-28). The live engine uses these VERBATIM and they OVERRIDE the
+# CLI --risk / DEFAULT_RISK_PCT, so each strategy always risks exactly this much
+# regardless of how it's launched. Any module not listed here falls back to --risk.
+#
+# DROUGHT REBALANCE (2026-06-28, research/dukascopy/experiment1_rebalance.py): the
+# Dukascopy 26-yr backtest exposed a 2013-2017 momentum drought. The ORB longs have
+# the best return/drawdown in the book yet were sized smallest, and the two index
+# NR7 shorts are the weakest modules AND the biggest drought bleeders (shorting a
+# +88%/+140% equity bull). Right-sizing winners + trimming the weak shorts cuts the
+# deep drought drawdown -73% -> -56% with the recent era unchanged, crash protection
+# intact, and lifetime return higher. Logic untouched — sizing only.
 MODULE_RISK_PCT = {
     "XAUUSD_EMA20_Reclaim":        0.10,
     "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
     "XAUUSD_InsideBreakout":       0.52,
-    "US500_NR7_Short":             0.17,
-    "USTEC_ORB_Long":              0.25,   # ORB diversifier — best Ret/DD in the portfolio-impact test
-    "US500_ORB_Long":              0.25,
-    "USTEC_NR7_Short":             0.10,   # was 0.16 — small risk for the thin re-add
+    "US500_NR7_Short":             0.085,  # drought-rebalance: 0.17 -> 0.085 (weak + drought-toxic short)
+    "USTEC_ORB_Long":              0.50,   # drought-rebalance: 0.25 -> 0.50 (best Ret/DD in book, was under-sized)
+    "US500_ORB_Long":              0.50,   # drought-rebalance: 0.25 -> 0.50 (best Ret/DD in book, was under-sized)
+    "USTEC_NR7_Short":             0.05,   # drought-rebalance: 0.10 -> 0.05 (weakest module + drought-toxic short)
     "USDJPY_Long":                 0.68,
-    "AUDJPY_Long":                 0.42,
+    "AUDJPY_Long":                 0.70,   # drought-rebalance: 0.42 -> 0.70 (best drought asset, was under-sized)
     "GBPJPY_Long":                 0.67,
     "USDJPY_MR_DipFade_Long":      0.97,
     "AUDJPY_Short":                0.65,
