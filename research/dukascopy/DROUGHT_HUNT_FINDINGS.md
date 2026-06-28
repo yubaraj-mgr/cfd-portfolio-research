@@ -58,13 +58,31 @@ the full-curve DD; `don_break_S20` is the cleaner all-round add.
 4. **No bull-era bleed:** post-2018 avgR +0.08 (shorts only below a falling EMA50; dormant in uptrends).
 5. **Robust:** all 8 parameter neighbours of the family are drought-positive.
 
-## Status & next gates (NOT deployed)
-- This is a **strong deploy-candidate**, validated on Dukascopy deep history. It is **not live**.
-- **Remaining validation before any live consideration:**
-  1. Rebuild the signal on **IC `.a` gold data** and confirm the 2018-2026 IC-era slice is preserved/helped
-     (the scorecard's IC columns above are the *untouched* IC book — they don't yet reflect the add).
-  2. Tighten the brute-force gates (DSR is weak) and re-confirm the gold short survives a stricter pass.
-  3. Decide sizing (0.25-0.5%) and whether it replaces/augments the trimmed index NR7 shorts.
-  4. Build the MQL5 EA + Python-parity check, per the usual deployment discipline.
-- The other high-scorers (GBPJPY/USTEC long breakouts) are **long-trend on already-long assets**
-  (correlated/redundant) — weaker diversifiers; parked.
+## CONFIRMATION (`drought_confirm.py`, 2026-06-28)
+
+### Part A — gold short on REAL IC `.a` data (2018-2026) ✅ PASS
+Rebuilt `don_break_S20` (1×ATR, RR3) on the live IC gold feed (`data/mt5_broker/XAUUSD.a_H1.csv`):
+- **+102R** over the IC era, avgR +0.078, positive in **8 of 9 years** (only 2025 negative, −42R, a strong
+  gold-bull year — a short module's expected drag).
+- **corr −0.21** to the live book (matches the −0.18 on Dukascopy).
+- **IC drawdown unchanged −30.4%** at 0.10/0.25/0.50% risk; **IC return x23.2M → x38.8M @0.5%** — purely
+  additive on the live book. **Gate #1 PASSED: confirmed on both feeds.**
+
+### Part B — trend filter on the index NR7 shorts: insight right, fix NOT worth it ❌
+Tested "stop shorting a confirmed melt-up". At the MODULE level it looks great (drought SumR −348.5 → −2.9
+skipping shorts above EMA200), **but at the PORTFOLIO level it's a bad trade:**
+- Portfolio drought DD only −56.3% → **−54.0%** (2.3 pts — vs the gold short's 11).
+- **Surrenders +53R of lifetime profit** (NR7 shorts are net +458R; filtered = +405R — deleting a winner).
+- **Costs ~10R of 2022 crash protection** (+122 → +112) — the filter skips top-rollover shorts that ARE the
+  early crash.
+→ Same lesson as exit-rules / loss-clustering: **managing losers fails; adding an uncorrelated stream works.**
+The already-applied rebalance (NR7 short sizing 0.17→0.085, 0.10→0.05) is the right, gentle expression of
+the insight; a regime-timing filter on top is rejected.
+
+## Status & next gates
+- **Gold short = strong deploy-candidate, twice-confirmed (Dukascopy drought benefit + IC-era soundness). NOT live.**
+- Remaining before live: (1) ~~IC-data confirm~~ ✅ done; (2) tighten brute-force gates (DSR weak) & re-confirm;
+  (3) decide sizing 0.25-0.5% and that it's an ADD (not a swap for the NR7 shorts, which stay for crash cover);
+  (4) MQL5 EA + Python-parity check.
+- Trend-filter on index shorts: **tested & rejected** (above). The other high-scorers (GBPJPY/USTEC long
+  breakouts) are long-trend on already-long assets (correlated/redundant) — parked.

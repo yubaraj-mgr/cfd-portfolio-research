@@ -17,9 +17,15 @@ writeup `research/dukascopy/DROUGHT_HUNT_FINDINGS.md` + plan `DROUGHT_HUNT_PLAN.
 - **Why credible:** fills the exact autopsy hole (book traded gold only long; the short side was missing),
   pays in crashes (gold-down=risk-off → ADDS crash insurance), not a curve-fit. FIRST diversifier in the
   whole campaign to clear the portfolio-impact bar (squeeze/FX-MR/range-MR/crude were all null).
-- **STATUS: strong deploy-CANDIDATE, NOT live.** Gates: (1) rebuild on IC `.a` gold data + confirm IC era;
-  (2) tighten brute-force gates (DSR weak); (3) decide sizing 0.25-0.5% & relation to trimmed index NR7;
-  (4) MQL5 EA + parity check. The scorecard IC columns above are the UNTOUCHED IC book (add not yet applied).
+- **CONFIRMED on real IC `.a` data** (`drought_confirm.py`): gold short +102R over 2018-26 (positive 8/9 yrs,
+  only 2025 −42R in a gold bull), corr −0.21, IC drawdown UNCHANGED −30.4% while return rises x23M→x39M @0.5%
+  — purely additive. Gate #1 PASSED.
+- **Trend filter on index NR7 shorts: TESTED & REJECTED.** Erases the module drought bleed (−348→−3R) but at
+  portfolio level cuts drought DD only 2.3pts, surrenders +53R lifetime profit, costs ~10R of 2022 crash cover.
+  Managing losers fails again; adding the gold short beats subtracting the index-short losers ~5×. The existing
+  rebalance (NR7 sizing trim) is the right expression; no filter.
+- **STATUS: gold short = strong deploy-CANDIDATE, twice-confirmed, NOT live.** Remaining: tighten brute-force
+  gates (DSR weak) & re-confirm; size 0.25-0.5% as an ADD (NR7 shorts stay for crash cover); MQL5 EA + parity.
 
 ## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
 Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →
