@@ -98,3 +98,14 @@ turns the always-on net (−2R, flat) into **+30R** by dropping the calm-period 
 **For the MAIN book's momentum drought: credit spreads do NOT help** — the drought was a calm/low-spread
 regime (Baa ~2.4%), so stress signals don't flag it (a different, harder "complacency" detection problem).
 **Status: promising regime gate, NOT yet wired into the live EA — user decision.**
+
+## ✅ BUILT — credit-stress gate wired into the live EA (2026-06-28)
+- **`crude_stress_flag.py`** — daily job: pulls FRED Baa-10Y, writes `1`/`0` to MT5 `Common\Files\crude_stress.flag`
+  (1 = Baa > trailing 1-yr median = arm the short; 0 = calm = hold fire). Ran now: Baa 1.54% < median 1.71% → **OFF**
+  (calm — the EA currently holds fire, correctly skipping today's premium).
+- **`WTI_Donchian55_Short_EA`** recompiled with `UseStressGate=true`: only opens shorts when the flag is ON.
+  **FAIL-SAFE = ON** — if the flag is missing or >`StressStaleDays`(7) stale, it trades anyway, so a broken
+  pipeline degrades to the validated always-on insurance (PF 1.02). In the Strategy Tester (no flag) it runs
+  always-on = the validated baseline; the gate is a live overlay worth ~+30R / removes the calm-premium drag.
+- **VPS setup (user's):** copy `crude_stress_flag.py` + `fred.py` + `.env` (with FRED key) to the VPS, and
+  schedule `python crude_stress_flag.py` **daily** (Task Scheduler) so the flag stays fresh next to the EA.
