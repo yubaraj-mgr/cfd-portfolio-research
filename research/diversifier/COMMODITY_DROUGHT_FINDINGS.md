@@ -75,3 +75,26 @@ protection at ~zero net long-run cost. Parity holds (trade count/win% match the 
   premium in calm/rising-oil regimes (e.g. 2024-26). Payoff comes on the next commodity crash.
 - **VPS deployment is the user's** (attach the EA to the crude chart). Copper/NatGas: weaker, parked.
   Brent: not robust (1/7), parked.
+
+## ADDENDUM — credit-spread regime gate (2026-06-28, FRED)
+Tested whether a stress signal can modulate the crude short to skip its calm-regime premium drag.
+Pulled deep regime data from FRED (`fred.py`): Moody's Baa-10Y credit spread (`BAA10Y`, daily 2010+),
+VIX, T10Y2Y. (Note: ICE BofA HY OAS `BAMLH0A0HYM2` is now license-restricted to a rolling ~3yr window —
+used Moody's Baa instead, deep + unrestricted.) Saved `fred_baa10y.csv`, `fred_vix.csv`.
+
+**Result (WTI short, 2× cost, signal lagged 1 day — no lookahead):**
+| signal at entry | ON | OFF (calm) |
+|---|---:|---:|
+| **Baa > 1-yr median (credit widening)** | **+30R** | **−32R** |
+| VIX > 20 | −35R | +33R |
+
+**Credit spreads WORK, VIX is counterproductive** — economically right (oil crashes are credit/energy-debt
+events, not equity-panic events; the wrong signal failing validates it's not data-mining). Credit-gating
+turns the always-on net (−2R, flat) into **+30R** by dropping the calm-period premium trades, and cuts the
+2024-26 calm bleed from **−39R → −3R** (the premium-drag problem ~solved).
+
+**Caveats:** (1) needs the credit spread fed to the live EA (daily FRED→flag pipeline = added infra);
+(2) modest magnitude + single filter — suggestive, not DSR-bulletproof; the value is removing premium drag.
+**For the MAIN book's momentum drought: credit spreads do NOT help** — the drought was a calm/low-spread
+regime (Baa ~2.4%), so stress signals don't flag it (a different, harder "complacency" detection problem).
+**Status: promising regime gate, NOT yet wired into the live EA — user decision.**
