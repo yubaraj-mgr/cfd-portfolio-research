@@ -2,6 +2,24 @@
 
 _Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: DROUGHT HUNT — brute-force found a validated GOLD SHORT drought-filler (see next section); preceded by verified broker specs + capital floors, the 26-yr DEEP institutional report + MT5↔Python reconciliation, and the $20K IC backtest._
 
+## COMMODITY DROUGHT HUNT (2026-06-28) — WTI crude short = best diversifier yet (INSURANCE) ⭐
+The untested angle: deep commodity history (2010-2026) over the drought — crude/copper/natgas were only ever
+tested on 2018+ data (drought never seen). Fetched deep (`research/diversifier/fetch_commodities_deep.py` →
+`commodity_deep_data/`): WTI/Brent from 2010-11, Copper/NatGas from 2012. Drought moves are HUGE + uncorrelated:
+Brent −75% / WTI −70% (2014-16 oil crash), Copper −48%, NatGas −50%, all corr ≈ −0.05 to the book.
+Scan (`commodity_drought_hunt.py`, COST GATE BAKED IN: real spread + 2×/3× stress) → `commodity_drought_results.csv`.
+- **Winner: WTI don_break_S55 k2 RR2.** Drought **+37R even @2× cost** (~breakeven @3×), corr −0.05, full +83R.
+  Portfolio: drought DD **−56.3%→−48.1% @0.5%** (−8pts, best of campaign) WITHOUT worsening full-curve DD or crash
+  protection. Walk-forward positive 4/7 two-yr blocks (pays multiple crashes: 2014-16, 2020) — NOT a one-off.
+- **Caveats:** DSR=0 (multiple-testing thin, like gold); BLEEDS in calm/up-oil regimes incl. the live era
+  (post-2018 ≈ −35R, 2024-26 −39R). Tight-stop (k1) crude shorts die at 2× cost (gold fragility); only wide-stop
+  k2 survives. Brent not robust (1/7), Copper/NatGas weaker — parked.
+- **What it is:** commodity-CRASH INSURANCE (pays in deflationary commodity crashes = the regimes that cause the
+  drought; small premiums between), NOT a free edge. **STATUS: best candidate of the campaign, NOT auto-deployed**
+  — deploying is a risk-appetite choice. Options: small WTI-short sleeve @0.10-0.25% as explicit insurance (run
+  real-spread MQL5 tester first, per gold lesson) / watchlist / close. USER'S CALL. Writeup:
+  `research/diversifier/COMMODITY_DROUGHT_FINDINGS.md`.
+
 ## DROUGHT HUNT (2026-06-28) — brute-force found a validated GOLD SHORT drought-filler ⭐
 Goal: find ANY signal that pays the 2013-2017 momentum drought (book's one structural weakness, −427R).
 Autopsy (`drought_autopsy.py`): the drought wasn't edge-free — index NR7 SHORTS lost −348R shorting a
