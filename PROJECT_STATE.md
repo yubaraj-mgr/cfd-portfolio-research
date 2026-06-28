@@ -1,6 +1,25 @@
 # PROJECT STATE
 
-_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: verified broker specs + capital floors (see next section), then 26-yr DEEP institutional report + MT5↔Python headless per-EA reconciliation, preceded by the $20K IC institutional backtest and the Dukascopy drought-filler campaign._
+_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: DROUGHT HUNT — brute-force found a validated GOLD SHORT drought-filler (see next section); preceded by verified broker specs + capital floors, the 26-yr DEEP institutional report + MT5↔Python reconciliation, and the $20K IC backtest._
+
+## DROUGHT HUNT (2026-06-28) — brute-force found a validated GOLD SHORT drought-filler ⭐
+Goal: find ANY signal that pays the 2013-2017 momentum drought (book's one structural weakness, −427R).
+Autopsy (`drought_autopsy.py`): the drought wasn't edge-free — index NR7 SHORTS lost −348R shorting a
++88%/+140% melt-up; gold LONGS lost −198R fighting a −22.8% gold bear (book had NO gold short).
+Brute-force (`drought_hunt.py`): 448 configs (7 drought-covered assets × 8 families × params) via a numpy
+`fast_sim` **parity-validated to reproduce pbf.sim EXACTLY** (22s vs ~90min). Helpers in
+`drought_hunt_helpers.py`; raw grid `drought_hunt_results.csv`; impact `drought_hunt_impact.py`; full
+writeup `research/dukascopy/DROUGHT_HUNT_FINDINGS.md` + plan `DROUGHT_HUNT_PLAN.md`.
+- **WINNER: a GOLD SHORT module (XAUUSD).** `don_break_S20` k1 RR3 @0.5%: drought DD **−56.3%→−45.3%**
+  (−11pts), full-curve DD −71.8%→−69.1% (better), crash protection IMPROVED (2008 +89→+114, 2020 +127→+131,
+  2022 held). Negatively correlated (−0.21), robust across all 8 param neighbours, post-2018 avgR +0.08
+  (no bull-era bleed). `mom_S` variant shrinks drought even more (−45.1%) but slightly deepens full DD.
+- **Why credible:** fills the exact autopsy hole (book traded gold only long; the short side was missing),
+  pays in crashes (gold-down=risk-off → ADDS crash insurance), not a curve-fit. FIRST diversifier in the
+  whole campaign to clear the portfolio-impact bar (squeeze/FX-MR/range-MR/crude were all null).
+- **STATUS: strong deploy-CANDIDATE, NOT live.** Gates: (1) rebuild on IC `.a` gold data + confirm IC era;
+  (2) tighten brute-force gates (DSR weak); (3) decide sizing 0.25-0.5% & relation to trimmed index NR7;
+  (4) MQL5 EA + parity check. The scorecard IC columns above are the UNTOUCHED IC book (add not yet applied).
 
 ## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
 Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →

@@ -1,0 +1,70 @@
+# Drought Hunt — FINDINGS
+
+**Date:** 2026-06-28. **Goal:** brute-force every drought-covered asset for a signal that genuinely
+pays the 2013-2017 momentum drought and is a *real, travelling* edge. **Result: a GOLD SHORT module
+is a validated drought-filler — the first candidate in the whole campaign to clear the portfolio-impact bar.**
+
+Scripts: `drought_autopsy.py` (direction) → `drought_hunt.py` (448-config brute-force, parity-validated
+fast engine) → `drought_hunt_impact.py` (portfolio impact). Engine helpers: `drought_hunt_helpers.py`.
+Raw grid: `drought_hunt_results.csv`. Plan/methodology: `DROUGHT_HUNT_PLAN.md`.
+
+## Method (and the honesty caveat)
+448 configs = 7 drought-covered assets × 8 signal families (donchian breakout L/S, dip-buy, bounce-fade,
+ema50 momentum L/S) × ATR-stop{1,2} × RR{2,3} × hold{0,48}, all run through a numpy `fast_sim` that was
+**parity-validated to reproduce `pbf.sim` exactly** (identical R on 3 cross-checks) — so results are
+source-of-truth valid, computed in 22 s instead of ~90 min.
+
+The 6 gates (drought+, full-period sound, travels post-2018, tradeable, low-corr, DSR>0) were **too loose**
+— 146/448 "passed", most marginal (DSR≈0, tiny avgR). So the winner was **not** picked by "passed the
+gates"; it was picked because it stood out on *every* axis at once — robustness, negative correlation,
+economic rationale, and the portfolio-impact test — which a data-mined fluke does not.
+
+## The autopsy that pointed the way (`drought_autopsy.py`)
+The drought wasn't edge-free; the book was on the wrong side:
+- Index NR7 **shorts** lost **−348R** shorting a melt-up (US500 +88%, USTEC +140%).
+- Gold **longs** lost **−198R** fighting a **−22.8%** gold bear — *the book had no gold short.*
+- Index ORB **longs** (+113R) and AUDJPY **longs** (+94R) paid. Long-trend worked; the book under-weighted it.
+
+→ Direction: hunt a **gold short** (missing side) and index **long** dip-buys. FX = true chop, MR already
+null (exp2).
+
+## The winner: GOLD SHORT (XAUUSD)
+Two robust variants surfaced (both negatively correlated, robust across all 8 param neighbours):
+
+| Config | n | full avgR | drought SumR (avgR) | post-2018 avgR | corr | 2008 | 2020 | 2022 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| `don_break_S20` k1 RR3 | 3,494 | **+0.145** | **+158.5** (+0.185) | +0.078 | −0.21 | +50 | +7 | −0.6 |
+| `mom_S` k1 RR3 h48 | 7,087 | +0.075 | **+276.1** (+0.152) | +0.002 | −0.18 | +147 | −0.0 | −6.6 |
+
+### Portfolio impact — adding it to the DEEP book (`drought_hunt_impact.py`)
+**`don_break_S20` @ 0.5% risk is the standout** (improves the full curve too, positive in 2020):
+
+| | DEEP DD | **Drought DD** | crash 2008 / 2020 / 2022 |
+|---|---:|---:|---|
+| DEEP baseline | −71.8% | **−56.3%** | +89 / +127 / +122 |
+| + gold short @0.25% | −70.3% | **−46.5%** | +102 / +129 / +122 |
+| **+ gold short @0.5%** | **−69.1%** | **−45.3%** | **+114 / +131 / +122** |
+
+It **shrinks the drought drawdown ~11 pts, improves the full-curve drawdown, and strengthens crash
+protection** — simultaneously. `mom_S` shrinks the drought even more (−45.1% @0.25%) but slightly deepens
+the full-curve DD; `don_break_S20` is the cleaner all-round add.
+
+## Why it's credible (not overfit)
+1. **Economic rationale, not a quirk:** the book traded gold only long; gold has large bear legs; the short
+   side was structurally missing. We filled a hole the autopsy identified, not a curve.
+2. **Negative correlation (−0.21)** — genuine diversification.
+3. **Crash insurance:** gold-down = risk-off; the short pays in 2008 (+50R standalone) and doesn't bleed in
+   2020/2022 — it *adds* crash protection rather than trading it away.
+4. **No bull-era bleed:** post-2018 avgR +0.08 (shorts only below a falling EMA50; dormant in uptrends).
+5. **Robust:** all 8 parameter neighbours of the family are drought-positive.
+
+## Status & next gates (NOT deployed)
+- This is a **strong deploy-candidate**, validated on Dukascopy deep history. It is **not live**.
+- **Remaining validation before any live consideration:**
+  1. Rebuild the signal on **IC `.a` gold data** and confirm the 2018-2026 IC-era slice is preserved/helped
+     (the scorecard's IC columns above are the *untouched* IC book — they don't yet reflect the add).
+  2. Tighten the brute-force gates (DSR is weak) and re-confirm the gold short survives a stricter pass.
+  3. Decide sizing (0.25-0.5%) and whether it replaces/augments the trimmed index NR7 shorts.
+  4. Build the MQL5 EA + Python-parity check, per the usual deployment discipline.
+- The other high-scorers (GBPJPY/USTEC long breakouts) are **long-trend on already-long assets**
+  (correlated/redundant) — weaker diversifiers; parked.
