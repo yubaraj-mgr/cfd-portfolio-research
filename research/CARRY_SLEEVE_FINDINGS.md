@@ -37,3 +37,22 @@ optimistic ceiling until then.
 survives the real-swap haircut, it's the most direct drought fix available (gets PAID for the calm that starves
 momentum), and it pairs with the crude crash-short to cover both failure modes. Low turnover (hold weeks) = low
 transaction cost; the swap haircut is the only real cost. Mechanism is genuinely non-momentum (corr ~0).
+
+## ✅ SWAP GATE — PASSED (real broker swap, 2026-06-28)
+Pulled the broker's ACTUAL swap via the MT5 Python API (`dump_broker_swap.py` → `broker_swap.csv`).
+On **Dukascopy** the broker pays **89-99% of the theoretical interbank carry** — almost no skim:
+| pair | broker annual | interbank | % paid |
+|---|---:|---:|---:|
+| AUDJPY long | +2.84% | 3.19% | 89% |
+| GBPJPY long | +2.44% | 2.47% | 99% |
+| USDCHF long | +3.33% | 3.76% | 89% |
+| USDJPY long | +2.46% | 2.48% | 99% |
+| EURUSD | −2.01% | unfavorable | drop |
+
+**Carry CLEARS the cost gate** — the +8% drought basket is ~90% real (~+7%), uncorrelated. Swap Long positive on
+every carry pair (broker pays to hold long); Swap Short steeply negative (we hold long, so fine). This is the
+make-or-break test that killed gold; carry passed. **Carry is a genuinely deployable drought complement.**
+
+**Caveat:** this is DUKASCOPY's swap; the live momentum book is on IC (IC may skim more — check IC's swap the same
+way when logged in). But Dukascopy's 89-99% is clean enough to run carry there directly. Remaining: a clean
+2008/2020 carry-unwind crash test (vol-gate VIX<20 is the designed protection), then build the sleeve.
