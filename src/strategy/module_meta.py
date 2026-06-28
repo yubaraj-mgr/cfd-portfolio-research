@@ -46,9 +46,12 @@ MODULE_META = {
     # that starves momentum). Paid the 2013-17 drought (basket +8%), uncorrelated; swap gate
     # PASSED (broker pays 89-99% of theoretical). Sized SMALL (0.10%/pair) — fat-tailed unwinds
     # (-27% to -48%) which the crude short + momentum shorts offset (they pay in those crashes).
-    # Live EA = Carry_Long_EA (magic 26270007), attach to AUDJPY.a/GBPJPY.a/USDCHF.a; reuses the
-    # crude_stress.flag (0=calm -> carry ON). Validated: research/CARRY_SLEEVE_FINDINGS.md.
-    "Carry_Long":             ("AUDJPY/GBPJPY/USDCHF", "long", 0, True),
+    # Live EA = Carry_Long_EA (magic 26270007); reuses the crude_stress.flag (0=calm -> carry ON).
+    # EXPANDED to 5 pairs 2026-06-28 (all 5 profitable full+drought): attach the EA to AUDJPY.a,
+    # GBPJPY.a, NZDJPY.a (+24% drought!), CADJPY.a, USDCHF.a. NOTE: 4 are JPY crosses -> they UNWIND
+    # TOGETHER in risk-off, so the 5 pairs are ~2 effective bets in the tail (correlated crash), even
+    # though uncorrelated to the book. 0.10%/pair = 0.50% total carry. Validated: CARRY_SLEEVE_FINDINGS.md.
+    "Carry_Long":             ("AUDJPY/GBPJPY/NZDJPY/CADJPY/USDCHF", "long", 0, True),
 }
 
 MODULES = list(MODULE_META)
