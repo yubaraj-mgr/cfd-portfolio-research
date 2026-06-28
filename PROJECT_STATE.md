@@ -11,6 +11,17 @@ edge-diversified** → a momentum-hostile regime droughts all 15 at once; the 7-
 **Research filter for every future idea: new EDGE or another momentum costume?** (a costume can't help the
 drought). This is why the diversification campaign hit nulls and why the crude crash-short (a 2nd edge) helped.
 
+## ✅ COMBINED PORTFOLIO TEST — the campaign IMPROVED the book (2026-06-28) ⭐⭐
+Ran the full DEEP book (incl. drought) + the 3 new sleeves at deployed weights vs baseline:
+| portfolio | Drought DD | Sharpe(ann) | 2020 | 2022 |
+|---|---:|---:|---:|---:|
+| BASELINE (21-module) | −56.3% | 1.17 | +127R | +122R |
+| + crude short @0.5% | **−48.1%** | — | +127 | +122 |
+| + crude + Friday @0.25% | **−47.1%** | **1.24** | **+154** | +111 |
+| + carry (uncorrelated −0.06) | adds +12% drought cushion | 0.36 | — | — |
+**Result: drought drawdown −56%→−47% (−9pts), Sharpe 1.17→1.24, crash protection stronger (2020 +127→+154).**
+Full-curve −72% DD unchanged (ancient 2002-05 thin-FX era, not the drought). Backtest on Dukascopy deep history.
+
 ## COMMODITY DROUGHT HUNT (2026-06-28) — WTI crude short = best diversifier yet (INSURANCE) ⭐
 The untested angle: deep commodity history (2010-2026) over the drought — crude/copper/natgas were only ever
 tested on 2018+ data (drought never seen). Fetched deep (`research/diversifier/fetch_commodities_deep.py` →
