@@ -1,6 +1,20 @@
 # PROJECT STATE
 
-_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: 26-yr DEEP institutional report + MT5↔Python headless per-EA reconciliation (see next sections), preceded by the $20K IC institutional backtest and the Dukascopy drought-filler campaign._
+_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: verified broker specs + capital floors (see next section), then 26-yr DEEP institutional report + MT5↔Python headless per-EA reconciliation, preceded by the $20K IC institutional backtest and the Dukascopy drought-filler campaign._
+
+## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
+Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →
+`Common\Files\broker_specs.csv`) and preserved them in-repo so we never re-query:
+`reports/broker_specs/` = raw `ic_markets_au_demo_specs.csv`, `BROKER_SPECS.md`, `capital_floors.csv`,
+`compute_floors.py` (offline-reproducible); headline doc = root `CAPITAL_REQUIREMENTS.md`.
+- **Verified min lots (NOT assumed):** gold XAUUSD.a **0.01** ($1/$1-move), indices US500.a/USTEC.a
+  **0.10** ($0.10/pt, the coarse one), BTCUSD **0.01** (1-BTC contract), FX majors **0.01**.
+  `USA500.IDX`/`USATECH.IDX`/`US100.cash` = other-broker names → NOT_AVAILABLE on IC.
+- **Min capital (lot-granularity floor = min_lot×stop×$/pt ÷ risk%):** full 21-module book **~$11K**
+  (binding = `USTEC_NR7_Short` 0.05%×0.10lot = $10,837); drop it → **~$6,260** (gold reclaim binds).
+  % of 15,449 trades sizing cleanly: $6.3K→79.5%, **$11K→90.9%**, $20K→96.7% (so $20K is the ceiling,
+  not the entry price). Margin non-binding at 1:500 (~$3.3K); only ~$55K at retail 1:30.
+- These are **lot-sizing floors, not risk-of-ruin** — verified deep DD is −56% drought / −72% thin-FX.
 
 ## DEEP 26-YR INSTITUTIONAL REPORT (2026-06-28) — full 2000-2026, $20K
 Built `reports/full_backtest_DEEP_2000_2026/build_report_deep.py` → same engine/metrics as the IC $20K report but on the
