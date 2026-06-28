@@ -829,7 +829,7 @@ def apply_costs(trades: list[dict], cost_r_override: float | None = None) -> lis
 
 
 def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
-                     risk_pct: float) -> pd.DataFrame:
+                     risk_pct: float, sizing_cap: float | None = None) -> pd.DataFrame:
     """
     Correct concurrent-position compound simulation.
 
@@ -843,6 +843,16 @@ def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
       - At each ENTRY  → record equity_at_entry for that trade.
       - At each EXIT   → pnl = equity_at_entry * risk_pct% * r_net.
       - equity is updated only when trades CLOSE.
+
+    sizing_cap (REALISM — the "compounding ceiling"):
+      None  → unbounded fixed-fractional (the textbook fantasy: positions scale
+              with equity forever, so growth is exponential without limit).
+      float → the maximum equity used for POSITION SIZING. Once the account
+              grows past this cap, position size stops scaling (broker max-lot +
+              liquidity limits in real life), so risk-per-trade is frozen in
+              dollars and growth becomes ~LINEAR instead of exponential — which
+              is how a real account actually behaves. P&L is still credited to
+              the true (uncapped) equity; only the SIZE is capped.
     """
     # Build event list
     records = trades_df.reset_index(drop=True)
@@ -865,7 +875,8 @@ def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
             eq_at_entry = entry_equity.pop(idx, equity)
             r_net       = float(t["r_net"]) if pd.notna(t["r_net"]) else 0.0
             trade_risk  = float(t["risk_pct"]) if "risk_pct" in t and pd.notna(t["risk_pct"]) else risk_pct
-            pnl         = eq_at_entry * trade_risk / 100.0 * r_net
+            size_eq     = eq_at_entry if sizing_cap is None else min(eq_at_entry, sizing_cap)  # compounding ceiling
+            pnl         = size_eq * trade_risk / 100.0 * r_net
             equity     += pnl
             rows.append({
                 "exit_dt": dt,
