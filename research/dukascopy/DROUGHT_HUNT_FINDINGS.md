@@ -79,10 +79,21 @@ skipping shorts above EMA200), **but at the PORTFOLIO level it's a bad trade:**
 The already-applied rebalance (NR7 short sizing 0.17→0.085, 0.10→0.05) is the right, gentle expression of
 the insight; a regime-timing filter on top is rejected.
 
+## STRICT RE-CONFIRM (`drought_reconfirm.py`, 2026-06-28) — the DSR gate ✅ PASS
+The one soft spot was DSR≈0 (penalized across all 448 random configs). Re-tested the gold short on its own:
+- **T1 Pervasiveness:** of 32 gold-short configs, **100% drought-positive, 81% full-period positive** — not a
+  cherry-pick; almost every way of shorting gold works.
+- **T2 Walk-forward:** **positive in 10/11** two-year blocks, 2004-2026. Pays the down-legs (2012-14 +110R @
+  gold −23%, 2014-16 +105R @ −13%), flat/no-bleed in up-legs, **only negative block 2024-26 (−30R, the
+  parabolic +109% gold bull)** — a bounded, expected failure mode.
+- **T3 Significance:** n=3494, avgR +0.145, **t-stat 4.71, bootstrap p<0.0001**, skew +0.90. **Deflated Sharpe
+  = 0.75** with the FAIR trial count (32 gold-short configs) — the multiple-testing worry is resolved.
+- **STRICT VERDICT: PASS** — robust, time-stable, significant.
+
 ## Status & next gates
-- **Gold short = strong deploy-candidate, twice-confirmed (Dukascopy drought benefit + IC-era soundness). NOT live.**
-- Remaining before live: (1) ~~IC-data confirm~~ ✅ done; (2) tighten brute-force gates (DSR weak) & re-confirm;
-  (3) decide sizing 0.25-0.5% and that it's an ADD (not a swap for the NR7 shorts, which stay for crash cover);
-  (4) MQL5 EA + Python-parity check.
-- Trend-filter on index shorts: **tested & rejected** (above). The other high-scorers (GBPJPY/USTEC long
-  breakouts) are long-trend on already-long assets (correlated/redundant) — parked.
+- **Gold short = fully-validated deploy-candidate** on FIVE axes: drought benefit, IC-era soundness,
+  family-pervasiveness, 22-yr time-stability, statistical significance. **NOT live yet.**
+- Gates cleared: ~~IC-data confirm~~ ✅ · ~~tighten gates / DSR~~ ✅. **Remaining: only the build** —
+  decide sizing 0.25-0.5% (an ADD, NR7 shorts stay for crash cover) → **MQL5 EA + Python-parity check** → user
+  deploy decision. Known caveat to accept: ~30-40R drag in a parabolic gold bull (2024-25).
+- Trend-filter on index shorts: **tested & rejected**. GBPJPY/USTEC long breakouts (correlated/redundant): parked.

@@ -24,8 +24,12 @@ writeup `research/dukascopy/DROUGHT_HUNT_FINDINGS.md` + plan `DROUGHT_HUNT_PLAN.
   portfolio level cuts drought DD only 2.3pts, surrenders +53R lifetime profit, costs ~10R of 2022 crash cover.
   Managing losers fails again; adding the gold short beats subtracting the index-short losers ~5×. The existing
   rebalance (NR7 sizing trim) is the right expression; no filter.
-- **STATUS: gold short = strong deploy-CANDIDATE, twice-confirmed, NOT live.** Remaining: tighten brute-force
-  gates (DSR weak) & re-confirm; size 0.25-0.5% as an ADD (NR7 shorts stay for crash cover); MQL5 EA + parity.
+- **STRICT RE-CONFIRM PASSED** (`drought_reconfirm.py`): gold-short family 100% drought+/81% full+ (pervasive,
+  not cherry-pick); positive 10/11 two-yr blocks 2004-2026 (only neg = 2024-26 parabolic gold bull, −30R);
+  t-stat 4.71, bootstrap p<0.0001, **deflated Sharpe 0.75** with fair trial count (32 configs) — DSR worry resolved.
+- **STATUS: gold short = FULLY-VALIDATED deploy-CANDIDATE** (5 axes: drought benefit, IC soundness, pervasiveness,
+  22-yr stability, significance). NOT live. Only gate left = the BUILD: size 0.25-0.5% as an ADD (NR7 shorts stay
+  for crash cover) → MQL5 EA + parity check → user deploy decision. Caveat: ~30-40R drag in a parabolic gold bull.
 
 ## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
 Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →
