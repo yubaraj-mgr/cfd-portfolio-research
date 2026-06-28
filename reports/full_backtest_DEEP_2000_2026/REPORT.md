@@ -20,9 +20,9 @@ The single worst peak-to-trough on the full curve is **-71.8%**, and it lands **
 | Early 2000-2005 (FX-only, thin book) | -58.8 |
 | 2008 GFC | -24.2 |
 | Drought 2013-2017 (current book's real stress) | -56.3 |
-| IC era 2018-2026 (matches live EAs) | -34.0 |
+| 2018-2026 on THIS Dukascopy curve (IC-data live book = -30.4%) | -34.0 |
 
-_Same risk sizing throughout (`RISK_SCALE=1.0`, rebalanced `_CALIBRATED_RISK_PCT`). The -56% drought and -34% IC figures match earlier work exactly; the bigger full-curve number is the 2002-05 'what if the book shrank back to FX-only' scenario, not a change to the live book's risk._
+_Same risk sizing throughout (`RISK_SCALE=1.0`, rebalanced `_CALIBRATED_RISK_PCT`) — nothing about the live book's risk changed. Two broker notes: (1) this whole report is **Dukascopy** data, so the 2018-2026 slice reads **-34.0%** here vs **-30.4%** on IC's own feed (the live book) — a broker-data gap, not a sizing change. (2) The drought **-56%** matches earlier work exactly because the drought only exists in Dukascopy data (IC starts 2018). The -71.8% full-curve number is the 2002-05 'book shrank back to FX-only' scenario._
 
 ## Per-year record, all 27 years (R and $)
 

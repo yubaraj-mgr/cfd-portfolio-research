@@ -59,7 +59,7 @@ def slice_dd(a, b):
 ERAS = [("Early 2000-2005 (FX-only, thin book)", "2000-01-01", "2005-01-01"),
         ("2008 GFC", "2007-06-01", "2009-07-01"),
         ("Drought 2013-2017 (current book's real stress)", "2013-01-01", "2018-01-01"),
-        ("IC era 2018-2026 (matches live EAs)", "2018-01-01", "2027-01-01")]
+        ("2018-2026 on THIS Dukascopy curve (IC-data live book = -30.4%)", "2018-01-01", "2027-01-01")]
 era_dd = pd.DataFrame([{"Era": lbl, "Within-era max DD %": slice_dd(a, b)} for lbl, a, b in ERAS])
 
 # ── PER-YEAR (R + $) — all 27 years ─────────────────────────────────────────
@@ -167,9 +167,11 @@ L.append(f"The single worst peak-to-trough on the full curve is **{full_dd:.1f}%
          f"of the book you actually run.** The stress that matters for the current diversified book is the DROUGHT — "
          f"and that is unchanged at ~-56% (the level the live sizing was signed off to handle):\n")
 L.append(A._md_table(era_dd) + "\n")
-L.append("_Same risk sizing throughout (`RISK_SCALE=1.0`, rebalanced `_CALIBRATED_RISK_PCT`). The -56% drought and "
-         "-34% IC figures match earlier work exactly; the bigger full-curve number is the 2002-05 'what if the book "
-         "shrank back to FX-only' scenario, not a change to the live book's risk._\n")
+L.append("_Same risk sizing throughout (`RISK_SCALE=1.0`, rebalanced `_CALIBRATED_RISK_PCT`) — nothing about the live "
+         "book's risk changed. Two broker notes: (1) this whole report is **Dukascopy** data, so the 2018-2026 slice "
+         "reads **-34.0%** here vs **-30.4%** on IC's own feed (the live book) — a broker-data gap, not a sizing change. "
+         "(2) The drought **-56%** matches earlier work exactly because the drought only exists in Dukascopy data "
+         "(IC starts 2018). The -71.8% full-curve number is the 2002-05 'book shrank back to FX-only' scenario._\n")
 
 L.append("## Per-year record, all 27 years (R and $)\n")
 L.append(A._md_table(per_year) + "\n")
