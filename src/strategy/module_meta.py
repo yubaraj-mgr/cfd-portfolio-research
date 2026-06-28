@@ -52,6 +52,17 @@ MODULE_META = {
     # TOGETHER in risk-off, so the 5 pairs are ~2 effective bets in the tail (correlated crash), even
     # though uncorrelated to the book. 0.10%/pair = 0.50% total carry. Validated: CARRY_SLEEVE_FINDINGS.md.
     "Carry_Long":             ("AUDJPY/GBPJPY/NZDJPY/CADJPY/USDCHF", "long", 0, True),
+    # BUILT 2026-06-28 — the 6th EDGE FAMILY: market-neutral RELATIVE-VALUE spread
+    # mean-reversion (NOT momentum/carry/calendar). Fade the rolling-beta USTEC-US500
+    # spread when |z|>=2.5 (20d), exit on revert-to-0 / |z|>=3.5 / 40d timeout. Validated
+    # on Dukascopy deep history: 68 trades, 82% win, +67R full / +29R drought, corr +0.07,
+    # DSR 0.61 (BEST of the campaign), survived the decay test (post-2018 STRONGER). EA
+    # built + compiled (0 err) + parity-verified (regenerates 68/82%/+67R/+29R exactly):
+    # RV_Spread_USTEC_US500_EA (magic 26270008), 2-leg (LONG cheap / SHORT rich), beta-
+    # neutral sizing, soft z-stop + money disaster-stop. side="spread"; max_hold=40 here is
+    # TRADING DAYS (not H1 bars). NOT yet live — gate = 2-leg real-spread cost test on the
+    # broker. Sized small (0.25%/trade): new + 2-leg execution. Source: RELATIVE_VALUE_FINDINGS.md
+    "RV_Spread_MR":           ("USTEC/US500", "spread", 40, True),
 }
 
 MODULES = list(MODULE_META)
@@ -97,6 +108,7 @@ _CALIBRATED_RISK_PCT = {
     "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
     "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
     "Carry_Long":                  0.06,   # 2026-06-28 — 5 pairs @0.06% = 0.30% total carry (was 3@0.10%; same budget, more breadth)
+    "RV_Spread_MR":                0.25,   # 2026-06-28 BUILT — market-neutral spread MR (DSR 0.61); small: new + 2-leg, risk to the z-stop
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

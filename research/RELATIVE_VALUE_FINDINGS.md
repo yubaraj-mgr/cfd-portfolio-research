@@ -21,9 +21,22 @@ A genuinely NEW 6th mechanism: **market-neutral**, uncorrelated by construction,
 edge found. Directly improves balance (non-directional). Low frequency (~5 trades/yr at z>2.5) = small but
 high-quality contribution.
 
-## Caveats / next gates (NOT deployed)
+## Caveats / next gates
 - **Two-leg execution** — trade both legs simultaneously (long the cheap index/grade, short the rich one). The
   EA is more complex (synthetic spread) — real-spread test on BOTH legs before deploy.
 - **Decointegration tail** — the rare spread blowout (the 18% of losing trades); the z-stop (3.5) caps it.
 - **Low frequency** — ~5 trades/yr; sized accordingly.
-- Next: build the spread EA + portfolio-impact test. Strongest deploy-candidate since crude.
+
+## STATUS — EA BUILT + COMPILED + PARITY-VERIFIED (2026-06-28), NOT YET LIVE
+- **EA:** `RV_Spread_USTEC_US500_EA.mq5` (magic **26270008**), in the terminal Experts folder, **0 errors / 0
+  warnings**. Attach to the **USTEC** chart; Leg B (`US500.a`) is the `SymbolB` input. Two-leg, beta-neutral
+  sizing (lotsA=V/vppA, lotsB=beta·V/vppB), risk **0.25%/trade** to the z-stop. Soft z-stop + 40d timeout +
+  a money disaster-stop (1.5× risk, respects the hedge, checked each H1 bar). One-legged-fill guard unwinds
+  to stay market-neutral. z-logic runs on the **daily** close (matches the backtest).
+- **Parity (`research/rv_spread_verify.py`):** the encoded rules regenerate the research **exactly** — 68
+  trades, 82.4% win, **+67.0R** full, **+29.3R** drought. Current live reading z=+0.35 (flat, near fair value).
+- **Registered** in `src/strategy/module_meta.py` (`RV_Spread_MR`, magic 990026, 0.25%) — metadata-only, no
+  pbf trades (EA-only sleeve like crude/Friday/carry); golden master untouched.
+- **Remaining gate before going live (user's call):** the 2-leg **real-spread cost test** on the broker —
+  spread MR is thin, and it now pays TWO bid/ask crossings per round-trip. Attach on the VPS + watch, or run
+  the headless real-spread tester on both legs, before trusting it live. Strongest deploy-candidate since crude.
