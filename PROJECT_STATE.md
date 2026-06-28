@@ -54,6 +54,31 @@ At RISK_SCALE=1.0 only the 3 rebalanced LIVE-EA modules change vs what's current
 User steps: edit those input defaults in MetaEditor → recompile (F7) → re-migrate VPS. `outputs/*.mq5` are generic
 exports (RiskPercent=1.0); the per-module-locked copies are in `VPS_Migration_Package/` (stale — rebuild if Path-B used).
 
+**LIVE MQL5 RECOMPILED (2026-06-28, done by Claude via metaeditor64.exe CLI — user said "you have access"):**
+The 3 live EAs in the terminal folder (`F762…\MQL5\Experts`) were edited + recompiled (0 errors, fresh .ex5):
+AUD_Long_RiskPercent 0.42→0.70, US500 M2 0.17→0.085, USTEC M2 0.10→0.05. terminal64 running → auto-reloads.
+File-override `portfolio_risk_percent.txt` absent (good). **USER TO CONFIRM:** global var `PortfolioRiskPercentForAll`
+unset (F3) or the per-module risk is ignored. **VPS NOT touched** (user does it). 12 commits pushed (4aacf32..eae834f).
+
+## FULL $20K BACKTEST REPORT (2026-06-28) — `reports/full_backtest_20k/`
+Capital $20K, leverage 1:30, live book at RISK_SCALE=1.0. PYTHON side done; saved to disk so no re-run needed
+(`build_report.py` regenerates in seconds from the saved trade list). Files: REPORT.md + per_year.csv, monthly_R/USD.csv,
+per_strategy.csv, strategy_by_year_R.csv, regime_survival.csv (IC named regimes + per-year flags),
+regime_survival_DEEP_2000_2026.csv, headline_summary.csv.
+- Headline: PF 1.55, SumR 6332R, win 27.2%, MaxDD -30.4%, equity R² 0.951, profit-months 76%. EVERY year green
+  (2018-2026), best 2025 (+1861R), 2022 bear was PF 2.0. $-final is compounding FANTASY (label it).
+- **Regime survival** (answers "strategies that didn't collapse in every regime"): IC 5/21 positive every year
+  (gold EMA20 +2460R the king, US500_ORB, USDJPY_MR, 2 BTC). DEEP broadest survivors (active ≥6 regimes):
+  EURUSD_MR_DipFade 7/8, gold EMA20 6/7 (only the gold-crash drought hurt it), AUDJPY_Short 6/7. Collapse-prone:
+  USTEC_NR7_Short (drought -171), GBPJPY_Long (drought -42.7), index shorts in the 2013-17 bull.
+- **LEVERAGE/MARGIN:** R-engine does NOT model margin; capital only scales $, 1:30 vs 1:500 changes nothing in Python.
+  Rough margin check suggests concurrent stacked notional may EXCEED the 1:30 cap → live MT5 (margin-enforced) could
+  take fewer trades = real Python↔MT5 divergence only the live book / MT5 tester can settle.
+- **MT5 SIDE OPEN:** a portfolio-level MT5 backtest is NOT possible (MT5 tester runs ONE EA per isolated account, can't
+  share the $20K across 21 modules; + Strategy Tester is GUI, computer-use is read-only). "Match" in this project = PER-EA
+  logic parity (verified, 43 tests green in pre-push). Empirical per-EA MT5 = user runs tester GUI exports, OR headless
+  terminal64 /config per-EA (heavy, needs terminal free). DECISION PENDING from user.
+
 **Data for a future trending diversifier (Exp 3 was null on Dukascopy):** FRED (fred.py — USD index DTWEXM to 1973, Treasury
 yields decades) for the regime check; Stooq/Yahoo (TLT, IEF, DX-Y.NYB) for tradeable OHLC. Live path exists (IC has bond CFDs).
 
