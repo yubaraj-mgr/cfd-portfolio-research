@@ -67,3 +67,10 @@ mixed protector (helped GBPJPY/USDCHF DD, hurt AUDJPY, sat out 2022) — so depl
 0.10% risk, 5×ATR disaster stop). Registered `Carry_Long` in module_meta (0.10%, magic 990025). Attach to
 AUDJPY.a/GBPJPY.a/USDCHF.a; **confirm Swap Long is positive on the broker first.** ONE regime flag now drives
 both: stress ON → crude short arms + carry flattens; calm → carry collects + crude stands down.
+
+## EXPANDED 2026-06-28 — 3 pairs → 5 (added NZDJPY, CADJPY)
+Fetched NZDJPY + CADJPY (Dukascopy, `research/diversifier/carry_extra/`) + FRED NZ/CA rates. New pairs:
+NZDJPY Sharpe 0.36 / drought **+24.0%** (best carry-pair drought — NZ had top rates 2013-17) / corr −0.04;
+CADJPY 0.25 / +8.4% / −0.03. **Basket-3→Basket-5: Sharpe 0.38→0.40, drought +12.1%→+13.7%, corr −0.06.**
+More breadth, same uncorrelation. The live `Carry_Long_EA` is symbol-agnostic → just attach it to NZDJPY.a +
+CADJPY.a too (confirm Swap Long positive). NZDUSD/AUDUSD fetch timed out — optional later adds.
