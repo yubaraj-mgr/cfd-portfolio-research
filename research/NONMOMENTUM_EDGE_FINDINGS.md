@@ -42,3 +42,18 @@ Friday-long is a promising genuine second edge. Before any deploy: (1) real-spre
 symbols; (2) portfolio impact (does adding it improve risk-adjusted return without piling into momentum?);
 (3) decide sizing. It's orthogonal-return, not drought-rescue — value it as curve-smoothing, not insurance.
 New research filter held: hunt different MECHANISMS, gate on correlation; momentum costumes self-reject.
+
+## PORTFOLIO IMPACT — Friday-long is a RETURN edge, not a HEDGE (2026-06-28)
+Added Friday-long (US500+USTEC, 1465 trades, +483R, corr +0.01) to the DEEP book:
+| | Sharpe(ann) | Drought DD | 2022 bear |
+|---|---:|---:|---:|
+| baseline | 1.17 | −56.3% | +122R |
+| +Friday @0.25% | — | −57.4% | +112R |
+| +Friday @0.50% | **1.24** | **−61.8%** | **+102R** |
+
+It IMPROVES risk-adjusted return (Sharpe 1.17→1.24) but **WORSENS the drought DD and the 2022 bear** — because
+it's **net-LONG equities**: orthogonal on average, but it bleeds in the same equity-stress windows the book does.
+**Verdict: a RETURN booster, the opposite of crude (a hedge). It does NOT help the drought — it slightly hurts.
+NOT recommended for the drought goal; optional only if trading Sharpe for deeper tails.** The crude crash-short
+remains the drought answer. (Real-spread tester low-priority: daily hold = cost-insensitive, already survived
+$0.50/$1.50 index-spread costing.)
