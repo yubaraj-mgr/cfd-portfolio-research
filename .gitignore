@@ -45,3 +45,8 @@ setup_telegram.py
 # Research-hunt deliverable CSVs — track despite the global *.csv ignore.
 !research/github_hunt/GITHUB_IDEA_SHORTLIST.csv
 !TRADINGVIEW_STRATEGY_SHORTLIST.csv
+
+# MT5 headless reconciliation — track the distilled CSV; the bulky raw HTML/PNG
+# tester reports (~29 MB) stay on local disk only (in out/), not in git.
+!reports/mt5_headless/reconcile.csv
+reports/mt5_headless/out/

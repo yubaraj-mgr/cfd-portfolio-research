@@ -1,6 +1,25 @@
 # PROJECT STATE
 
-_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: Dukascopy deep-history fix plan → B3 risk calibration + drought-filler campaign — see the TOP section "DROUGHT-FILLER CAMPAIGN"._
+_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: MT5↔Python headless per-EA reconciliation (see next section), preceded by the $20K institutional backtest and the Dukascopy drought-filler campaign._
+
+## MT5 ↔ PYTHON RECONCILIATION (2026-06-28) — headless Strategy Tester cross-check
+**Goal:** prove the deployed MQL5 EAs reproduce the Python source-of-truth. Method: ran each live EA in the MT5
+Strategy Tester **headless** (`terminal64.exe /config:*.ini`, build 5833, $20K, 2018-2026, M1-OHLC), parsed each
+HTML report, reconciled vs `portfolio_trades.csv` on the **sizing-independent** metrics (N, Win%, PF).
+Harness + report: `reports/mt5_headless/` (`MT5_RECONCILIATION.md`, `reconcile.csv`, `parse_all.py`, `run_all.ps1`,
+`run_extra.ps1`, raw `.htm` in `out/` = gitignored, on disk).
+- **RESULT: 9/13 EAs MATCH/CLOSE on clean data; all 21 modules covered.** Standouts: XAUUSD (biggest, 4646 vs 4436
+  trades, win 16.2 vs 18.0, PF 1.79 vs 1.84), EURUSD_MR (311 vs 301, win 48.9 vs 48.8, PF 1.41 vs 1.42), USDCHF_MR
+  (358 vs 356), AUDJPY (913 vs 964), both index ORBs + US500/USTEC modules CLOSE on the USA500.IDX/USATECH.IDX proxies.
+- **The 4 non-matches are all explained, none a logic defect:** GBPJPY = per-pair EA trades a SHORT the live book
+  zero-weights (long-only 299 vs 306 = MATCH); USDJPY×2 + BTC = sparse Dukascopy M1 history (24%/51% quality).
+- **KEY LIMITS:** feed is Dukascopy (current login), not IC `.a` → cross-broker check (N/Win%/PF travel, $/DD don't);
+  the tester isolates ONE EA per account → the shared-$20K PORTFOLIO is NOT reproducible (only per-EA logic parity is);
+  multi-currency portfolio EAs (`JPY_ThreePair`) won't fire in the standard tester (used per-pair EAs instead);
+  leverage shows account default 1:500 not the 1:30 requested (per-EA margin non-binding regardless).
+- **Gotchas learned:** `Report=` writes to the DATA-folder root as UTF-16 `.htm` (absolute paths silently ignored);
+  `Expert=` is relative to `MQL5\Experts\` (a `Experts\` prefix doubles → "not found"); a running terminal locks the
+  data folder (close it first). For tick-exact IC match: log into ICMarketsAU-Demo + re-run with `Symbol=*.a`.
 
 ## DROUGHT-FILLER CAMPAIGN (2026-06-28) — acting on the Dukascopy deep-history drought finding
 **Context:** the 26-yr Dukascopy backtest exposed a 2013-2017 momentum DROUGHT (-427R over the book; deep-history
