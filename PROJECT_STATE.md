@@ -1,6 +1,47 @@
 # PROJECT STATE
 
-_Last updated: 2026-06-27. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest change: USTEC dropped from the live portfolio — see the final section._
+_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: Dukascopy deep-history fix plan → B3 risk calibration + drought-filler campaign — see the TOP section "DROUGHT-FILLER CAMPAIGN"._
+
+## DROUGHT-FILLER CAMPAIGN (2026-06-28) — acting on the Dukascopy deep-history drought finding
+**Context:** the 26-yr Dukascopy backtest exposed a 2013-2017 momentum DROUGHT (-427R over the book; deep-history
+worst-case drawdown ~-81% at current sizing vs the -30% we've seen since 2018). Phase A (PORTFOLIO_FIX_PLAN.md) already
+validated: GBPJPY KEEP, gold is a DD-reducer KEEP; the one real problem = risk sized to the good times.
+
+**B3 risk calibration** (`research/dukascopy/phaseB3_risk_calibration.py`):
+- **Circuit-breaker REJECTED (all designs).** Hard-DD pause on NEW entries (peak/trough/time re-arm, 6 variants) ALL
+  end the 26-yr run BELOW starting balance (x0.6-0.8) while pausing 96-99% of entries — a fat-tailed momentum book
+  recovers THROUGH new entries; pausing sits out the rebound. Looks benign only on IC (never tripped → survivorship).
+  Confirms exit-rules-rejected + loss-clustering. DO NOT build it.
+- **Global risk SCALE is the only working lever.** Deep worst-case DD vs scale: 1.0→-81%, 0.7→-67%, 0.5→-53%,
+  0.4→-45%, 0.3→-36%.
+
+**User asked: before scaling down, can we ADD a strategy/asset that made money in the drought? → 3 experiments:**
+- **Drought autopsy** (`drought_autopsy.py`): the -427R loss is CONCENTRATED — index NR7 SHORTS fighting the equity bull
+  (US500 +88%, USTEC +140%) = -348R, + gold LONGS in the 2013 crash = -198R. 6/14 modules were GREEN (+234R): ORB longs,
+  AUDJPY_Long, EURUSD_MR. FX was dead-range; equities a low-vol grind-up.
+- **Exp 1 — REBALANCE to drought-winners = WIN** (`experiment1_rebalance.py` + `drought_lib.py`). The 2 ORB longs have
+  the BEST return/DD in the book (11.2, 7.5) yet sit at 0.25% risk; AUDJPY_Long (best drought asset) at 0.42%. The 2 index
+  NR7 shorts are the WEAKEST modules AND the biggest drought bleeders. Right-size winners + trim weak shorts →
+  **drought DD -73% → -56%**, IC era unchanged (-30%), crash protection intact (2008/2020/2022 still +), returns HIGHER.
+- **Exp 2 — FX mean-reversion sleeve = NULL** (`experiment2_fx_mr.py`, scanned Dukascopy FX 2000-26). All 16 MR configs:
+  drought SumR NEGATIVE, avgR negative, 0 survivors, DSR 0. A generic MR sleeve loses in the drought too. The only MR
+  that works is the EURUSD_MR module already owned (Exp 1 up-sizes it).
+- **Exp 3 — new trending asset = NULL by DATA CONSTRAINT** (`exp3_probe_v2.py`). Dukascopy's diversifying trenders all
+  start too late: DOLLAR.IDX 2017-12, BUND.TR 2016, UKGILT.TR 2017, USTBOND.TR 2018-12. The only drought-covering assets
+  are equity indices (DAX 2013, Swiss/France/UK 2011, HK/Japan) — correlated with the index longs we already own. No new
+  uncorrelated trending diversifier with 2013-17 history exists on this broker.
+
+**SYNTHESIS** (`experiment_synthesis.py`): rebalance + a LIGHT global scale beats the heavy 0.5x haircut B3 first implied:
+rebalance x1.0 → drought -56% (IC -30); x0.85 → -50% (IC -26); x0.70 → -43% (IC -22). All keep crash protection.
+
+**RECOMMENDATION (pending user decision — NO live change yet):** apply Exp 1's rebalance (free win), then a light
+0.70-0.85 global scale to land drought worst-case at ~-43 to -50%. This is a uniform `MODULE_RISK_PCT` change only — no
+logic, no new module, gold untouched. Applying = edit MODULE_RISK_PCT, re-baseline golden master (Phase C), re-verify
+py↔MQL5 parity, user re-deploys VPS.
+**Rebalance map:** bump USTEC_ORB_Long+US500_ORB_Long 0.25→0.50, AUDJPY_Long 0.42→0.70; trim US500_NR7_Short 0.17→0.085,
+USTEC_NR7_Short 0.10→0.05 (then optional global x0.70-0.85).
+**Uncommitted:** PORTFOLIO_FIX_PLAN.md (A+B3 results), phaseA_validation.py, phaseB3_risk_calibration.py, drought_autopsy.py,
+drought_lib.py, experiment1_rebalance.py, experiment2_fx_mr.py (+csv), exp3_probe_*.py, experiment_synthesis.py.
 
 ## What we are testing
 **Research only (isolated, never touches the live portfolio):** does a liquidity sweep

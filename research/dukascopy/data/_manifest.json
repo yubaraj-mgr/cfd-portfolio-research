@@ -1,0 +1,150 @@
+{
+  "broker": "Dukascopy Bank SA",
+  "server": "Dukascopy-demo-mt5-1",
+  "downloaded_utc": "2026-06-27T16:15:47.275194+00:00",
+  "symmap": {
+    "USTEC.a": "USATECH.IDX",
+    "US500.a": "USA500.IDX",
+    "XAUUSD.a": "XAUUSD",
+    "EURUSD.a": "EURUSD",
+    "USDJPY.a": "USDJPY",
+    "AUDJPY.a": "AUDJPY",
+    "GBPJPY.a": "GBPJPY",
+    "USDCHF.a": "USDCHF",
+    "BTCUSD.a": "BTCUSD"
+  },
+  "files": [
+    {
+      "f": "USTEC.a_H1",
+      "duk": "USATECH.IDX",
+      "rows": 72190,
+      "start": "2011-09-18 23:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "USTEC.a_Daily",
+      "duk": "USATECH.IDX",
+      "rows": 3725,
+      "start": "2011-09-18 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "US500.a_H1",
+      "duk": "USA500.IDX",
+      "rows": 74080,
+      "start": "2011-09-18 23:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "US500.a_Daily",
+      "duk": "USA500.IDX",
+      "rows": 3780,
+      "start": "2011-09-18 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "XAUUSD.a_H1",
+      "duk": "XAUUSD",
+      "rows": 128282,
+      "start": "2004-06-11 07:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "XAUUSD.a_Daily",
+      "duk": "XAUUSD",
+      "rows": 5664,
+      "start": "2004-06-11 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "EURUSD.a_H1",
+      "duk": "EURUSD",
+      "rows": 145858,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "EURUSD.a_Daily",
+      "duk": "EURUSD",
+      "rows": 6109,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "USDJPY.a_H1",
+      "duk": "USDJPY",
+      "rows": 23778,
+      "start": "2018-01-24 00:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "USDJPY.a_Daily",
+      "duk": "USDJPY",
+      "rows": 2291,
+      "start": "2018-01-24 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "AUDJPY.a_H1",
+      "status": "MISSING"
+    },
+    {
+      "f": "AUDJPY.a_Daily",
+      "status": "MISSING"
+    },
+    {
+      "f": "GBPJPY.a_H1",
+      "status": "MISSING"
+    },
+    {
+      "f": "GBPJPY.a_Daily",
+      "status": "MISSING"
+    },
+    {
+      "f": "USDCHF.a_H1",
+      "status": "MISSING"
+    },
+    {
+      "f": "USDCHF.a_Daily",
+      "duk": "USDCHF",
+      "rows": 6367,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-06-26 00:00:00"
+    },
+    {
+      "f": "BTCUSD.a_H1",
+      "duk": "BTCUSD",
+      "rows": 27420,
+      "start": "2021-05-18 00:00:00",
+      "end": "2026-06-27 19:00:00"
+    },
+    {
+      "f": "BTCUSD.a_Daily",
+      "duk": "BTCUSD",
+      "rows": 1863,
+      "start": "2021-05-18 00:00:00",
+      "end": "2026-06-27 00:00:00"
+    },
+    {
+      "f": "USTEC.a_M15",
+      "duk": "USATECH.IDX",
+      "rows": 232580,
+      "start": "2015-01-02 02:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "US500.a_M15",
+      "duk": "USA500.IDX",
+      "rows": 237448,
+      "start": "2015-01-02 02:00:00",
+      "end": "2026-06-26 23:00:00"
+    },
+    {
+      "f": "BTCUSD.a_H4",
+      "duk": "BTCUSD",
+      "rows": 7421,
+      "start": "2021-05-18 00:00:00",
+      "end": "2026-06-27 16:00:00"
+    }
+  ]
+}
