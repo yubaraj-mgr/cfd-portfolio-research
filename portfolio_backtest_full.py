@@ -875,8 +875,12 @@ def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
             eq_at_entry = entry_equity.pop(idx, equity)
             r_net       = float(t["r_net"]) if pd.notna(t["r_net"]) else 0.0
             trade_risk  = float(t["risk_pct"]) if "risk_pct" in t and pd.notna(t["risk_pct"]) else risk_pct
-            size_eq     = eq_at_entry if sizing_cap is None else min(eq_at_entry, sizing_cap)  # compounding ceiling
-            pnl         = size_eq * trade_risk / 100.0 * r_net
+            size_eq     = eq_at_entry if sizing_cap is None else min(eq_at_entry, sizing_cap)  # global compounding ceiling
+            risk_usd    = size_eq * trade_risk / 100.0
+            # per-trade broker ceiling: cap dollar risk at the symbol's max-lot (realistic sizing).
+            if "max_risk_usd" in t and pd.notna(t["max_risk_usd"]) and t["max_risk_usd"] > 0:
+                risk_usd = min(risk_usd, float(t["max_risk_usd"]))
+            pnl         = risk_usd * r_net
             equity     += pnl
             rows.append({
                 "exit_dt": dt,
@@ -888,6 +892,50 @@ def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
             })
 
     return pd.DataFrame(rows)
+
+
+# IC Markets real per-symbol specs (extracted from MT5, saved on disk). Used to turn
+# the fantasy (unbounded) equity curve into a REALISTIC one: a real broker caps lots
+# per order (vol_max), so position size — and therefore dollar growth — cannot scale
+# forever. Past that point growth is linear, not exponential.
+BROKER_SPECS_CSV = OUT_DIR / "reports/broker_specs/ic_markets_au_demo_specs.csv"
+
+
+def _load_broker_specs() -> dict:
+    """symbol -> {vol_max, tick_value, tick_size}. Returns {} if specs file is absent."""
+    if not BROKER_SPECS_CSV.exists():
+        return {}
+    sp = pd.read_csv(BROKER_SPECS_CSV, skiprows=1)
+    sp = sp[sp["vol_min"] != "NOT_AVAILABLE"].copy()
+    for c in ("vol_max", "tick_value", "tick_size"):
+        sp[c] = pd.to_numeric(sp[c], errors="coerce")
+    return {r["symbol"]: r for _, r in sp.iterrows()}
+
+
+def realistic_capped_equity(trades_df: pd.DataFrame, initial: float, risk_pct: float):
+    """
+    The fantasy equity curve with the broker's REAL max-lot ceiling applied per trade:
+        max_risk_$ = vol_max * (stop_dist / tick_size) * tick_value
+    Returns the capped equity_df, or None if the broker-specs file is absent.
+    """
+    specs = _load_broker_specs()
+    if not specs:
+        return None
+
+    def lookup(sym):
+        for key in (sym, sym.replace(".a", ""), sym.replace(".a", "") + ".a", sym + ".a"):
+            if key in specs:
+                return specs[key]
+        return None
+
+    td = trades_df.copy()
+    caps = np.full(len(td), np.inf)
+    for pos, (_, row) in enumerate(td.iterrows()):
+        sp = lookup(row["symbol"])
+        if sp is not None and pd.notna(row.get("stop_dist")) and sp["tick_size"] > 0:
+            caps[pos] = sp["vol_max"] * (row["stop_dist"] / sp["tick_size"]) * sp["tick_value"]
+    td["max_risk_usd"] = caps
+    return portfolio_equity(td, initial, risk_pct)          # honors the max_risk_usd column
 
 
 def _max_dd_r(r_series: np.ndarray) -> float:
@@ -1200,6 +1248,38 @@ def main():
     # Build stats for base scenario
     base_stats = compute_stats(trades_df, base_eq, BASE_CAP)
 
+    # REALISTIC ceiling: same trades, but position size capped at IC's real max-lot
+    # (broker-sourced). Turns the unbounded fantasy into the honest linear-after-cap
+    # number, reported on every run. Base curve/trades above are untouched.
+    real_eq = realistic_capped_equity(trades_df, BASE_CAP, BASE_RISK)
+    real_stats = compute_stats(trades_df, real_eq, BASE_CAP) if real_eq is not None else None
+    if real_stats is not None:
+        # where realism starts to matter: first exit where the capped curve falls >10%
+        # below the fantasy curve (same trades/order, so the two align positionally).
+        _bite = "n/a"
+        if len(real_eq) == len(base_eq) and len(base_eq):
+            ratio = real_eq["equity"].values / np.maximum(base_eq["equity"].values, 1e-9)
+            below = np.where(ratio < 0.90)[0]
+            if len(below):
+                _bite = f"{pd.to_datetime(base_eq['exit_dt'].iloc[below[0]]):%Y-%m-%d}"
+        realistic_lines = [
+            "── REALISTIC CEILING (broker max-lot cap) ───────────────────────────",
+            "  The 'Final equity' above is fixed-fractional with NO size cap (the",
+            "  textbook fantasy — lots scale with equity forever). A real broker caps",
+            "  lots per order (IC vol_max), so past a point your size — and dollar",
+            "  growth — stops scaling and turns LINEAR. With IC's REAL max-lot applied:",
+            f"    Realistic final equity : ${real_stats['final_equity']:,.0f}",
+            f"    Realistic CAGR         : {real_stats['cagr_pct']:.1f}%  ({real_stats['years']:.1f} yrs)",
+            f"    Realistic max DD       : {real_stats['max_dd_pct']:.1f}%",
+            f"    Realism starts to bite : {_bite}  (capped curve >10% below fantasy)",
+            f"    (uncapped 'fantasy'    : ${base_stats['final_equity']:,.0f})",
+            "  NOTE: broker HARD limit; real slippage bites earlier/lower. From "
+            f"${BASE_CAP:,} start — the capped number does NOT scale linearly with deposit.",
+            "",
+        ]
+    else:
+        realistic_lines = []
+
     # Print full report to console and file
     sep = "=" * 72
     lines = [
@@ -1225,6 +1305,7 @@ def main():
         f"  Total return     : {base_stats['total_return_pct']:.1f}%",
         f"  CAGR             : {base_stats['cagr_pct']:.1f}%  ({base_stats['years']:.1f} yrs)",
         "",
+        *realistic_lines,
         "── PER-STRATEGY RANKING (sorted by SumR) ────────────────────────────",
         per_strat.to_string(index=False),
         "",

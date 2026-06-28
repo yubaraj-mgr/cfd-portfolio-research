@@ -32,19 +32,19 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-28 (3) — RISK_SCALE = 1.0 (user final decision: deploy the
-# un-trimmed calibrated/rebalanced map everywhere; accept the -56% deep-history
-# drought DD for max growth). This reverts the 0.80 trim, so the equity+report hashes
-# return to the rebalance-only values (== commit 723877e). trades.csv hash unchanged;
-# R-stats identical (PF 1.55 / SumR 6332R / N 15,449). IC-book MaxDD -30.4%.
-# History: 2026-06-28(2) 0.80 trim; (1) drought rebalance; 2026-06-27 ORB book.
+# RE-BASELINED 2026-06-28 (4) — added the REALISTIC CEILING block to the report
+# (broker max-lot cap → the honest linear-after-cap final equity, shown every run).
+# trades.csv + equity.csv hashes UNCHANGED (the base curve is untouched — the cap only
+# feeds a separate reported scenario); ONLY the report hash moves. Realistic line from
+# $3,000 base: final $273,109,516 / CAGR 285.8% / MaxDD -28.8% vs the $68.27B fantasy.
+# History: 2026-06-28(3) RISK_SCALE=1.0; (2) 0.80 trim; (1) drought rebalance; 06-27 ORB.
 BASELINE = {
     "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
     "portfolio_equity.csv": "A5A55E753A04B1FA75318204E6FC35AD26307E70008C8A0EB03D433560729F87",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "286FBF46B1C797C6B6AC34E588B3D482EEA7475E5405422DF839C72C451C5712"
+REPORT_NO_TS_BASELINE = "8A03BA5EA3788BB5660808E3DCD2480E5B441ABEC725F77983CBA9894E49C04F"
 
 
 def _sha256_bytes(path):
