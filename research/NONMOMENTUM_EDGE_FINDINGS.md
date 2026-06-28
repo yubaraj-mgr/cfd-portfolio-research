@@ -57,3 +57,12 @@ it's **net-LONG equities**: orthogonal on average, but it bleeds in the same equ
 NOT recommended for the drought goal; optional only if trading Sharpe for deeper tails.** The crude crash-short
 remains the drought answer. (Real-spread tester low-priority: daily hold = cost-insensitive, already survived
 $0.50/$1.50 index-spread costing.)
+
+## ✅ DEPLOYED 2026-06-28 at 0.25% (user choice — for the return, sized to spare the drought)
+Built/compiled **`Equity_Friday_Long_EA`** (magic 26270006): long the index at the Friday close hour, exit at
+the Monday close hour (or MaxHoldHours), 3×daily-ATR disaster stop, 0.25% risk. Registered in `module_meta`
+(`EQ_Friday_Long`, 0.25%, magic 990024); existing magics stable, IC book/golden master UNCHANGED.
+**Sized 0.25% on purpose:** at 0.25% it adds the Sharpe (1.17→1.24-ish) with ~zero drought-DD cost (−56.3%→−57.4%),
+vs 0.5% where the drought worsens to −61.8%. It's a RETURN booster, not a hedge. **VPS (user's):** attach to
+US500 + USTEC charts and **TUNE EntryHour/ExitHour to the broker's index session close** (validated logic is
+daily-close to next-daily-close; the EA approximates it with server hours — verify the hours match).

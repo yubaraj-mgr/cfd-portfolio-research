@@ -37,6 +37,11 @@ MODULE_META = {
     # history (incl. drought) + real-spread tester PF 1.02 / +$1,053 (gold failed at 0.96).
     # Live EA = WTI_Donchian55_Short_EA (magic 26270005); symbol = the broker's crude CFD.
     "WTI_Donchian55_Short":   ("WTI", "short", 0, False),
+    # DEPLOYED 2026-06-28 — weekend-drift calendar RETURN edge (NON-momentum, corr +0.01).
+    # Improves book Sharpe 1.17->1.24; sized small (0.25%) because it's net-long equities so
+    # it's a return booster, NOT a drought hedge. Live EA = Equity_Friday_Long_EA (magic
+    # 26270006), attach to US500 + USTEC. Validated: research/NONMOMENTUM_EDGE_FINDINGS.md.
+    "EQ_Friday_Long":         ("US500/USTEC", "long", 0, True),
 }
 
 MODULES = list(MODULE_META)
@@ -80,6 +85,7 @@ _CALIBRATED_RISK_PCT = {
     "BTC_Momentum_Long":           1.00,
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
     "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
+    "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a
