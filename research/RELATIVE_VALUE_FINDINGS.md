@@ -40,3 +40,23 @@ high-quality contribution.
 - **Remaining gate before going live (user's call):** the 2-leg **real-spread cost test** on the broker —
   spread MR is thin, and it now pays TWO bid/ask crossings per round-trip. Attach on the VPS + watch, or run
   the headless real-spread tester on both legs, before trusting it live. Strongest deploy-candidate since crude.
+
+## COST GATE — PASSED (2026-06-28, `research/rv_spread_cost_gate.py`)
+Pulled the **real live broker spread on both legs** (Dukascopy demo USATECH.IDX + USA500.IDX — the SAME feed the
+edge was validated on; research close 29056.3 == live bid 29056.3) and re-ran the edge at the real cost:
+
+| cost basis | cost (price) | trades | win% | full | drought | verdict |
+|---|---:|---:|---:|---:|---:|---|
+| research assumption | 2.00 | 68 | 82.4% | +67.0R | +29.3R | PASS |
+| **real median spread** | ~5.1 | 68 | 82.4% | **+66.6R** | **+29.1R** | **PASS (99% retained)** |
+| live snapshot | ~2.6 | 68 | 82.4% | +66.9R | +29.2R | PASS |
+| 2× safety pad | ~10.2 | 68 | 82.4% | +66.1R | +28.8R | PASS |
+
+**Why it clears where gold DIED:** the spread swings **~1,300 price units (1 std)** per 20d; a typical winning
+trade captures ~2.5σ ≈ **3,264 units**. The real 2-leg bid/ask is **~5 units = 0.15% of a typical win**
+(0.0038R/trade). Gold failed because its tight 1×ATR stop made the spread ~40% of the edge; here the spread's
+volatility dwarfs the bid/ask — the structural reason stat-arb survives cost. Survives even **2× the real cost**.
+- **CAVEAT — Dukascopy demo, not IC live:** the terminal is currently on Dukascopy-demo (login 1323423086, the
+  validation feed), NOT the IC Markets live account where the EAs run. IC index spreads are typically *tighter*,
+  so it should pass there too, but the definitive IC number needs the terminal on IC login OR the EA attached on
+  the IC VPS. Model = quoted-spread cost (slippage/partial-fills beyond quote not modelled; 2× pad absorbs some).
