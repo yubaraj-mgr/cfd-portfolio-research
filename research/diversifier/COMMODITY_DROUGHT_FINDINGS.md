@@ -51,7 +51,27 @@ which coincides with the deflationary, momentum-hostile regimes that *cause* the
 small premiums in between. Deploying it is a deliberate **risk-appetite choice**: pay a continuous small
 premium for genuine drought/crash protection, or not.
 
-**Status: BEST CANDIDATE OF THE CAMPAIGN, but NOT auto-deployed** (it's an insurance choice + DSR-thin +
-bleeds now). Options: (a) deploy a SMALL WTI-short sleeve at 0.10-0.25% as explicit insurance (run the
-real-spread MQL5 tester first, per the gold lesson); (b) keep on watchlist; (c) close. User's call.
-Copper/NatGas: weaker, parked. Brent: not robust (1/7), parked.
+## ✅ REAL-SPREAD TESTER — PASSED (the gate that killed gold)
+Built `WTI_Donchian55_Short_EA` (magic 26270005), compiled clean, ran the headless tester on REAL Dukascopy
+crude (`LIGHT.CMD`) over **2012-2026 — the drought INCLUDED** (unlike gold, whose IC data had no drought):
+
+| | Gold short (rejected) | **WTI short** |
+|---|---:|---:|
+| Real-spread PF | **0.96** (loss) | **1.02** (net +$1,053) |
+| Trades / Win% (vs Python 1122 / 38%) | matched | **1045 / 35.9%** ✅ |
+| Max drawdown | — | 19.5% |
+
+**It SURVIVES real crude cost** — net positive over 14 years including the crash, where gold lost. PF 1.02 is
+thin (the profit is the crashes; it bleeds small between), which is exactly the insurance profile: drought
+protection at ~zero net long-run cost. Parity holds (trade count/win% match the Python rule).
+
+## ✅ DEPLOYED 2026-06-28 at 0.50% (user choice = full drought insurance)
+- **Live EA:** `WTI_Donchian55_Short_EA.ex5` (Donchian-55 breakdown short, 2×ATR stop, RR2, 0.50%, magic
+  26270005). Symbol-agnostic — **attach to the broker's crude/WTI chart on the VPS.**
+- **Registered** in `module_meta` (`WTI_Donchian55_Short`, 0.50%, magic 990023) as a tracked live module.
+  The IC book / golden master are UNCHANGED (no IC crude data → no book trades; validation lives on the
+  Dukascopy deep history + real-spread tester above).
+- **Accepted tradeoff:** at 0.50% it gives the full −8pt drought-DD protection but the largest near-term
+  premium in calm/rising-oil regimes (e.g. 2024-26). Payoff comes on the next commodity crash.
+- **VPS deployment is the user's** (attach the EA to the crude chart). Copper/NatGas: weaker, parked.
+  Brent: not robust (1/7), parked.

@@ -33,6 +33,10 @@ MODULE_META = {
     "BTC_H4PDH2_Short":       ("BTCUSD.a", "short", 24, False),
     # XAUUSD_Donchian20_Short was added 2026-06-28 then REJECTED on execution cost
     # (MQL5 real-spread tester PF 0.96 vs Python +99R; edge < gold spread). Not deployed.
+    # DEPLOYED 2026-06-28 — commodity-crash drought insurance. Validated on Dukascopy deep
+    # history (incl. drought) + real-spread tester PF 1.02 / +$1,053 (gold failed at 0.96).
+    # Live EA = WTI_Donchian55_Short_EA (magic 26270005); symbol = the broker's crude CFD.
+    "WTI_Donchian55_Short":   ("WTI", "short", 0, False),
 }
 
 MODULES = list(MODULE_META)
@@ -75,6 +79,7 @@ _CALIBRATED_RISK_PCT = {
     "BTC_PDL_Sweep_Long":          1.00,
     "BTC_Momentum_Long":           1.00,
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
+    "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

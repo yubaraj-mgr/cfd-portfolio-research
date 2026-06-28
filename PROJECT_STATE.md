@@ -15,10 +15,15 @@ Scan (`commodity_drought_hunt.py`, COST GATE BAKED IN: real spread + 2×/3× str
   (post-2018 ≈ −35R, 2024-26 −39R). Tight-stop (k1) crude shorts die at 2× cost (gold fragility); only wide-stop
   k2 survives. Brent not robust (1/7), Copper/NatGas weaker — parked.
 - **What it is:** commodity-CRASH INSURANCE (pays in deflationary commodity crashes = the regimes that cause the
-  drought; small premiums between), NOT a free edge. **STATUS: best candidate of the campaign, NOT auto-deployed**
-  — deploying is a risk-appetite choice. Options: small WTI-short sleeve @0.10-0.25% as explicit insurance (run
-  real-spread MQL5 tester first, per gold lesson) / watchlist / close. USER'S CALL. Writeup:
-  `research/diversifier/COMMODITY_DROUGHT_FINDINGS.md`.
+  drought; small premiums between), NOT a free edge.
+- **✅ REAL-SPREAD TESTER PASSED** (the gate that killed gold): `WTI_Donchian55_Short_EA` on Dukascopy LIGHT.CMD,
+  2012-2026 incl. drought → **PF 1.02, net +$1,053, win 35.9% (matches Python 38%), MaxDD 19.5%.** Survives real
+  crude cost (gold was 0.96/loss). PF 1.02 = thin = insurance profile (profit is the crashes; bleeds small between).
+- **✅ DEPLOYED 2026-06-28 at 0.50%** (user choice). Live EA `WTI_Donchian55_Short_EA.ex5` (donchian-55 breakdown,
+  2×ATR, RR2, magic 26270005, symbol-agnostic → attach to broker's crude chart). Registered in module_meta
+  (`WTI_Donchian55_Short`, 0.50%, magic 990023). IC book/golden master UNCHANGED (no IC crude data; validation =
+  Dukascopy deep + real-spread tester). **VPS deploy is the user's.** FIRST diversifier to clear ALL gates incl.
+  real-spread. Writeup: `research/diversifier/COMMODITY_DROUGHT_FINDINGS.md`.
 
 ## DROUGHT HUNT (2026-06-28) — brute-force found a validated GOLD SHORT drought-filler ⭐
 Goal: find ANY signal that pays the 2013-2017 momentum drought (book's one structural weakness, −427R).
