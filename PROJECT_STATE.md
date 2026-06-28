@@ -1,6 +1,16 @@
 # PROJECT STATE
 
-_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: MT5↔Python headless per-EA reconciliation (see next section), preceded by the $20K institutional backtest and the Dukascopy drought-filler campaign._
+_Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: 26-yr DEEP institutional report + MT5↔Python headless per-EA reconciliation (see next sections), preceded by the $20K IC institutional backtest and the Dukascopy drought-filler campaign._
+
+## DEEP 26-YR INSTITUTIONAL REPORT (2026-06-28) — full 2000-2026, $20K
+Built `reports/full_backtest_DEEP_2000_2026/build_report_deep.py` → same engine/metrics as the IC $20K report but on the
+27,518-trade Dukascopy 2000-2026 list (`research/dukascopy/output/portfolio_trades.csv`). REPORT.md = per-year (27 yrs),
+monthly grid 2000-2026, per-strategy, strategy×year, regime survival over 9 regimes. **Headline: PF 1.33, 7256R, win 23.3%,
+full-curve MaxDD -71.8%, 55% profitable months.**
+- **KEY drawdown reconciliation** (user flagged "you said ~56%"): the -71.8% full-curve DD is the **2002-06→2005-08 thin
+  FX-only book** (indices/gold/BTC had no data pre-2005), NOT the drought. Within-era DD: early-2000s -58.8%, 2008 GFC
+  -24.2%, **drought 2013-17 -56.3%** (matches the signed-off ~56%), IC 2018-26 -34.0%. Same `RISK_SCALE=1.0` throughout —
+  nothing changed about live sizing; -71.8% just reflects a 2-3 module book that no longer exists. Report annotates this.
 
 ## MT5 ↔ PYTHON RECONCILIATION (2026-06-28) — headless Strategy Tester cross-check
 **Goal:** prove the deployed MQL5 EAs reproduce the Python source-of-truth. Method: ran each live EA in the MT5
