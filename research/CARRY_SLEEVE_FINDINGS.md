@@ -74,3 +74,11 @@ NZDJPY Sharpe 0.36 / drought **+24.0%** (best carry-pair drought — NZ had top 
 CADJPY 0.25 / +8.4% / −0.03. **Basket-3→Basket-5: Sharpe 0.38→0.40, drought +12.1%→+13.7%, corr −0.06.**
 More breadth, same uncorrelation. The live `Carry_Long_EA` is symbol-agnostic → just attach it to NZDJPY.a +
 CADJPY.a too (confirm Swap Long positive). NZDUSD/AUDUSD fetch timed out — optional later adds.
+
+## SIZING (final, 2026-06-28): 5 pairs @ 0.06% each = 0.30% total carry
+Correlation check of the 5: the 4 JPY crosses are 0.65-0.86 correlated (AUDJPY≈NZDJPY 0.86 — near-twins);
+USDCHF is ~0 to the cluster (the true diversifier). So ~2.5 effective bets, not 5 — and persistently so
+(calm corr 0.43, stress 0.44; they do NOT only converge in crashes). Decision: keep all 5 at the SAME size
+**0.06%/pair = 0.30% total**, i.e. the original 3-pair carry budget spread across 5 (more breadth, same total
+tail). EA RiskPercent default updated 0.10→0.06; MODULE_RISK_PCT Carry_Long 0.06. VPS: attach the one
+Carry_Long_EA to all 5 (AUDJPY.a/GBPJPY.a/NZDJPY.a/CADJPY.a/USDCHF.a), confirm Swap Long positive on each.

@@ -96,7 +96,7 @@ _CALIBRATED_RISK_PCT = {
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
     "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
     "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
-    "Carry_Long":                  0.10,   # 2026-06-28 DEPLOYED — carry drought complement (small: fat-tailed unwinds)
+    "Carry_Long":                  0.06,   # 2026-06-28 — 5 pairs @0.06% = 0.30% total carry (was 3@0.10%; same budget, more breadth)
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a
