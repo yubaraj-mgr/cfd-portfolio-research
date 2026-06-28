@@ -82,3 +82,18 @@ USDCHF is ~0 to the cluster (the true diversifier). So ~2.5 effective bets, not 
 **0.06%/pair = 0.30% total**, i.e. the original 3-pair carry budget spread across 5 (more breadth, same total
 tail). EA RiskPercent default updated 0.10→0.06; MODULE_RISK_PCT Carry_Long 0.06. VPS: attach the one
 Carry_Long_EA to all 5 (AUDJPY.a/GBPJPY.a/NZDJPY.a/CADJPY.a/USDCHF.a), confirm Swap Long positive on each.
+
+## KEY LESSON — carry leadership ROTATES; never overweight the last winner
+NZDJPY's +24% drought was REGIME-SPECIFIC (NZ was the top-yielder vs a zero-rate Japan 2013-17). It will NOT
+repeat — the leadership has already rotated. Drought carry ranks vs NOW:
+| pair | DROUGHT carry | NOW carry | shift |
+|---|---:|---:|---|
+| NZDJPY | +2.57% (#1) | +1.39% (#4) | star FADED |
+| USDCHF | +0.94% (#3) | **+3.76% (#1)** | the "weak" one is now the LEADER |
+| AUDJPY | +2.14% (#2) | +3.19% (#2) | — |
+| GBPJPY | +0.35% (#5) | +2.47% (#3) | up |
+| CADJPY | +0.57% (#4) | +1.05% (#5) | down |
+The durable edge is the carry FACTOR (paid to whoever yields most), NOT any pair. The basket harvests it
+agnostically because the EA holds the positive-carry DIRECTION dynamically (side = sign of rate diff). **This is
+exactly why FLAT 0.06%/pair is correct** — agnostic to which pair leads, so it auto-catches the next NZDJPY.
+Overweighting NZDJPY (the drought star) would be chasing a faded winner — today it's one of the WEAKEST.
