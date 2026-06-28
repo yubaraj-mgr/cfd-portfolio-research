@@ -109,3 +109,9 @@ regime (Baa ~2.4%), so stress signals don't flag it (a different, harder "compla
   always-on = the validated baseline; the gate is a live overlay worth ~+30R / removes the calm-premium drag.
 - **VPS setup (user's):** copy `crude_stress_flag.py` + `fred.py` + `.env` (with FRED key) to the VPS, and
   schedule `python crude_stress_flag.py` **daily** (Task Scheduler) so the flag stays fresh next to the EA.
+
+## ✅ Local daily schedule LIVE (2026-06-28)
+Windows Task Scheduler task **`CrudeStressFlag`** runs `run_crude_stress_flag.bat` **daily 07:30** (confirmed
+executing end-to-end: log grows, LastTaskResult 0). The .bat uses absolute paths + logs to `logs/crude_stress_flag.log`.
+So the LOCAL demo terminal's flag auto-refreshes. **VPS:** copy `run_crude_stress_flag.bat` (edit the two paths),
+`crude_stress_flag.py`, `fred.py`, `.env` (FRED key) → schedule the .bat daily there too.
