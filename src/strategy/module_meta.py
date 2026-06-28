@@ -82,7 +82,12 @@ _CALIBRATED_RISK_PCT = {
 # fat-tailed momentum book: the circuit-breaker and every selective filter were tested
 # and REJECTED (research/dukascopy/phaseB3_risk_calibration.py). Re-tune by changing
 # RISK_SCALE alone; set to 1.0 to run the un-trimmed calibrated map.
-RISK_SCALE = 0.80
+#
+# 2026-06-28 DECISION (user, final): RISK_SCALE = 1.0 — deploy the un-trimmed
+# calibrated map everywhere. The rebalance already removed the structural death-risk
+# (drought -81% -> -56%) AND raised returns; the user accepts the -56% deep-history
+# drought drawdown in exchange for max growth. Live MODULE_RISK_PCT == _CALIBRATED map.
+RISK_SCALE = 1.0
 MODULE_RISK_PCT = {m: round(r * RISK_SCALE, 4) for m, r in _CALIBRATED_RISK_PCT.items()}
 
 # Stable per-module magic numbers: 990001..990017 (distinct from the EAs' 2606xxxx).

@@ -32,21 +32,19 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-28 (2) — DROUGHT GLOBAL TRIM. Added RISK_SCALE=0.80 on top of
-# the rebalanced calibrated map (module_meta.py): the live MODULE_RISK_PCT is now
-# _CALIBRATED_RISK_PCT x 0.80. Sizing only — no logic/trade-list change. trades.csv
-# hash is UNCHANGED (no risk_pct column; R-stats identical PF 1.55 / SumR 6332R /
-# N 15,449); only equity.csv + report change. IC-book MaxDD -30.4% -> -25.0%; the
-# deep-history (Dukascopy 2000-26) drought drawdown -56% -> ~-48% (the survival target).
-# Re-tune by changing RISK_SCALE alone -> then re-run + re-baseline these 2 hashes.
-# Prior re-baselines: 2026-06-28(1) drought rebalance; 2026-06-27 ORB-integrated book.
+# RE-BASELINED 2026-06-28 (3) — RISK_SCALE = 1.0 (user final decision: deploy the
+# un-trimmed calibrated/rebalanced map everywhere; accept the -56% deep-history
+# drought DD for max growth). This reverts the 0.80 trim, so the equity+report hashes
+# return to the rebalance-only values (== commit 723877e). trades.csv hash unchanged;
+# R-stats identical (PF 1.55 / SumR 6332R / N 15,449). IC-book MaxDD -30.4%.
+# History: 2026-06-28(2) 0.80 trim; (1) drought rebalance; 2026-06-27 ORB book.
 BASELINE = {
     "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
-    "portfolio_equity.csv": "F13C7492C72994492B4360EFCBACF1789C182924CD269EA69698EF7652872DF7",
+    "portfolio_equity.csv": "A5A55E753A04B1FA75318204E6FC35AD26307E70008C8A0EB03D433560729F87",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "3DF2C4BD9E02487EB2B56843E7012BD6D135FC703AA73D5DAF1FC461A5035C92"
+REPORT_NO_TS_BASELINE = "286FBF46B1C797C6B6AC34E588B3D482EEA7475E5405422DF839C72C451C5712"
 
 
 def _sha256_bytes(path):

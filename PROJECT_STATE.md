@@ -37,15 +37,22 @@ rebalance x1.0 → drought -56% (IC -30); x0.85 → -50% (IC -26); x0.70 → -43
 **APPLIED + COMMITTED (2026-06-28) — Python source-of-truth, all tests green:**
 - **Rebalance** (commit ee696ca research, 723877e apply): bumped USTEC_ORB_Long+US500_ORB_Long 0.25→0.50, AUDJPY_Long
   0.42→0.70; trimmed US500_NR7_Short 0.17→0.085, USTEC_NR7_Short 0.10→0.05. These are now the `_CALIBRATED_RISK_PCT` map.
-- **Global trim** (commit pending): `RISK_SCALE=0.80` in module_meta.py; live `MODULE_RISK_PCT = _CALIBRATED_RISK_PCT x 0.80`.
-  Drought worst-case ~-48%, IC era -25.0% (was -30.2 pre-campaign), crash protection intact. Concurrent risk 13.71→11.48%.
+- **RISK_SCALE = 1.0 (user FINAL decision 2026-06-28): deploy un-trimmed everywhere.** Live `MODULE_RISK_PCT =
+  _CALIBRATED_RISK_PCT x 1.0` (= the rebalanced map). Tried 0.80 trim, then user chose 1.0 for max growth ("can handle
+  -56% easy"). Drought worst-case -56% (was -81% pre-campaign DEATH), IC era -30.4%, crash protection intact, returns up.
+  Re-tune anytime = change RISK_SCALE in module_meta.py (one knob) → re-run backtest → re-baseline. Full sweep recorded in
+  `research/dukascopy/RISK_SCALE_RESULTS.md` (replay-from-cache, no backtest needed to compare dials).
 - Sizing only — trade list byte-identical (trades.csv hash unchanged), R-stats identical (PF 1.55, SumR 6332R, N 15,449).
-  Golden master re-baselined twice (equity+report hashes); 5 parity+regression tests pass. **Re-tune = change RISK_SCALE alone.**
+  Golden master re-baselined; 5 parity+regression tests pass.
 
-**STILL TODO for LIVE (user-driven, read-only MT5):** mirror the new risk into the live MQL5 EA inputs before VPS redeploy —
-ORB longs are NOT live yet (backtest-only, no action); AUDJPY_Long (JPY_ThreePair EA) + the 2 NR7 shorts (their EAs) need
-the scaled risk (calibrated x 0.80) set in the EA inputs, recompile, re-migrate VPS. The VPS_Migration_Package EA files still
-carry the OLD locked risk values (0.42/0.17/etc.) — stale, update when deploying.
+**LIVE MQL5 DEPLOYMENT — user-driven (read-only MT5; live EAs live in the MetaQuotes terminal folder, NOT this repo).**
+At RISK_SCALE=1.0 only the 3 rebalanced LIVE-EA modules change vs what's currently deployed; everything else already matches:
+- `JPY_ThreePair` EA → AUDJPY long risk **0.42 → 0.70**
+- US500 EA (`US500_H1D1_PDL_Sweep`) → NR7-short (M2) risk **0.17 → 0.085**
+- USTEC EA (`USTEC_H1D1_EMA20_Reclaim`) → NR7-short (M2) risk **0.10 → 0.05**
+- (ORB longs 0.25→0.50 ONLY if/when the `Indices_ORB_Session_Breakout` EA is deployed — not currently live.)
+User steps: edit those input defaults in MetaEditor → recompile (F7) → re-migrate VPS. `outputs/*.mq5` are generic
+exports (RiskPercent=1.0); the per-module-locked copies are in `VPS_Migration_Package/` (stale — rebuild if Path-B used).
 
 **Data for a future trending diversifier (Exp 3 was null on Dukascopy):** FRED (fred.py — USD index DTWEXM to 1973, Treasury
 yields decades) for the regime check; Stooq/Yahoo (TLT, IEF, DX-Y.NYB) for tradeable OHLC. Live path exists (IC has bond CFDs).
