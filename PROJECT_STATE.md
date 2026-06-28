@@ -30,10 +30,14 @@ writeup `research/dukascopy/DROUGHT_HUNT_FINDINGS.md` + plan `DROUGHT_HUNT_PLAN.
   1×ATR, RR3, 0.5%), compiled clean, ran the headless tester on REAL IC gold spread → **PF 0.96 / net −$3,749**
   vs Python +99R. Edge sits on RR3's 25% breakeven, exists ONLY at the tight 1×ATR stop (wider stops have no edge),
   and real gold spread (~$0.40 all-in) eats it. The Python flat-cost model (0.023R/trade) under-counted gold spread.
-- **STATUS: gold short NOT deployed.** Python reverted to 21 modules; EA `.ex5` deleted, `.mq5` kept (REJECTED
-  banner). Net campaign result = no deployable diversifier, BUT the method (autopsy→parity brute-force→impact→
-  re-confirm→**real-spread tester**) correctly caught a cost-model artifact 5 statistical gates missed. LESSON:
-  run the real-spread tester BEFORE trusting statistical gates on thin-edge/tight-stop strategies.
+- **REGIME-CONDITIONAL version TESTED & CLOSED:** gating to gold downtrends (close<EMA200) keeps the drought value
+  (+71R) and gives the best real-cost drought-DD relief (−56%→−48% @0.5%), BUT post-2018 gets WORSE (−23R vs 0R) —
+  "below EMA200" in a secular bull marks bounce-prone corrections, and drought-vs-bull-dip is unforecastable at
+  entry. Bleeds live either way.
+- **STATUS: gold short CLOSED — not deployable** (always-on: premium≈benefit; regime-filtered: still bleeds live).
+  Drought value real but uncollectable going forward. Python at 21 modules; `.ex5` deleted, `.mq5` kept (banner).
+  Net drought campaign = NO deployable diversifier. The METHOD (autopsy→parity brute-force→impact→re-confirm→
+  real-spread tester→regime split) is the durable win — it drove a tempting +99R finding to an honest null.
 
 ## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
 Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →

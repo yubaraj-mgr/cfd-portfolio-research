@@ -125,9 +125,25 @@ Python reverted (21 modules); `.ex5` deleted; `.mq5` kept with a banner. The dro
 $0.40); it's the always-on packaging that fails. Lesson: run the empirical real-spread tester before trusting
 statistical gates — AND split the result by regime, because a single lifetime P&L can hide real conditional value.
 
-**OPEN (untested) idea:** a regime-CONDITIONAL gold short — active only when gold is in a confirmed downtrend —
-would keep the +64R drought value and skip the bull-era premium. Caveat: regime filters have a poor track record
-in this book (the index trend-filter above was rejected), but this one has the clearest economic rationale.
+**Regime-CONDITIONAL gold short — TESTED 2026-06-28, does NOT rescue it.** Gated the breakdown short to fire only
+when gold is in a confirmed downtrend (close<EMA200 / death-cross), costed at the real $0.40 spread:
+
+| filter | n | drought | post-2018 (LIVE era) | full |
+|---|---:|---:|---:|---:|
+| always-on | 3494 | +64R | 0R | +112R |
+| close<EMA200 (F1) | 1035 | +71R | **−23R** | +91R |
+| EMA50<EMA200 | 952 | +64R | −20R | +38R |
+
+F1 keeps the drought value (+71R) and at 0.5% gives the best real-cost drought-DD relief yet (−56%→−48%), but the
+**post-2018 column gets WORSE (−23R vs 0R)** — in a secular bull, "below EMA200" marks bounce-prone corrections,
+the worst thing to short. You can't tell at entry whether a below-EMA200 stretch is a multi-year drought or a
+3-week bull dip (the regime-prediction problem). **So the short bleeds in the live era either way.**
+
+**FINAL: gold short CLOSED — not deployable.** Always-on (premium ≈ benefit) and regime-filtered (still bleeds
+live, −23R post-2018) both fail. Its drought value is real but uncollectable going forward — profitable only if
+already in a sustained gold bear, which is unforecastable. **Net drought campaign: no deployable diversifier.**
+Book stays at 21 modules. The method (autopsy → parity brute-force → impact → re-confirm → real-spread tester →
+regime split) is the durable takeaway; it correctly drove a tempting +99R finding all the way to an honest null.
 
 ## Status
 - **Gold short: REJECTED on execution cost.** A statistically real but sub-transaction-cost edge.
