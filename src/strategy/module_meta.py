@@ -31,6 +31,8 @@ MODULE_META = {
     "BTC_PDL_Sweep_Long":     ("BTCUSD.a", "long",  24, False),
     "BTC_D1Bear_Short":       ("BTCUSD.a", "short", 48, False),
     "BTC_H4PDH2_Short":       ("BTCUSD.a", "short", 24, False),
+    # XAUUSD_Donchian20_Short was added 2026-06-28 then REJECTED on execution cost
+    # (MQL5 real-spread tester PF 0.96 vs Python +99R; edge < gold spread). Not deployed.
 }
 
 MODULES = list(MODULE_META)
@@ -72,6 +74,7 @@ _CALIBRATED_RISK_PCT = {
     "USDJPY_Short":                1.00,
     "BTC_PDL_Sweep_Long":          1.00,
     "BTC_Momentum_Long":           1.00,
+    # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

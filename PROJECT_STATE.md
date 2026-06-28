@@ -24,12 +24,16 @@ writeup `research/dukascopy/DROUGHT_HUNT_FINDINGS.md` + plan `DROUGHT_HUNT_PLAN.
   portfolio level cuts drought DD only 2.3pts, surrenders +53R lifetime profit, costs ~10R of 2022 crash cover.
   Managing losers fails again; adding the gold short beats subtracting the index-short losers ~5×. The existing
   rebalance (NR7 sizing trim) is the right expression; no filter.
-- **STRICT RE-CONFIRM PASSED** (`drought_reconfirm.py`): gold-short family 100% drought+/81% full+ (pervasive,
-  not cherry-pick); positive 10/11 two-yr blocks 2004-2026 (only neg = 2024-26 parabolic gold bull, −30R);
-  t-stat 4.71, bootstrap p<0.0001, **deflated Sharpe 0.75** with fair trial count (32 configs) — DSR worry resolved.
-- **STATUS: gold short = FULLY-VALIDATED deploy-CANDIDATE** (5 axes: drought benefit, IC soundness, pervasiveness,
-  22-yr stability, significance). NOT live. Only gate left = the BUILD: size 0.25-0.5% as an ADD (NR7 shorts stay
-  for crash cover) → MQL5 EA + parity check → user deploy decision. Caveat: ~30-40R drag in a parabolic gold bull.
+- **STRICT RE-CONFIRM PASSED** (`drought_reconfirm.py`): pervasive (100% drought+/81% full+), 10/11 two-yr blocks
+  positive, t-stat 4.71, deflated Sharpe 0.75 — all 5 STATISTICAL gates cleared.
+- **⛔ BUT REJECTED ON EXECUTION COST (2026-06-28).** Built the module (pbf+module_meta) + MQL5 EA (donchian-20,
+  1×ATR, RR3, 0.5%), compiled clean, ran the headless tester on REAL IC gold spread → **PF 0.96 / net −$3,749**
+  vs Python +99R. Edge sits on RR3's 25% breakeven, exists ONLY at the tight 1×ATR stop (wider stops have no edge),
+  and real gold spread (~$0.40 all-in) eats it. The Python flat-cost model (0.023R/trade) under-counted gold spread.
+- **STATUS: gold short NOT deployed.** Python reverted to 21 modules; EA `.ex5` deleted, `.mq5` kept (REJECTED
+  banner). Net campaign result = no deployable diversifier, BUT the method (autopsy→parity brute-force→impact→
+  re-confirm→**real-spread tester**) correctly caught a cost-model artifact 5 statistical gates missed. LESSON:
+  run the real-spread tester BEFORE trusting statistical gates on thin-edge/tight-stop strategies.
 
 ## BROKER SPECS + MINIMUM CAPITAL (2026-06-28) — verified live, saved physically
 Pulled the **real ICMarketsAU-Demo contract specs** off the live terminal (`DumpSpecs.mq5` →

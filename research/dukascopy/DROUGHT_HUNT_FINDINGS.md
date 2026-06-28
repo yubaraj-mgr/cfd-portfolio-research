@@ -90,10 +90,33 @@ The one soft spot was DSR≈0 (penalized across all 448 random configs). Re-test
   = 0.75** with the FAIR trial count (32 gold-short configs) — the multiple-testing worry is resolved.
 - **STRICT VERDICT: PASS** — robust, time-stable, significant.
 
-## Status & next gates
-- **Gold short = fully-validated deploy-candidate** on FIVE axes: drought benefit, IC-era soundness,
-  family-pervasiveness, 22-yr time-stability, statistical significance. **NOT live yet.**
-- Gates cleared: ~~IC-data confirm~~ ✅ · ~~tighten gates / DSR~~ ✅. **Remaining: only the build** —
-  decide sizing 0.25-0.5% (an ADD, NR7 shorts stay for crash cover) → **MQL5 EA + Python-parity check** → user
-  deploy decision. Known caveat to accept: ~30-40R drag in a parabolic gold bull (2024-25).
-- Trend-filter on index shorts: **tested & rejected**. GBPJPY/USTEC long breakouts (correlated/redundant): parked.
+## ⛔ EXECUTION-COST GATE — REJECTED (2026-06-28, the build step)
+Built the module (pbf + module_meta) and the MQL5 EA (`XAUUSD_Donchian20_Short_EA`, donchian-20 breakdown,
+1×ATR, RR3, 0.5%), compiled clean, and ran the **headless tester on REAL IC gold spread**. It FAILED:
+
+| | Trades | Win% | PF | Net |
+|---|---:|---:|---:|---:|
+| Python (model cost 0.023R/trade) | 1303 | 27.5% | 1.10 | +99R |
+| **MT5 tester (real gold spread)** | 1250 | **23.76%** | **0.96** | **−$3,749** |
+
+**Root cause:** the logic matches (trade count −4%), but the edge sits *exactly* on RR3's 25% breakeven win
+rate, and it **only exists at the tight 1×ATR stop** (gross +132R) — wider stops have NO edge (k2 +1R, k3 −26R),
+so there's no "widen to beat spread" rescue. At a 1×ATR (~$4.6 median) stop, real gold spread (~$0.40 all-in)
+is a large fraction of risk; cost sensitivity: net +66R @$0.20, +33R @$0.30, **−0R @$0.40**. The MT5 PF 0.96
+implies real cost is at the ~$0.40 end → the edge is eaten. **The Python flat-cost model (0.023R/trade)
+under-counted gold spread**, which is what inflated the backtest to +99R.
+
+**VERDICT: REJECTED on execution cost — NOT deployed.** Python integration reverted (book back to 21 modules);
+EA `.ex5` deleted; `.mq5` kept with a REJECTED banner. The 5 statistical gates were all real — the edge just
+**doesn't clear realistic gold transaction costs.** Lesson: every brute-force survivor must pass the empirical
+real-spread tester *before* the statistical gates are trusted, especially tight-stop / thin-edge strategies.
+
+## Status
+- **Gold short: REJECTED on execution cost.** A statistically real but sub-transaction-cost edge.
+- **Net campaign result: no deployable diversifier** — but the *method* (autopsy → parity-validated brute-force
+  → portfolio impact → strict re-confirm → **real-spread tester**) is sound and reusable; it correctly caught a
+  cost-model artifact that all 5 statistical gates missed.
+- Trend-filter on index shorts: tested & rejected. GBPJPY/USTEC long breakouts (correlated/redundant): parked.
+- **Open idea (future):** a gold-short structure with a *wider profit path that doesn't depend on the tight
+  stop* (e.g. higher-timeframe breakdown, trail-to-trend) might clear costs — untested. The tight-stop RR3
+  version is dead.

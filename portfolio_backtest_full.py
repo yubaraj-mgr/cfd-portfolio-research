@@ -731,6 +731,15 @@ def build_xauusd_trades() -> list[dict]:
     # IS PF only 1.10 (too thin), near-identical signal to M2 (no diversification benefit).
     # OOS PF 2.14 looks strong but IS weakness means it's not robust enough to trust.
 
+    # Donchian-20 Breakdown SHORT — TESTED 2026-06-28, REJECTED on execution cost.
+    # The drought brute-force found it (drought DD -56%->-45%, +99R IC) and it cleared 5
+    # statistical gates, BUT the MQL5 headless tester on REAL IC gold spread returned PF 0.96
+    # (net LOSS) vs the Python model's +99R. Root cause: the edge sits exactly on RR3's 25%
+    # breakeven win rate and ONLY exists at a tight 1xATR stop, where real gold spread (~$0.40
+    # all-in) is a large fraction of risk and flips it negative; wider stops have NO edge at all
+    # (k2 gross +1R, k3 -26R). The Python flat-cost model (0.023R/trade) under-counted gold
+    # spread. NOT DEPLOYED. See research/dukascopy/DROUGHT_HUNT_FINDINGS.md (cost-gate section).
+
     return all_trades
 
 
