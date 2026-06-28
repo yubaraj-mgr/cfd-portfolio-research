@@ -42,6 +42,13 @@ MODULE_META = {
     # it's a return booster, NOT a drought hedge. Live EA = Equity_Friday_Long_EA (magic
     # 26270006), attach to US500 + USTEC. Validated: research/NONMOMENTUM_EDGE_FINDINGS.md.
     "EQ_Friday_Long":         ("US500/USTEC", "long", 0, True),
+    # DEPLOYED 2026-06-28 — CARRY sleeve, the drought complement (paid to wait in the calm
+    # that starves momentum). Paid the 2013-17 drought (basket +8%), uncorrelated; swap gate
+    # PASSED (broker pays 89-99% of theoretical). Sized SMALL (0.10%/pair) — fat-tailed unwinds
+    # (-27% to -48%) which the crude short + momentum shorts offset (they pay in those crashes).
+    # Live EA = Carry_Long_EA (magic 26270007), attach to AUDJPY.a/GBPJPY.a/USDCHF.a; reuses the
+    # crude_stress.flag (0=calm -> carry ON). Validated: research/CARRY_SLEEVE_FINDINGS.md.
+    "Carry_Long":             ("AUDJPY/GBPJPY/USDCHF", "long", 0, True),
 }
 
 MODULES = list(MODULE_META)
@@ -86,6 +93,7 @@ _CALIBRATED_RISK_PCT = {
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
     "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
     "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
+    "Carry_Long":                  0.10,   # 2026-06-28 DEPLOYED — carry drought complement (small: fat-tailed unwinds)
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

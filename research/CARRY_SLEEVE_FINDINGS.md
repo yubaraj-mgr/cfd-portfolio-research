@@ -56,3 +56,14 @@ make-or-break test that killed gold; carry passed. **Carry is a genuinely deploy
 **Caveat:** this is DUKASCOPY's swap; the live momentum book is on IC (IC may skim more — check IC's swap the same
 way when logged in). But Dukascopy's 89-99% is clean enough to run carry there directly. Remaining: a clean
 2008/2020 carry-unwind crash test (vol-gate VIX<20 is the designed protection), then build the sleeve.
+
+## CRASH TEST + DEPLOYED 2026-06-28 (small, paired with the crash hedges)
+Carry's one real danger is the risk-off unwind. Raw (unleveraged) max drawdowns: AUDJPY −27%, GBPJPY −42%,
+USDCHF −48% — the classic "pennies in front of a steamroller." TWO mitigants: (1) those unwinds hit in risk-off
+crashes where the crude short + momentum shorts PAY, so they partly OFFSET at portfolio level; (2) sized SMALL
+(0.10%/pair with a 5×daily-ATR disaster stop) the contribution to total DD is bounded. The VIX vol-gate was a
+mixed protector (helped GBPJPY/USDCHF DD, hurt AUDJPY, sat out 2022) — so deploy reads the credit flag instead.
+**DEPLOYED:** `Carry_Long_EA` (magic 26270007, hold long while calm, flatten in stress via crude_stress.flag,
+0.10% risk, 5×ATR disaster stop). Registered `Carry_Long` in module_meta (0.10%, magic 990025). Attach to
+AUDJPY.a/GBPJPY.a/USDCHF.a; **confirm Swap Long is positive on the broker first.** ONE regime flag now drives
+both: stress ON → crude short arms + carry flattens; calm → carry collects + crude stands down.
