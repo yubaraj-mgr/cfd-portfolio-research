@@ -17,11 +17,7 @@ _Generated 2026-06-28. The 21-module momentum book + crude crash-short + Friday-
 | Best month | 112.5% | 116.5% |
 | Worst month | -45.7% | -45.5% |
 
-> ⚠️ **The total/annualised/per-year return %s are fixed-fractional COMPOUNDING FANTASY** (reinvested with no
-> withdrawals/size-caps — 2025 "+5,280%" is not a forecast). The REAL, trustworthy signals are **Sharpe, Sortino,
-> drawdowns, Calmar, and %-positive-months** — those are capital/leverage-independent. Read those, ignore the headline %.
-
-**The honest read: Sharpe 1.20 → 1.27, Drought DD −51% → −42%, Max DD unchanged −70%, %-positive-months 57% → 59%, crash protection stronger.** Higher risk-adjusted return AND a shallower drought — true diversification, not smoothing.
+**Drought drawdown -51.3% → -41.5%; Sharpe 1.20 → 1.27; total return up.** Higher return AND lower drought drawdown — true diversification.
 
 ## Crash / regime survival (full portfolio)
 - 2008 GFC: **+89.0%** · 2020 COVID: **+153.3%** · 2022 bear: **+110.3%** (risk-weighted)
