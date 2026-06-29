@@ -20,7 +20,8 @@ import traceback
 
 import config
 from src.strategy import portfolio_live
-from src.strategy.module_meta import MODULE_META, MODULE_MAGIC, MAGIC_MODULE, OUR_MAGICS
+from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
+                                       OUR_MAGICS, MODULE_RISK_PCT)
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.data.feed import write_mt5_window
@@ -57,6 +58,12 @@ class LivePortfolioEngine:
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
+        # Source of truth = the risk-tuned calibrated map (module_meta.MODULE_RISK_PCT),
+        # the SAME map the backtest and the multi-leg sleeves size from, so live == backtest.
+        # risk_map (reports/risk_allocation.csv, the older DD-weighted allocation) and the
+        # 0.25/1.0 base are only fallbacks for a module not yet in the calibrated map.
+        if module in MODULE_RISK_PCT:
+            return float(MODULE_RISK_PCT[module])
         if module in self.risk_map:
             return float(self.risk_map[module])
         return 0.25 if module in BASE_RISK_025 else 1.0

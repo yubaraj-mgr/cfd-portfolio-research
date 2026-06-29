@@ -31,17 +31,20 @@ import portfolio_backtest_full as pbf
 from src.execution.logging_setup import setup_logging
 from src.execution.sizing import lot_by_risk
 from src.strategy import portfolio_live
+from src.strategy.module_meta import MODULE_RISK_PCT
 from src.risk.allocator import BASE_RISK_025
 
 REPORTS = config.PROJECT_ROOT / "reports"
 
 
 def load_risk_map():
+    # Primary source of truth is module_meta.MODULE_RISK_PCT (the risk-tuned map the
+    # backtest + sleeves use); this CSV is only a legacy fallback for modules not in it.
     p = REPORTS / "risk_allocation.csv"
     if p.exists():
         df = pd.read_csv(p)
-        return dict(zip(df["Module"], df["new_risk%"])), "DD-weighted (risk_allocation.csv)"
-    return {}, "base per-module defaults (0.25%/1.0%)"
+        return dict(zip(df["Module"], df["new_risk%"])), "calibrated MODULE_RISK_PCT (+ risk_allocation.csv fallback)"
+    return {}, "calibrated MODULE_RISK_PCT (+ 0.25/1.0 base fallback)"
 
 
 def single_instance_guard(logger):
@@ -66,7 +69,8 @@ def run_offline(args, logger, risk_map):
     fresh = portfolio_live.evaluate(args.data_dir, as_of=as_of)
     logger.info("evaluated all modules OK. fresh signals: %d", len(fresh))
     for s in fresh:
-        rk = risk_map.get(s["module"], 0.25 if s["module"] in BASE_RISK_025 else 1.0)
+        rk = MODULE_RISK_PCT.get(s["module"],
+                                 risk_map.get(s["module"], 0.25 if s["module"] in BASE_RISK_025 else 1.0))
         ts, tv = pbf.TICK_SIZE.get(s["symbol"]), pbf.TICK_VALUE_USD.get(s["symbol"])
         lot, why = lot_by_risk(args.equity, rk, s["stop_dist"], ts, tv, 0.01, 0.01, 100.0)
         logger.info("SIGNAL %-22s %-9s side=%-5s stop=%.5f risk=%.3f%% lot=%s",

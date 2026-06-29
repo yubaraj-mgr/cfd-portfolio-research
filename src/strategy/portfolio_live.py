@@ -19,8 +19,12 @@ from pathlib import Path
 import pandas as pd
 
 import portfolio_backtest_full as pbf
+from src.strategy.module_meta import CUT_MODULES
 
 # Mirrors main()'s invocation list exactly (GBPJPY_Short stays commented out).
+# NOTE: build_btc_trades()/gbpjpy_long() emit some CUT modules (BTC_EMA50_Long,
+# BTC_PDL_Sweep_Long, GBPJPY_Long); those are filtered out of the live signals
+# below by CUT_MODULES, so the live book == the deployed/backtest book (DROP set).
 BUILDERS = [
     lambda: pbf.audjpy_long(allow_overlap=True, use_filter=False),
     lambda: pbf.audjpy_short(allow_overlap=True, use_filter=False),
@@ -84,6 +88,8 @@ def evaluate(data_dir, as_of=None):
             except Exception:
                 trades = []
             for t in trades:
+                if t["module"] in CUT_MODULES:        # cut from the deployed book; don't trade live
+                    continue
                 st = synth_times.get(t["symbol"])
                 if st is not None and pd.Timestamp(t["entry_dt"]) == st:
                     entry = float(t["entry_px"])

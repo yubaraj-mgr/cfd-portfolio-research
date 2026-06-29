@@ -53,6 +53,15 @@ strategy) is UNCHANGED — still speaks canonical; only the hands translate. Swi
   swing risk is a few % per trade, not 0.50%. By design; just know it runs hot.
 - KNOWN nuance: Friday fills land near Fri-close / Mon-open depending on when the D1 bar closes vs index trading hours.
 
+**LIVE == BACKTEST sizing/book fix (2026-06-30):** the live engine was sizing single-symbol modules off the STALE
+`reports/risk_allocation.csv` (pre-risk-tune) instead of `MODULE_RISK_PCT`, and the live BUILDERS still emitted 3 CUT
+modules (GBPJPY_Long, BTC_EMA50_Long, BTC_PDL_Sweep_Long via build_btc_trades/gbpjpy_long). FIXED both:
+`portfolio_engine.risk_for()` + `run_portfolio_live` now resolve from `MODULE_RISK_PCT` (CSV is fallback only), and
+`portfolio_live.evaluate()` filters `CUT_MODULES`. 23 modules re-sized to the calibrated map (mostly UP — e.g.
+BTC_H4PDH2_Short 0.39→2.0, USDJPY_Short/BTC_D1Bear 0.5→1.0; ORB/MR/WTI modules that were defaulting now correct).
+Guard: `tests/test_live_book_matches_backtest.py` (risk parity + CUT exclusion). Total live book risk is now meaningfully
+higher than before — it matches the OOS-validated backtest weights, but watch the first live runs.
+
 ---
 
 ## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 (PRUNED + RISK-TUNED) ⭐⭐⭐
