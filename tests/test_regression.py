@@ -32,19 +32,19 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-06-28 (4) — added the REALISTIC CEILING block to the report
-# (broker max-lot cap → the honest linear-after-cap final equity, shown every run).
-# trades.csv + equity.csv hashes UNCHANGED (the base curve is untouched — the cap only
-# feeds a separate reported scenario); ONLY the report hash moves. Realistic line from
-# $3,000 base: final $273,109,516 / CAGR 285.8% / MaxDD -28.8% vs the $68.27B fantasy.
-# History: 2026-06-28(3) RISK_SCALE=1.0; (2) 0.80 trim; (1) drought rebalance; 06-27 ORB.
+# RE-BASELINED 2026-06-29 (5) — RISK-TUNE: drawdown-based re-weighting of MODULE_RISK_PCT
+# (13 modules; OOS-validated Sharpe 1.05->1.29; tamed RV spreads at 0.75%). trades.csv is
+# UNCHANGED (risk% never changes WHICH trades fire); equity.csv + report MOVE because
+# position sizing scales with the new weights. New $3,000-base realistic curve reflects the
+# re-weighted book. History: 2026-06-28(4) realistic-ceiling block; (3) RISK_SCALE=1.0;
+# (2) 0.80 trim; (1) drought rebalance; 06-27 ORB.
 BASELINE = {
     "portfolio_trades.csv": "7F14FEED77F315CDFA9064CCFBDCB11F9F834A3BFD67177E2C099AF05B84F61C",
-    "portfolio_equity.csv": "A5A55E753A04B1FA75318204E6FC35AD26307E70008C8A0EB03D433560729F87",
+    "portfolio_equity.csv": "A5FB8E2FE97F6718D6F687894AD3DD912FF4A8F1FE5C46F006FB7D8A6FFC684E",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "8A03BA5EA3788BB5660808E3DCD2480E5B441ABEC725F77983CBA9894E49C04F"
+REPORT_NO_TS_BASELINE = "D9CE711E4EDFB35D4FBA99584D8238B9D3A35B13B1AB272BEE678FF3F3913780"
 
 
 def _sha256_bytes(path):
