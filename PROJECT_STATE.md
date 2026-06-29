@@ -1,5 +1,60 @@
 # PROJECT STATE
 
+## 🏛️ ARCHITECTURE LAW (2026-06-29) — PYTHON IS THE BRAIN, MT5 IS ONLY THE HANDS
+**User's binding decision:** ALL strategy/signal/portfolio/risk/filter/regime/sizing/selection/analytics logic stays in
+**Python**. MT5 does ONLY bridge work: receive commands from Python, send orders, modify SL/TP on command, close on
+command, report account/position/order/market status back. **Do NOT rebuild strategy logic in MQL5.** Reason: duplicating
+logic in EAs = two systems that drift = the whole parity-debugging tax. Backtest is Python → live must be Python.
+
+**STATUS: this architecture ALREADY EXISTS and is the live path.** `src/execution/` + `run_portfolio_live.py`:
+- `mt5_client.py` = the "hands" — thin wrapper over the **`MetaTrader5` pip package** (installed v5.0.5735). Python calls
+  `order_send` / `positions_get` / `copy_rates_*` / `close_position` directly. NO EA needed for execution.
+- `portfolio_engine.py` (LivePortfolioEngine) + `src/strategy/portfolio_live.py` (`evaluate()`) = the "brain".
+- `run_portfolio_live.py` — entry. `--mode dry-run|demo`, demo-only safety abort, single-instance mutex, magic **990001**.
+- `live_config.py` already says it verbatim: "Python is the single source of truth; MT5 is only a broker terminal / pipe."
+
+**THE MQL5 STRATEGY EAs ARE NOW DEPRECATED** (magic `26xxxxxx`, `VPS_Migration_Package/`). They were a PARALLEL track for
+the (cancelled) VPS; they duplicate Python logic and are the source of the parity pain. KEEP for reference, do NOT extend.
+The live engine is the Python one. (`mql5-parity` skill / EA-drift-guard now apply only to legacy, not the live path.)
+
+**✅ BROKER-SYMBOL MAP — BUILT + LIVE-VERIFIED (2026-06-29).** `BROKER_SYMBOL_MAP` in `src/execution/live_config.py`
+(canonical `.a` → MEX `.ecn`/`US500`/`UT100`/`BTCUSD`/`USOUSD`); `to_broker()` applied INSIDE `mt5_client.py` at every
+inbound-symbol boundary (`symbol_info`/`tick`/`rates_range`/`closed_bars`/`positions`/`send`). The brain (engine,
+strategy) is UNCHANGED — still speaks canonical; only the hands translate. Switch brokers again = edit that one map.
+- Verified on the live MEX demo: **10/10 symbols resolved** with real quotes; **`run_portfolio_live.py --mode dry-run
+  --once` ran a full cycle clean** (connect→reconcile→refresh all single-symbol modules→evaluate→exit, equity $11.88K).
+- `portfolio_engine.SYMBOLS` now skips **composite** placeholders (`"US500/USTEC"`, the Carry basket, RV pairs) — those
+  multi-leg SLEEVES need dedicated handling the single-symbol order path doesn't do; they're NOT live-tradeable via this
+  engine yet (broker-agnostic limitation, pre-existing). Core single-symbol book trades fine.
+- DONE (2026-06-30): all 3 multi-leg sleeves wired into the live Python engine + dry-run verified on MEX.
+
+### 🔌 LIVE SLEEVE WIRING (2026-06-30, ✅ DONE) — Carry/Friday/RV now trade live (demo)
+**What shipped (Python brain, single source of truth — the deprecated MQL5 sleeve EAs are NOT used):**
+- `src/strategy/sleeves_live.py` — PURE decision logic (no MT5): Friday trigger + ATR risk-unit, RV rolling-beta/z
+  (`rv_compute`/`rv_entry_side`/`rv_should_exit`/`rv_gap`), beta-neutral 2-leg sizing (`rv_leg_lots`/`rv_leg_sides`),
+  sleeve specs (FRIDAY/CARRY/RV_SPECS) + `risk_pct()` → `MODULE_RISK_PCT`.
+- `src/execution/sleeve_manager.py` — `SleeveManager`, a per-cycle state machine (position-aware, magic-tracked,
+  dry-run/demo-aware). Friday: enter when latest D1 is Friday (≤30h window + in-proc same-Fri guard + position dedupe),
+  72h time-exit. Carry: reads `Common\Files\crude_stress.flag` (calm0→hold 5 longs / stress1|missing|>7d-stale→flatten,
+  fail-safe OFF). RV: acts once per new D1 bar; flat & |z|≥entry→open both legs beta-neutral; in-position→close BOTH on
+  z-revert/|z|≥3.5/held≥40 D1-bars. Naked-leg unwind if B fails after A.
+- `portfolio_engine.py` — calls `self.sleeves.run()` after `evaluate_and_act()` (run_once + loop); `manage_timeouts`
+  now SKIPS `SLEEVE_MAGICS` (RV's 40 is TRADING DAYS, would be mis-read as 40h).
+- BUILDERS also gained EURUSD_MR + USDCHF_MR (single-symbol) earlier → live single-symbol book = 12 modules.
+- **Parity proof:** `tests/test_sleeves_parity.py` (4) — the live RV machine reproduces research `rv_trades()` EXACTLY
+  across 3 param sets; causal-rolling-z invariant; Friday-only-on-Fridays; beta-neutral identity. Full suite **74 passed**.
+
+**Dry-run on MEX (2026-06-30, $11,900 demo) — verified + 2 HONEST CAPITAL FLOORS (correct, safe rejects, NOT bugs):**
+- Carry fired (flag calm): opened 4/5 pairs; **GBPJPY rejected** — 0.06% rounds below 0.01 min lot at this equity.
+- **XAU-WTI RV cannot size at $11.9K**: gold 0.01 lot over the tight 0.5-z stop risks ~$165 = 1.4% > the 0.75% target,
+  so it rejects rather than oversize. Needs **~$22K equity** to place even one leg. USTEC-US500 RV sizes fine
+  (sim: 0.03 short UT100 / 0.19 long US500, beta-neutral). → engine stays flat on XAU-WTI until equity grows.
+- Friday is sized by the H1-ATR14 unit with NO hard stop (faithful to the backtest r=ret/atr convention) → real 3-day
+  swing risk is a few % per trade, not 0.50%. By design; just know it runs hot.
+- KNOWN nuance: Friday fills land near Fri-close / Mon-open depending on when the D1 bar closes vs index trading hours.
+
+---
+
 ## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 (PRUNED + RISK-TUNED) ⭐⭐⭐
 **The canonical book = momentum/MR engine + crude short + Friday-long + carry + RV(USTEC-US500) + RV(XAU-WTI).**
 Locked to git `master`. Headline on Dukascopy deep history (2000-2026, 26.4 yrs), $12K start, per-trade dollar
@@ -25,11 +80,121 @@ AND 2018-2026 (not a regime artifact). Applied to `module_meta._CALIBRATED_RISK_
 
 The honest anchors: **~51% CAGR, −48% max drawdown, Sharpe 1.29** (carry = ~0.30% monthly overlay, not in this $
 curve). Dollar figure assumes a 2000 start, surviving −48%, near-perfect fills — live will be lower; start small.
-**SCOPE:** module_meta + curve + 7 deployment EAs synced (drift guard green). STILL the user's VPS to-do:
-(1) redeploy the synced EAs; (2) BTC_H4PDH2 risk-double can't be isolated in the BTC EA (one risk for all BTC
-modules) — set on VPS or rebuild EA for per-module risk; (3) EQ_Friday / USTEC_NR7 / RV_Spread_MR / EURUSD_MR have
-no EA in the package — set their risk where deployed; (4) the 4 PRUNED modules' EAs disabled (redeploy to stop them);
-(5) override-file + XAU-WTI live-cost confirm (DEPLOYMENT_RUNBOOK.md). Golden master `pbf` unchanged (Book C ref).
+**SCOPE:** module_meta + curve + 7 deployment EAs synced (drift guard green). Golden master `pbf` unchanged (Book C ref).
+
+---
+
+## 🔧 MT5 ↔ PYTHON FULL-PARITY EA BUILD (2026-06-29, IN PROGRESS)
+**User decision: "make my MT5 match bit by bit with Python" → FULL PARITY (all 8 missing EAs + BTC fix).** VPS is being
+cancelled, so the package must run the WHOLE locked book. Authoritative live roster = `MODULE_META` − `CUT_MODULES`
++ sleeves; risk source of truth = `module_meta.MODULE_RISK_PCT`; signal source of truth = the curve
+(`new_portfolio_dollar_curve.py`) + `portfolio_backtest_full.py` (pbf) for the core modules.
+
+**Coverage at audit:** 8 modules had a correct EA; **gaps = BTC_H4PDH2 risk + 8 modules with NO EA.**
+
+**BUILD LIST (specs — all stops use simple-MA PyATR, entry = next bar OPEN, parity with fast_sim/sim):**
+1. **BTC EA fix** (modify `BTC_H1_D1_Stacked_Portfolio_EA.mq5`): split single `RiskPercentPerModule` → per-module
+   risk inputs. Momentum=1.00, D1Bear=1.00, **H4PDH2=2.00**, (EMA50/Sweep cut=off). Pass risk into SendLong/SendShort.
+2. **EURUSD_MR_DipFade_Long** → add as **Module 2** to `EURUSD_FailedNR7_Short_EA.mq5` (restructure to M1/M2). risk **1.079**,
+   side +1, magic 26230402. Sig: |d1_slope50|<0.10 (flat) & hour∈[16,23] & 3 consecutive down H1 closes. stop=1.5·ATR14, RR2, hold24h, overlap.
+3. **USTEC_Reclaim_NR7_EA** (NEW, magic base 26260200): M1 **USTEC_D1EMA50_Reclaim** risk 0.10, +1, RR6, hold0 —
+   sig d1_close>d1_ema50 & (low≤ema20 & close>ema20 & close>open) & hour∈[8,18], stop=max(1.25·ATR14). M2 **USTEC_NR7_Short**
+   risk 0.10, −1, RR7, hold0 — sig prev-D1-was-NR7 & low<prevD1low & close<open, stop=max(1.25·ATR14).
+4. **USDCHF_MR_StretchFade_Short_EA** (NEW, magic 26260300): risk 1.00, −1, RR2, hold12 — sig d1_close<d1_ema50 &
+   hour∈[16,23] & close>ema20+2.5·ATR14. stop=1.5·ATR14.
+5. **WTI_Donchian55_Short_EA** (NEW, magic 26270005): risk 0.50, −1, RR2, hold0, H1 — sig close<Donchian55-low(roll55 low,shift1).
+   stop=**2.0·ATR14** (k=2). Symbol = broker crude CFD ("WTI").
+6. **Equity_Friday_Long_EA** (NEW, magic 26270006): risk 0.50, +1. Enter long on last H1 bar of FRIDAY (≈ Fri D1 close),
+   hold over weekend, exit at next-trading-day (Mon) close. Size to 1·D1-ATR14 = risk unit (no hard SL; time exit). Attach US500.a + USTEC.a.
+7. **RV_Spread_USTEC_US500_EA** → copy `outputs\` → package, retune `RiskPercent 0.25→0.75`. magic 26270008. (logic already parity-built.)
+8. **Carry_Long_EA** (NEW, magic 26270007): 5 long pairs AUDJPY/GBPJPY/NZDJPY/CADJPY/USDCHF @ **0.06%** each; hold for swap
+   while CALM (reuses crude_stress flag = 0 → ON), flatten on risk-off flag. NOTE: Python carry = monthly-return OVERLAY (not
+   trade-discrete) → "parity" here is STRUCTURAL (hold-for-swap when calm), documented in the EA header.
+9. **Indices_ORB EA**: flip the "NOT DEPLOYED — parity test only" header → live-ready (risk 1.00 already correct).
+10. **Drift guard** (`tests/test_ea_source_parity.py`): add risk-% checks for every new/modified EA + BTC per-module split.
+
+**COMPILE+TEST INFRA:** terminal `C:\Program Files\MetaTrader\terminal64.exe`; data folder
+`C:\Users\yubar\AppData\Roaming\MetaQuotes\Terminal\F762D69EEEA9B4430D7F17C82167C844` (compile target = `…\MQL5\Experts`);
+compiler = `metaeditor64.exe /compile`. Headless tester = `reports\mt5_headless\run_all.ps1` (ini scaffolds already exist
+for the MR EAs). Includes used by every EA: `PortfolioRiskOverride.mqh`, `TradeCostLogger.mqh`, `Trade/Trade.mqh`.
+
+**PROGRESS:** [x] 1 BTC split  [x] 2 EURUSD_MR  [x] 3 USTEC  [x] 4 USDCHF  [x] 5 WTI  [x] 6 Friday  [x] 7 RV-MR
+[x] 8 Carry  [x] 9 ORB header  [x] 10 drift guard (31/31 GREEN)  [x] **COMPILE — 14/14 locked-book EAs, 0 errors /
+0 warnings**  [x] **PARITY — drift guard 31/31, 0 drift**. ✅ DONE 2026-06-29. Every locked-book EA in
+`VPS_Migration_Package\MQL5\Experts\` now has a FRESH `.ex5` beside its `.mq5`.
+SECURITY: VPS off-limits (user cancelling); local recompile authorized; **live terminal was RUNNING (terminal64
+PID 9740) and was NOT touched** — compiled the repo `.mq5` IN-PLACE with `/include:` pointed at the MT5
+`...\F762D69...\MQL5` root (resolves Trade/ + custom includes), so `.ex5` landed in the repo and the deployed live
+EAs were left exactly as-is.
+
+### ⚠️ DISCOVERY 2026-06-29 — existing MT5 EAs diverge from the curve (✅ RESOLVED below)
+The MT5 data folder (`…\Terminal\F762D69…\MQL5\Experts`) ALREADY HAS source+ex5 for the "missing" sleeves, built
+2026-06-27/28 (pre-risk-tune), never committed to the repo: `WTI_Donchian55_Short_EA`, `Equity_Friday_Long_EA`,
+`Carry_Long_EA`, `RV_Spread_USTEC_US500_EA`, `EURUSD_MR_DipFade_EA`, `USDCHF_MR_StretchFade_EA`,
+`USDJPY_MR_DipFade_EA`, `USTEC_H1D1_EMA20_Reclaim_EA`. The memory notes ("deployed …_EA") were TRUE; source just
+wasn't in git.
+**KEY DIVERGENCE:** the deployed **WTI EA is CREDIT-STRESS-GATED** (`StressOn()` reads crude_stress.flag; shorts only
+when FRED Baa spreads widen, fail-safe ON) — and the deployed **Carry is calm-gated** — the complementary
+"stress→crude arms / calm→carry collects" design (commodity_drought_hunt.py + CARRY_SLEEVE_FINDINGS.md). BUT the
+LOCKED-portfolio curve `new_portfolio_dollar_curve.py crude()` models WTI **ALWAYS-ON** (no stress gate) and treats
+carry as a separate overlay. So the $608M/Sharpe-1.29 locked backtest ≠ the deployed sleeve behavior. My from-scratch
+rebuilds matched the CURVE (always-on), so adopting them would DELETE the deployed stress gate.
+**FINAL RESOLUTION (2026-06-29) — REVERSED the earlier "Option A".** The literal user directive is *"match bit by
+bit with Python."* The Python that produced the locked headline ($608M / Sharpe 1.29 / −48% DD) is
+`new_portfolio_dollar_curve.py`, where crude/WTI is **ALWAYS-ON** (no stress gate) and carry is a calm-gated overlay.
+→ Adopting the deployed STRESS-GATED WTI would make the EA *diverge* from the backtested curve, i.e. violate the
+directive. So the canonical package = **MY from-scratch, curve-faithful rebuilds** (always-on WTI, calm-gated Carry),
+which already pass the drift guard 31/31 and are now compiled. The deployed terminal's stress-gated WTI is a *more
+conservative live overlay* (trades crude only when FRED Baa credit spreads widen) — a legitimate personal risk choice,
+but NOT the bit-by-bit backtest. It is preserved untouched in the live terminal; the user can keep it as an overlay or
+swap in the always-on `.ex5` if they want the package to mirror the curve exactly.
+
+**WHAT SHIPPED (the repo `VPS_Migration_Package\MQL5\Experts\` is now the source of truth):**
+- 14 locked-book EAs, each `.mq5` + a FRESH `.ex5` (compiled 0/0 this session). Coverage = every live module
+  (MODULE_META − CUT_MODULES + sleeves). Risk%/RR parity = drift guard 31/31, 0 drift.
+- KEPT my versions: `USTEC_Reclaim_NR7_EA` (current `USTEC_D1EMA50_Reclaim` + `USTEC_NR7_Short`; the deployed
+  `USTEC_H1D1_EMA20_Reclaim_EA` is STALE), `BTC_H1_D1_Stacked` (per-module risk split, H4PDH2=2.0), `Indices_ORB`
+  (live header), `EURUSD_MR_DipFade_Long_EA`, `USDCHF_MR_StretchFade_Short_EA`, `WTI`(always-on), `Friday`, `Carry`
+  (calm-gated), `RV_Spread_USTEC_US500`, `RV_Spread_XAUWTI`.
+- Deployed-folder leftovers that are STALE / CUT and should NOT be attached to charts: `USTEC_H1D1_EMA20_Reclaim_EA`
+  (superseded), `USDJPY_MR_DipFade_EA` (CUT module), `XAUUSD_Donchian20_Short_EA` (gold short REJECTED on cost).
+
+**REMAINING (user's call — touches a LIVE/running terminal, so NOT done by Claude):** to actually RUN the bit-by-bit
+book locally post-VPS, copy `VPS_Migration_Package\MQL5\{Experts,Include,Profiles\Templates,Scripts}\*` into the MT5
+data folder and run the setup script. Only attached EAs trade; mind the stale/cut leftovers above so nothing
+double-trades. Headless trade-count reconciliation (`reports\mt5_headless\`) needs the terminal CLOSED — still open.
+
+### 🧩 DEPLOY-TEMPLATE PARITY (2026-06-29) — the setup chart now matches Python
+Discovered the EA `.mq5` defaults were parity-verified but the **`.tpl` deploy templates were never checked** — and a
+template silently overrides the EA default. Found `EURUSD_FailedNR7_Short_EA.tpl` baking `RiskPercent=1.0` over the
+locked **0.70** (real deploy bug). Fixed the whole layer:
+- **`VPS_Migration_Package/generate_setup_templates.py`** — generates all 16 deploy templates with risk%/RR baked
+  STRAIGHT FROM source (`MODULE_RISK_PCT` + pbf RR), not hand-typed. 16 charts (14 EAs; ORB + Friday each ×2 indices).
+- **`tests/test_template_parity.py`** — new drift guard: 36 checks, deploy `.tpl` baked values == source. **36/36 GREEN.**
+  Full suite `test_ea_source_parity` + `test_template_parity` = **67 passed.**
+- **`Setup_Strategy_Charts_For_VPS.mq5`** — REBUILT for the real 16-chart book (correct EA names incl. `USTEC_Reclaim_NR7`,
+  per-chart TF [ORB=M15, rest=H1], cut modules removed, risk-override CLEARED by default = per-module Python weights).
+  Compiles 0/0. **`README_VPS_MIGRATION.txt`** rewritten with the full deploy map.
+- All generated in the REPO package (live terminal untouched). Deploy = copy package + run the setup script.
+
+### 🔁 BROKER MIGRATION → MEX ATLANTIC (2026-06-29) — symbols remapped
+User switched brokers: **ICMarketsAU-Demo (`.a`) → MEXAtlantic-Demo (login 90478107, Hedge, $12K).** This broke every
+symbol (IC `.a` is dead on MEX), which is why the headless test failed on USATECH.IDX/crude. Pulled MEX's real symbol
+list via the in-terminal `Export_All_Broker_Symbols` script (`MQL5/Files/broker_symbols.csv`, 683 symbols). **Full
+coverage confirmed — nothing dropped.** Verified symbol map (FX/gold = `.ecn`; indices/crypto/oil = NO suffix):
+
+| book | MEX | | book | MEX |
+|---|---|---|---|---|
+| EUR/USD/CHF/JPY/AUD/GBP/NZD/CAD-JPY | `*.ecn` | | US500 (S&P cash) | `US500` |
+| XAUUSD | `XAUUSD.ecn` | | USTEC / Nasdaq cash | `UT100` ("US Tech 100") |
+| BTCUSD | `BTCUSD` | | WTI crude | `USOUSD` ("US Oil Spot") |
+
+Remap applied to: EA symbol defaults (`Carry` 5 pairs, `JPY_ThreePair` 3 syms, `RV_USTEC_US500` SymbolB=`US500`,
+`RV_XAUWTI` SymbolB=`USOUSD`), the `generate_setup_templates.py` SPEC → **16 templates regenerated**, the setup script's
+16 chart symbols, and `README_VPS_MIGRATION.txt`. Recompiled the 4 changed EAs + setup script **0 errors**; both parity
+guards still **67 passed** (symbol remap doesn't touch risk/RR). Python side UNCHANGED (backtests run on IC/Dukascopy
+history; only LIVE deploy symbols changed). NOTE: the deployed-terminal Experts copies are still partly old — final step
+is to copy the package into the terminal + run the (read-only-blocked) setup script; user runs it.
 
 ---
 

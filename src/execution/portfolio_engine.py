@@ -21,11 +21,23 @@ import traceback
 import config
 from src.strategy import portfolio_live
 from src.strategy.module_meta import MODULE_META, MODULE_MAGIC, MAGIC_MODULE, OUR_MAGICS
+from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
+from src.execution.sleeve_manager import SleeveManager
 from src.data.feed import write_mt5_window
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
 
-SYMBOLS = sorted({meta[0] for meta in MODULE_META.values()})
+# Magics owned by the multi-leg sleeve manager (Friday/Carry/RV). The single-symbol
+# timeout manager must NOT touch these — their exits are sleeve-specific (Friday=72h,
+# Carry=regime, RV=z-revert/40 TRADING DAYS, which would be mis-read as 40 hours here).
+SLEEVE_MAGICS = {MODULE_MAGIC[m] for m in
+                 [FRIDAY["module"], CARRY["module"], *[s["module"] for s in RV_SPECS]]}
+
+# Single-symbol modules only. Multi-symbol sleeves (Carry basket, Friday pair, RV
+# spreads) use a composite placeholder like "US500/USTEC" as their MODULE_META
+# symbol — those are NOT real broker symbols and need dedicated multi-leg handling,
+# which this single-symbol order path does not do. Skip them here (broker-agnostic).
+SYMBOLS = sorted({meta[0] for meta in MODULE_META.values() if "/" not in meta[0]})
 H4_SYMBOLS = ["BTCUSD.a"]
 LIVE_DIR = config.PROJECT_ROOT / "data" / "mt5_live"
 
@@ -41,6 +53,7 @@ class LivePortfolioEngine:
         self.h1_bars, self.d1_bars, self.h4_bars = h1_bars, d1_bars, h4_bars
         self.send_orders = (mode == "demo")
         self.last_bar = None
+        self.sleeves = SleeveManager(client, logger, self.send_orders)
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
@@ -66,6 +79,8 @@ class LivePortfolioEngine:
     # ── management ────────────────────────────────────────────────────────────────
     def manage_timeouts(self):
         for p in self.c.our_positions(OUR_MAGICS):
+            if p.magic in SLEEVE_MAGICS:        # sleeves manage their own exits
+                continue
             module = MAGIC_MODULE.get(p.magic)
             if module is None:
                 continue
@@ -142,6 +157,7 @@ class LivePortfolioEngine:
         self.log.info("evaluating current bar %s", self.last_bar)
         self.refresh()
         self.evaluate_and_act()
+        self.sleeves.run()
 
     def run(self):
         self.reconcile()
@@ -160,6 +176,7 @@ class LivePortfolioEngine:
                     self.log.info("new H1 bar closed: %s", t)
                     self.refresh()
                     self.evaluate_and_act()
+                    self.sleeves.run()
                 else:
                     self.log.debug("heartbeat: no new bar (last=%s)", self.last_bar)
             except KeyboardInterrupt:

@@ -32,6 +32,9 @@ BUILDERS = [
     lambda: pbf.build_us500_trades(),
     lambda: pbf.build_xauusd_trades(),
     lambda: pbf.eurusd_failed_nr7_short(),
+    # single-symbol MR modules (in pbf.main() @1096/1102; USDJPY_MR is CUT, stays out).
+    lambda: pbf.eurusd_mr_dipfade_long(allow_overlap=True),
+    lambda: pbf.usdchf_mr_stretch_short(allow_overlap=True),
 ]
 
 
