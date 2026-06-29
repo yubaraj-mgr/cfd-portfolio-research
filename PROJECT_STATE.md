@@ -1,5 +1,27 @@
 # PROJECT STATE
 
+## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 ⭐⭐⭐
+**The canonical book = momentum/MR engine + crude short + Friday-long + carry + RV(USTEC-US500) + RV(XAU-WTI).**
+Locked to git `master` (branch `main-portfolio-2026-06-29`, fast-forward). Headline on Dukascopy deep history
+(2000-2026, 26.4 yrs), $12K start, per-trade dollar curve with broker max-lot realism
+(`research/new_portfolio_dollar_curve.py`):
+
+| | OLD (book only) | **NEW MAIN (book + sleeves)** |
+|---|---:|---:|
+| Realistic final ($12K→) | $265.9M | **$370.6M** |
+| Realistic CAGR | 46.1% | **48.0%** |
+| Drought (2013-17) DD | −56.9% | **−42.4%** |
+| Max drawdown | −71.8% | −71.8% |
+| Profit factor | 1.33 | 1.33 |
+| Trades | 27,518 | 30,206 |
+
+The honest anchors: **~48% CAGR, −72% max drawdown, −42% drought** (carry sleeve is a ~0.30% monthly overlay,
+not in this $ curve — see COMBINED_PORTFOLIO_REPORT.md). Dollar figure assumes a 2000 start, surviving −72%
+without flinching, and near-perfect fills — live will be lower; size for the −72% and start small. Live deploy
+steps remain the user's (DEPLOYMENT_RUNBOOK.md): override-file decision + XAU-WTI live-cost confirm.
+
+---
+
 _Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: DROUGHT HUNT — brute-force found a validated GOLD SHORT drought-filler (see next section); preceded by verified broker specs + capital floors, the 26-yr DEEP institutional report + MT5↔Python reconciliation, and the $20K IC backtest._
 
 ## 31-AGENT FULL AUDIT + EA SYNC (2026-06-29) ⭐⭐
