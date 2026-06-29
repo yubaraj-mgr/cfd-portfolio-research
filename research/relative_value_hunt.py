@@ -33,7 +33,15 @@ def bdaily(sym):
 
 
 def spread_trades(a, b, lab, win, entry, stop, hold, cost):
-    """a,b = price series. spread = a - hedge*b (rolling-beta). z-fade. returns trade R list."""
+    """a,b = price series. spread = a - hedge*b (rolling-beta). z-fade. returns trade R list.
+    FILL MODEL = market-on-close: signal computed on the daily close, transacted at that close
+    (matches the deployed RV EA, which runs z-logic on the daily close, and the real-spread cost
+    gate that validated it). A next-bar-CLOSE shift (exec_shift=1) was tested and REJECTED
+    2026-06-29: on CLOSE-ONLY legs it injects a reversion-BOUNCE lookahead — the z-stop fires at
+    the deepest extreme on bar i, and filling at close[i+1] banks the snap-back the strategy is
+    trying to predict. It inflated every spread 2-5x and flipped LOSERS into winners (XAU-WTI
+    z>2.0: -5.8R -> +170.8R), which a real next-bar fill can never do. A correct next-bar fill
+    needs the OPEN of i+1 (no open data here); execution realism is gated by the cost test instead."""
     df = pd.concat([a.rename("a"), b.rename("b")], axis=1).dropna()
     beta = (df["a"].rolling(win).cov(df["b"]) / df["b"].rolling(win).var())
     sp = df["a"] - beta * df["b"]
@@ -54,19 +62,21 @@ def spread_trades(a, b, lab, win, entry, stop, hold, cost):
                 move = (sp.iloc[i] - sp.iloc[ei]) * side
                 risk = max(sd.iloc[ei], 1e-9)
                 r = move / risk - cost / risk            # cost = both-legs $ spread, in price units
-                trades.append((idx[i], r))
+                trades.append((idx[i], r, side))
                 pos = None
         i += 1
-    return pd.DataFrame(trades, columns=["exit_dt", "r"]) if trades else pd.DataFrame(columns=["exit_dt", "r"])
+    cols = ["exit_dt", "r", "side"]
+    return pd.DataFrame(trades, columns=cols) if trades else pd.DataFrame(columns=cols)
 
 
 book = dl.load("DEEP"); bm = book.set_index("exit_dt")["r_net"].resample("ME").sum()
 PAIRS = [("BRENT-WTI", cdaily("BRENT"), cdaily("WTI"), 0.10),       # ~$0.10 both-legs cost
-         ("USTEC-US500", bdaily("USTEC.a"), bdaily("US500.a"), 2.0)]
+         ("USTEC-US500", bdaily("USTEC.a"), bdaily("US500.a"), 2.0),
+         ("XAU-WTI", bdaily("XAUUSD.a"), cdaily("WTI"), 0.50)]      # agent edge#1: gold(dukascopy) vs WTI; ~$0.50 both-legs
 rows = []
 for lab, a, b, cost in PAIRS:
     for win in [20, 40, 60]:
-        for entry in [1.5, 2.0, 2.5]:
+        for entry in [1.5, 2.0, 2.5, 3.0]:                          # +3.0 to capture the agent's |z|>=3.0 config
             t = spread_trades(a, b, lab, win, entry, 3.5, 40, cost)
             if len(t) < 25: continue
             t["exit_dt"] = pd.to_datetime(t["exit_dt"])
@@ -90,3 +100,23 @@ cols = ["pair", "win", "entry", "n", "win_pct", "full", "droughtN", "drought", "
 print(res[cols].round(2).to_string(index=False))
 print(f"\n  survivors (drought+ AND full+ AND uncorrelated AND DSR>0): {int(res.survivor.sum())}")
 print(res[res.survivor][cols].round(2).to_string(index=False) if res.survivor.any() else "  NONE")
+
+# ---- GOLD-LONG COSTUME CHECK for XAU-WTI (is the "spread edge" just gold drift in disguise?) ----
+xw = res[res.pair == "XAU-WTI"].sort_values("full", ascending=False)
+if len(xw):
+    bc = xw.iloc[0]
+    t = spread_trades(bdaily("XAUUSD.a"), cdaily("WTI"), "XAU-WTI", int(bc.win), float(bc.entry), 3.5, 40, 0.50)
+    t["exit_dt"] = pd.to_datetime(t["exit_dt"])
+    L = t[t.side == 1]["r"]; S = t[t.side == -1]["r"]      # long-spread = long XAU; short-spread = short XAU
+    gold = bdaily("XAUUSD.a"); gmon = gold.resample("ME").last().pct_change().dropna()
+    smon = t.set_index("exit_dt")["r"].resample("ME").sum()
+    jg = pd.concat([gmon.rename("g"), smon.rename("s")], axis=1).dropna()
+    gcorr = float(jg["g"].corr(jg["s"])) if len(jg) > 6 else float("nan")
+    print("\n" + "=" * 92)
+    print(f"GOLD-LONG COSTUME CHECK — XAU-WTI best config (win={int(bc.win)}, |z|>={bc.entry}, n={len(t)})")
+    print("=" * 92)
+    print(f"  LONG-spread  (long XAU / short WTI): n={len(L):4d}  sumR={L.sum():+7.1f}  win%={(L > 0).mean() * 100:4.0f}")
+    print(f"  SHORT-spread (short XAU / long WTI): n={len(S):4d}  sumR={S.sum():+7.1f}  win%={(S > 0).mean() * 100:4.0f}")
+    print(f"  corr(strategy monthly R, gold buy&hold monthly) = {gcorr:+.2f}")
+    print("  GENUINE reversion  -> BOTH sides profitable AND |gold-corr| < 0.3")
+    print("  gold-long COSTUME  -> profit all in long-spread, short-spread bleeds, gold-corr high")

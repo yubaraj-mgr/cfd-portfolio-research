@@ -53,7 +53,7 @@ input int    M1_MaxHoldHours       = 0;    // Python max_hold=0 (NO time exit) �
 
 //--- Module 2 — EMA20 Reclaim Long
 input double M2_RiskPercent        = 0.10; // locked MODULE_RISK_PCT (XAUUSD_EMA20_Reclaim)
-input double M2_RewardR            = 7.0;
+input double M2_RewardR            = 8.8;  // Python source-of-truth RR=8.8 (tuned 7->8.8 2026-06-27); EA was stale at 7.0
 input double M2_StopATRMult        = 1.25;
 input int    M2_EMA_Period         = 20;
 input int    M2_MaxHoldHours       = 0;    // Python max_hold=0 (NO time exit) — was 48 (phantom)

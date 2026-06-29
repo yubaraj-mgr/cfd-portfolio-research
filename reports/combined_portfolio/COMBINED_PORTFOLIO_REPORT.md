@@ -1,6 +1,6 @@
 # COMBINED PORTFOLIO — Institutional Report (post-campaign)
 
-_Generated 2026-06-28. The 21-module momentum book + crude crash-short + Friday-long + carry (5 pairs), risk-weighted, on Dukascopy deep history (incl. the 2013-17 drought). Relative-value spread = validated satellite (not in curve)._
+_Generated 2026-06-29. The 21-module momentum book + crude crash-short + Friday-long + carry (5 pairs), risk-weighted, on Dukascopy deep history (incl. the 2013-17 drought). TWO relative-value spreads (USTEC-US500 + XAU-WTI) = validated market-neutral satellites, EAs built, not yet in the curve._
 
 ## Headline — baseline (book only) vs FULL portfolio
 | Metric | Baseline (21-module) | **Full portfolio** |
@@ -62,7 +62,7 @@ _Generated 2026-06-28. The 21-module momentum book + crude crash-short + Friday-
 | **Crude crash-short** | drought *crash* side | ✅ deployed 0.5% |
 | **Carry (5 pairs)** | drought *calm* side | ✅ deployed 0.06%×5 |
 | **Calendar (Friday)** | uncorrelated return | ✅ deployed 0.25% |
-| **Relative-value spread** | market-neutral | 🔬 validated (DSR 0.61), EA pending |
+| **Relative-value spread (×2)** | market-neutral | ✅ EAs built (USTEC-US500 26270008 + XAU-WTI 26270009); live-cost gate pending |
 
 → 3 edge families → **6**; momentum 95% → ~80% of P&L. Each new edge cleared: uncorrelated + survives cost + no decay.
 
@@ -72,10 +72,11 @@ _Generated 2026-06-28. The 21-module momentum book + crude crash-short + Friday-
 | Crude short | +37R @2× cost | −0.05 | crash hedge; PF 1.02 on real spread |
 | Carry basket (5) | +13.7% | −0.06 | calm hedge; swap 89-99% real; leader rotates |
 | Friday-long | +29R | +0.01 | return booster (net-long, not a hedge) |
-| RV spread (USTEC-US500) | +29R | +0.07 | market-neutral; DSR 0.61, best of campaign |
+| RV spread (USTEC-US500) | +29R | +0.07 | market-neutral; DSR 0.61, best of campaign; EA built |
+| RV spread (XAU-WTI) | +12.7R | +0.06 | market-neutral; DSR 0.57, both legs +ve (not gold costume); cost-immune; EA built |
 
 ## Honest caveats
 - Backtest on Dukascopy deep history; live will differ — start small.
 - Carry shown at ~20% notional proxy; fat-tailed unwinds offset by the crash hedges.
 - Full-curve max DD dominated by the 2002-05 thin-FX era (pre-sleeve data), not the drought.
-- Relative-value not yet in the curve (needs the 2-leg EA).
+- Relative-value spreads (×2) shown as satellites, NOT folded into the compounding curve: their R is in spread-std units (not risk-R), so an honest fold-in needs per-trade entry-z normalization. Both EAs built (magics 26270008/26270009); tiny sleeves (0.25% / 0.10%), low frequency (~5 + ~2.4 trades/yr).

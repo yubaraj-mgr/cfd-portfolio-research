@@ -63,6 +63,17 @@ MODULE_META = {
     # TRADING DAYS (not H1 bars). NOT yet live — gate = 2-leg real-spread cost test on the
     # broker. Sized small (0.25%/trade): new + 2-leg execution. Source: RELATIVE_VALUE_FINDINGS.md
     "RV_Spread_MR":           ("USTEC/US500", "spread", 40, True),
+    # VALIDATED 2026-06-29 — 2nd relative-value spread (the agent audit's "edge #1"): GOLD vs WTI,
+    # beta-neutral. De-biased (market-on-close) it survives ONLY at the extreme |z|>=3.0 (20d): 33
+    # trades, 82% win, +35.5R full / +12.7R drought, DSR 0.57, gold buy&hold corr +0.10, BOTH legs +ve
+    # (long +21.7R / short-gold +13.8R@91%) -> genuine market-neutral, NOT a gold-long costume.
+    # COST GATE PASSED (research/rv_xauwti_cost_gate.py): cost-immune $0.25->$1.50 (gold spread dwarfs
+    # bid/ask). Uncorrelated to RV_Spread_MR (+0.08). THIN (short side n=11) + same FAMILY as RV_Spread_MR
+    # -> sized tiny (0.10%). EA BUILT + COMPILED 0/0 + PARITY-VERIFIED 2026-06-29: RV_Spread_XAUWTI_EA
+    # (magic 26270009; attach to GOLD chart, SymbolB=broker WTI), regenerates 33/82%/+35.5R/+12.7R exactly
+    # (research/rv_xauwti_verify.py). NOT live — gate = live-terminal cost confirm on XAUUSD+WTI; deploy =
+    # user's VPS call. Src: RELATIVE_VALUE_FINDINGS.md
+    "RV_Spread_XAUWTI":        ("XAUUSD/WTI", "spread", 40, True),
 }
 
 MODULES = list(MODULE_META)
@@ -109,6 +120,7 @@ _CALIBRATED_RISK_PCT = {
     "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
     "Carry_Long":                  0.06,   # 2026-06-28 — 5 pairs @0.06% = 0.30% total carry (was 3@0.10%; same budget, more breadth)
     "RV_Spread_MR":                0.25,   # 2026-06-28 BUILT — market-neutral spread MR (DSR 0.61); small: new + 2-leg, risk to the z-stop
+    "RV_Spread_XAUWTI":            0.10,   # 2026-06-29 VALIDATED + cost-gate-passed (DSR 0.57, z>=3.0); CANDIDATE, no EA yet; tiny: thin + same family as RV_Spread_MR
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

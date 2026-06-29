@@ -84,8 +84,9 @@ def f(x, p=2): return f"{x*100:.{p}f}%" if abs(x) < 5 else f"{x:.{p}f}"
 out = ROOT / "reports/combined_portfolio/COMBINED_PORTFOLIO_REPORT.md"
 L = []
 L.append("# COMBINED PORTFOLIO — Institutional Report (post-campaign)\n")
-L.append(f"_Generated 2026-06-28. The 21-module momentum book + crude crash-short + Friday-long + carry (5 pairs), "
-         f"risk-weighted, on Dukascopy deep history (incl. the 2013-17 drought). Relative-value spread = validated satellite (not in curve)._\n")
+L.append(f"_Generated 2026-06-29. The 21-module momentum book + crude crash-short + Friday-long + carry (5 pairs), "
+         f"risk-weighted, on Dukascopy deep history (incl. the 2013-17 drought). TWO relative-value spreads "
+         f"(USTEC-US500 + XAU-WTI) = validated market-neutral satellites, EAs built, not yet in the curve._\n")
 L.append("## Headline — baseline (book only) vs FULL portfolio")
 L.append("| Metric | Baseline (21-module) | **Full portfolio** |")
 L.append("|---|---:|---:|")
@@ -117,19 +118,22 @@ L.append("| Sweep (2) | stop-run reversal | book |")
 L.append("| **Crude crash-short** | drought *crash* side | ✅ deployed 0.5% |")
 L.append("| **Carry (5 pairs)** | drought *calm* side | ✅ deployed 0.06%×5 |")
 L.append("| **Calendar (Friday)** | uncorrelated return | ✅ deployed 0.25% |")
-L.append("| **Relative-value spread** | market-neutral | 🔬 validated (DSR 0.61), EA pending |")
+L.append("| **Relative-value spread (×2)** | market-neutral | ✅ EAs built (USTEC-US500 26270008 + XAU-WTI 26270009); live-cost gate pending |")
 L.append("\n→ 3 edge families → **6**; momentum 95% → ~80% of P&L. Each new edge cleared: uncorrelated + survives cost + no decay.\n")
 L.append("## Sleeve attribution (standalone, on deep history)")
 L.append("| Sleeve | Drought | Corr to book | Note |\n|---|---:|---:|---|")
 L.append("| Crude short | +37R @2× cost | −0.05 | crash hedge; PF 1.02 on real spread |")
 L.append("| Carry basket (5) | +13.7% | −0.06 | calm hedge; swap 89-99% real; leader rotates |")
 L.append("| Friday-long | +29R | +0.01 | return booster (net-long, not a hedge) |")
-L.append("| RV spread (USTEC-US500) | +29R | +0.07 | market-neutral; DSR 0.61, best of campaign |")
+L.append("| RV spread (USTEC-US500) | +29R | +0.07 | market-neutral; DSR 0.61, best of campaign; EA built |")
+L.append("| RV spread (XAU-WTI) | +12.7R | +0.06 | market-neutral; DSR 0.57, both legs +ve (not gold costume); cost-immune; EA built |")
 L.append("\n## Honest caveats")
 L.append("- Backtest on Dukascopy deep history; live will differ — start small.")
 L.append("- Carry shown at ~20% notional proxy; fat-tailed unwinds offset by the crash hedges.")
 L.append("- Full-curve max DD dominated by the 2002-05 thin-FX era (pre-sleeve data), not the drought.")
-L.append("- Relative-value not yet in the curve (needs the 2-leg EA).")
+L.append("- Relative-value spreads (×2) shown as satellites, NOT folded into the compounding curve: their R is in "
+         "spread-std units (not risk-R), so an honest fold-in needs per-trade entry-z normalization. Both EAs built "
+         "(magics 26270008/26270009); tiny sleeves (0.25% / 0.10%), low frequency (~5 + ~2.4 trades/yr).")
 out.write_text("\n".join(L), encoding="utf-8")
 print(f"wrote {out}\n")
 print(f"HEADLINE: Sharpe {mb['sharpe']:.2f}->{mc['sharpe']:.2f} | Drought DD {mb['drought_dd']*100:.1f}%->{mc['drought_dd']*100:.1f}% "

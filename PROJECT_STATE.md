@@ -2,6 +2,66 @@
 
 _Last updated: 2026-06-28. Two parallel tracks: (1) LIVE demo engine, (2) liquidity-sweep RESEARCH (CLOSED/REJECTED). Latest work: DROUGHT HUNT — brute-force found a validated GOLD SHORT drought-filler (see next section); preceded by verified broker specs + capital floors, the 26-yr DEEP institutional report + MT5↔Python reconciliation, and the $20K IC backtest._
 
+## 31-AGENT FULL AUDIT + EA SYNC (2026-06-29) ⭐⭐
+Ran a 31-agent background workflow (risk audit + edge hunt + code review + deep web research; ~2M tokens,
+report = `tasks/w8bntpiak.output`, 113k chars). Verified the critical findings against the actual files myself.
+- **LIVE EA STALENESS — FIXED LOCALLY THIS SESSION** (in `VPS_Migration_Package/MQL5/Experts/`):
+  US500 NR7-short EA `M2_RiskPercent 0.17 → 0.085`; gold EMA20-reclaim EA `M2_RewardR 7.0 → 8.8`. Both were
+  stale vs the Python source of truth (`module_meta.py:89` = 0.085; `portfolio_backtest_full.py:724` = 8.8).
+  **USER must recompile (MetaEditor) + redeploy to VPS. Parity re-verify (MT5 tester) STILL PENDING.**
+- **OVERRIDE FILE — USER VPS CHECK (off-limits to Claude):** `VPS_Migration_Package/Common_Files/portfolio_risk_percent.txt
+  = 0.5000` EXISTS; via `PortfolioRiskOverride.mqh` it forces a FLAT 0.5% on every EA and IGNORES the per-module
+  drawdown-parity weights → INVERTS sizing (weak shorts up 6-10×, strong sleeves down) IF deployed/active on the VPS.
+  Only the user can confirm deploy state + intent. Single biggest live-capital question.
+- **STATISTICAL REALITY (accept — cannot be tested away):** edge deflates avgR 0.41 → ~0.33-0.35 (multiple-testing
+  over ~72k+ configs); ~5-7 effective edges (14/21 fail DSR<0.95); the "2025-26 forward holdout" is CONTAMINATED
+  (all 21 modules built 2026-06-23..27, RR hand-tuned to the same window); drought is ~7 YEARS underwater (depth -56%
+  + 87-month duration). Consistent with the edge-concentration + risk-sizing-drought-stress memory.
+- **CONFIRMED code items NOT auto-applied** (would change source-of-truth + break golden master → need a deliberate
+  re-baseline, all LATENT/low-impact): `portfolio_equity` entry/exit tie-break inverted vs its comment (~1.99%
+  equity-path shift, `:861-862`); `load_h4` omits BTC_DIR so BTC_H4PDH2_Short is dormant (matches the "BTC H4 not
+  found" warning, `:101`); H4-bear filter `close.shift(1)` extra lag.
+- **2 GENUINE NEW EDGES to test** (everything else = momentum costume / rejected): (1) **XAU-WTI beta-neutral spread
+  MR** — independently reproduced, BOTH legs net-profitable (mechanical proof it's NOT a gold-long costume); FIRST fix
+  the confirmed lookahead bug in `research/relative_value_hunt.py:45-58` (add `exec_shift=1`) then re-test, then 2-leg
+  real-spread tester. (2) **Cross-sectional yen-neutral carry** — base carry passed the real-swap gate; new gate = IC's
+  TWO-SIDED swap (the short-funding leg is untested).
+- **Sizing brute-force settled (this session):** per-module reallocation is OVERFIT (DD-parity wins OOS); only lever
+  is the GLOBAL risk scale. Scripts: `research/risk_size_optimizer.py`, `drought_stress_test.py`, `drought_risk_dial.py`,
+  `worst_regime.py`. Worst regime = low-vol chop (2004-06, 2011-17); ~15-25% odds next 1-2yr (macro currently
+  anti-drought: VIX ~17, sticky inflation, hawkish Fed).
+- **NEXT:** (a) ✅ DONE — RV "lookahead fix" + XAU-WTI verified (see below); (b) ✅ DONE — EA parity re-verified (see below);
+  (c) USER (unchanged): override-file check on VPS + recompile/redeploy the 2 fixed EAs.
+  (d) ✅ DONE — XAU-WTI cost gate PASSED + edge KEPT (registered); (e) ✅ DONE — built the EA-drift guard.
+
+### Verification results (2026-06-29 cont.)
+- **(a) RV / XAU-WTI — VERIFIED, with a twist.** The audit's recommended "lookahead fix" (next-bar `exec_shift=1`)
+  is ITSELF a lookahead on close-only legs (banks the post-z-stop reversion bounce): it inflated every spread 2-5×
+  and flipped losers→winners (XAU-WTI z>2.0: −5.8R→+170.8R). REJECTED + reverted (`research/relative_value_hunt.py`,
+  shift=0 reproduces the prior doc EXACTLY, so the deployed USTEC-US500 edge is UNAFFECTED). Agent "edge #1" =
+  **XAU-WTI spread**: under the honest market-on-close model it survives ONLY at z≥3.0 — n=33, 82% win, +35.5R full,
+  +12.7R drought, DSR 0.57, gold-corr +0.10, BOTH legs positive (long +21.7R / short-gold +13.8R@91%) → genuine
+  market-neutral edge, NOT a gold-long costume; uncorrelated to deployed USTEC-US500 spread (+0.08). BUT thin
+  (~2.4 trades/yr), works only at z≥3.0, SAME family as deployed. STATUS: validated deploy-CANDIDATE, gated by the
+  real-spread cost test — NOT deployed, no EA. Writeup updated: `research/RELATIVE_VALUE_FINDINGS.md`, mem [[relative-value-spread]].
+- **(b) EA parity — BOTH CONFIRMED, no re-run needed.** US500 risk 0.17→0.085 is RISK-only (lot size, not which
+  trades fire) → parity unchanged by definition. Gold RR 7.0→8.8: the TERMINAL .ex5 was ALREADY 8.8 (Jun 27 04:38);
+  the Jun 28 headless report records the tester USED M2_RewardR=8.8 (stale-.set risk resolved), and reconciliation
+  = MATCH (MT5 4646 vs Py 4436, +4.7% count; 16.2% vs 18.0% win, −1.8pt). Python source confirmed: gold M1=RR7.0,
+  M2=RR8.8 (pbf lines 706/724). The fix I applied was to the VPS_Migration_Package DEPLOYMENT copy (was stale 7.0);
+  local terminal + Python were already correct. NOTE: did NOT launch a headless run — terminal is open + live-broker
+  connected; harness uses ShutdownTerminal=1 which would close the user's live terminal.
+- **(d) XAU-WTI KEPT (user: "if the edge is real we keep them all").** COST GATE PASSED (`research/rv_xauwti_cost_gate.py`):
+  cost-immune $0.25→$1.50 (stays +35.x R, both legs +ve). REGISTERED `src/strategy/module_meta.py` → `RV_Spread_XAUWTI`
+  (XAUUSD/WTI, 0.10%, metadata-only EA-only sleeve, golden master untouched). **EA BUILT + COMPILED 0/0 + PARITY-VERIFIED**:
+  `RV_Spread_XAUWTI_EA.mq5` (magic 26270009; clone of deployed RV_Spread_USTEC_US500_EA; attach to GOLD chart, SymbolB=broker
+  WTI; |z|>=3.0). `research/rv_xauwti_verify.py` regenerates 33/81.8%/+35.5R/+12.7R exactly. In terminal Experts + VPS package
+  + outputs/; in the drift guard. ONLY gate left before live = live-terminal cost confirm on broker XAUUSD+WTI; deploy = user's VPS call.
+- **(e) EA-DRIFT GUARD built — `tests/test_ea_source_parity.py`.** Deterministic pytest diffing every deployment EA's
+  risk%/RR vs source-of-truth (risk→MODULE_RISK_PCT live; RR→pbf sim() regex). 11 checks, all green; proven to catch
+  both pre-fix bugs (US500 0.17 vs 0.085; gold RR 7.0 vs 8.8). Runs in the pre-push hook → drift can't silently reach
+  live again. This is the cheap mechanical net (recall, not judgment) the audit proved is the agents' real value.
+
 ## EDGE STRUCTURE — the book is ~3 edges, not 21 strategies (2026-06-28) ⭐
 Classified the live book by UNDERLYING EDGE (`research/portfolio_edge_structure.py`, writeup
 `PORTFOLIO_EDGE_STRUCTURE.md`). **MOMENTUM = 15 modules, 89% of trades, ~95% of P&L, −409R = 96% of the
