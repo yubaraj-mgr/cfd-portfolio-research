@@ -7,6 +7,15 @@ is only required for --source mt5 and --mode demo.
 """
 
 
+from src.execution.live_config import BROKER_SYMBOL_MAP
+
+
+def to_broker(symbol):
+    """Canonical backtest symbol -> current broker's symbol. Idempotent: a symbol
+    that is already a broker name (or an unmapped composite) passes through."""
+    return BROKER_SYMBOL_MAP.get(symbol, symbol)
+
+
 class MT5Error(RuntimeError):
     pass
 
@@ -68,6 +77,7 @@ class MT5Client:
 
     def rates_range(self, symbol, timeframe, start, end):
         """All bars in [start, end] as a raw MT5 structured array (server time)."""
+        symbol = to_broker(symbol)
         self.symbol_info(symbol)  # ensure selected/visible
         return self.mt5.copy_rates_range(symbol, timeframe, start, end)
 
@@ -75,11 +85,13 @@ class MT5Client:
         """Return `count` CLOSED bars as an OHLCV DataFrame. start_pos=1 skips the
         currently-forming bar at position 0."""
         from src.data.feed import rates_to_df
+        symbol = to_broker(symbol)
         self.symbol_info(symbol)  # ensure symbol is selected/visible
         rates = self.mt5.copy_rates_from_pos(symbol, timeframe, 1, count)
         return rates_to_df(rates)
 
     def symbol_info(self, symbol):
+        symbol = to_broker(symbol)
         si = self.mt5.symbol_info(symbol)
         if si is None:
             raise MT5Error(f"symbol_info({symbol}) is None — symbol not found: {self.mt5.last_error()}")
@@ -90,6 +102,7 @@ class MT5Client:
         return si
 
     def tick(self, symbol):
+        symbol = to_broker(symbol)
         t = self.mt5.symbol_info_tick(symbol)
         if t is None:
             raise MT5Error(f"symbol_info_tick({symbol}) is None: {self.mt5.last_error()}")
@@ -97,6 +110,7 @@ class MT5Client:
 
     # ── positions / orders ──────────────────────────────────────────────────────────
     def positions(self, symbol, magic):
+        symbol = to_broker(symbol)
         pos = self.mt5.positions_get(symbol=symbol)
         if pos is None:
             return []
@@ -110,6 +124,9 @@ class MT5Client:
         return [p for p in pos if p.magic in magic_set]
 
     def send(self, request):
+        # brain builds the request with a canonical symbol; translate to the broker.
+        if "symbol" in request:
+            request = {**request, "symbol": to_broker(request["symbol"])}
         return self.mt5.order_send(request)
 
     def close_position(self, position, comment="close"):

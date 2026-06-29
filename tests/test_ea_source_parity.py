@@ -27,18 +27,50 @@ PBF = ROOT / "portfolio_backtest_full.py"
 TOL = 1e-6
 
 # (EA file, EA input name, kind, source module key) — the deployment EAs carrying risk/RR inputs.
+# EXPANDED 2026-06-29 (full-parity build): now covers EVERY live module's EA. "rr" checks only exist for
+# modules whose RR is encoded in a pbf sim() call (the sleeves WTI/Friday/Carry/RV + ORB live in the curve,
+# not pbf, so they are risk-checked only — their RR is fixed in the EA + documented in the source curve).
 CHECKS = [
+    # ── US500 (PDL sweep + NR7 short) ──
     ("US500_H1D1_PDL_Sweep_EA.mq5",        "M1_RiskPercent",       "risk", "US500_PDL_Sweep"),
     ("US500_H1D1_PDL_Sweep_EA.mq5",        "M1_RewardR",           "rr",   "US500_PDL_Sweep"),
     ("US500_H1D1_PDL_Sweep_EA.mq5",        "M2_RiskPercent",       "risk", "US500_NR7_Short"),
     ("US500_H1D1_PDL_Sweep_EA.mq5",        "M2_RewardR",           "rr",   "US500_NR7_Short"),
+    # ── XAUUSD (inside breakout + EMA20 reclaim) ──
     ("XAUUSD_H1D1_Inside_Breakout_EA.mq5", "M1_RiskPercent",       "risk", "XAUUSD_InsideBreakout"),
     ("XAUUSD_H1D1_Inside_Breakout_EA.mq5", "M1_RewardR",           "rr",   "XAUUSD_InsideBreakout"),
     ("XAUUSD_H1D1_Inside_Breakout_EA.mq5", "M2_RiskPercent",       "risk", "XAUUSD_EMA20_Reclaim"),
     ("XAUUSD_H1D1_Inside_Breakout_EA.mq5", "M2_RewardR",           "rr",   "XAUUSD_EMA20_Reclaim"),
+    # ── EURUSD FailedNR7 short ──
     ("EURUSD_FailedNR7_Short_EA.mq5",      "RiskPercent",          "risk", "EURUSD_FailedNR7_Short"),
     ("EURUSD_FailedNR7_Short_EA.mq5",      "RewardR",              "rr",   "EURUSD_FailedNR7_Short"),
-    ("BTC_H1_D1_Stacked_Portfolio_EA.mq5", "RiskPercentPerModule", "risk", "BTC_EMA50_Long"),
+    # ── EURUSD MR dip-fade long (NEW EA) ──
+    ("EURUSD_MR_DipFade_Long_EA.mq5",      "RiskPercent",          "risk", "EURUSD_MR_DipFade_Long"),
+    ("EURUSD_MR_DipFade_Long_EA.mq5",      "RewardR",              "rr",   "EURUSD_MR_DipFade_Long"),
+    # ── USDCHF MR stretch-fade short (NEW EA) ──
+    ("USDCHF_MR_StretchFade_Short_EA.mq5", "RiskPercent",          "risk", "USDCHF_MR_StretchFade_Short"),
+    ("USDCHF_MR_StretchFade_Short_EA.mq5", "RewardR",              "rr",   "USDCHF_MR_StretchFade_Short"),
+    # ── USTEC reclaim long + NR7 short (NEW EA) ──
+    ("USTEC_Reclaim_NR7_EA.mq5",           "M1_RiskPercent",       "risk", "USTEC_D1EMA50_Reclaim"),
+    ("USTEC_Reclaim_NR7_EA.mq5",           "M1_RewardR",           "rr",   "USTEC_D1EMA50_Reclaim"),
+    ("USTEC_Reclaim_NR7_EA.mq5",           "M2_RiskPercent",       "risk", "USTEC_NR7_Short"),
+    ("USTEC_Reclaim_NR7_EA.mq5",           "M2_RewardR",           "rr",   "USTEC_NR7_Short"),
+    # ── JPY three-pair (AUDJPY + USDJPY; GBPJPY cut/off) ──
+    ("JPY_ThreePair_LongShort_Portfolio_EA.mq5", "AUD_Long_RiskPercent",  "risk", "AUDJPY_Long"),
+    ("JPY_ThreePair_LongShort_Portfolio_EA.mq5", "AUD_Short_RiskPercent", "risk", "AUDJPY_Short"),
+    ("JPY_ThreePair_LongShort_Portfolio_EA.mq5", "USD_Long_RiskPercent",  "risk", "USDJPY_Long"),
+    ("JPY_ThreePair_LongShort_Portfolio_EA.mq5", "USD_Short_RiskPercent", "risk", "USDJPY_Short"),
+    # ── BTC stacked (per-module risk split — H4PDH2 now isolatable at 2.0%) ──
+    ("BTC_H1_D1_Stacked_Portfolio_EA.mq5", "Risk_Momentum",        "risk", "BTC_Momentum_Long"),
+    ("BTC_H1_D1_Stacked_Portfolio_EA.mq5", "Risk_D1Bear",          "risk", "BTC_D1Bear_Short"),
+    ("BTC_H1_D1_Stacked_Portfolio_EA.mq5", "Risk_H4PDH2",          "risk", "BTC_H4PDH2_Short"),
+    # ── Indices ORB long (USTEC + US500 share ORB_RiskPercent = 1.00) ──
+    ("Indices_ORB_Session_Breakout_EA.mq5", "ORB_RiskPercent",     "risk", "USTEC_ORB_Long"),
+    # ── Sleeves (curve-defined; risk-only) ──
+    ("WTI_Donchian55_Short_EA.mq5",        "RiskPercent",          "risk", "WTI_Donchian55_Short"),
+    ("Equity_Friday_Long_EA.mq5",          "RiskPercent",          "risk", "EQ_Friday_Long"),
+    ("Carry_Long_EA.mq5",                  "RiskPercentPerPair",   "risk", "Carry_Long"),
+    ("RV_Spread_USTEC_US500_EA.mq5",       "RiskPercent",          "risk", "RV_Spread_MR"),
     ("RV_Spread_XAUWTI_EA.mq5",            "RiskPercent",          "risk", "RV_Spread_XAUWTI"),
 ]
 

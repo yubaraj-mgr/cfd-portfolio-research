@@ -32,6 +32,29 @@ DEVIATION_POINTS = 20    # max price slippage (points) accepted on a market orde
 # conservative behavior).
 ALLOW_OVERLAP = True
 
+# ── BROKER SYMBOL MAP ──────────────────────────────────────────────────────────
+# The BRAIN (strategy/engine) speaks CANONICAL backtest symbols (the IC ".a" names
+# the Python book was built on). The HANDS (mt5_client) translate to the CURRENT
+# broker's names on every MT5 call, so switching brokers = edit THIS map only and
+# the strategy code never changes. Unknown symbols pass through unchanged (so the
+# multi-symbol composite keys like "US500/USTEC" are left alone).
+# Current broker: MEXAtlantic-Demo — FX/gold use a ".ecn" suffix; indices/crypto/
+# oil have no suffix (verified from the broker 2026-06-29, see broker_symbols.csv).
+BROKER_SYMBOL_MAP = {
+    "EURUSD.a": "EURUSD.ecn",
+    "USDCHF.a": "USDCHF.ecn",
+    "USDJPY.a": "USDJPY.ecn",
+    "AUDJPY.a": "AUDJPY.ecn",
+    "GBPJPY.a": "GBPJPY.ecn",
+    "NZDJPY.a": "NZDJPY.ecn",
+    "CADJPY.a": "CADJPY.ecn",
+    "XAUUSD.a": "XAUUSD.ecn",
+    "US500.a":  "US500",      # S&P 500 cash (no suffix)
+    "USTEC.a":  "UT100",      # Nasdaq-100 cash ("US Tech 100 Index")
+    "BTCUSD.a": "BTCUSD",     # crypto CFD
+    "WTI":      "USOUSD",     # WTI crude ("US Oil Spot")
+}
+
 # ── SIZING ───────────────────────────────────────────────────────────────────────
 # Risk per trade as % of live equity. Default 0.25% — matches the live VPS global
 # override (portfolio_risk_percent.txt) and is the conservative choice for the

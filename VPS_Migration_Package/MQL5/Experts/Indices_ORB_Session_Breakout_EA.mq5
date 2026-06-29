@@ -14,7 +14,8 @@
 //|   USTEC.a: N=1245 WR=38.2% (MT5 1240/35.8%)  US500.a: N=1309    |
 //|   WR=36.6% (MT5 1302/34.9%) — count parity <0.5%.              |
 //|                                                                  |
-//| NOT DEPLOYED — standalone parity test only. No VPS, no live chart.|
+//| LIVE 2026-06-29 — part of the locked book (USTEC_ORB_Long +       |
+//| US500_ORB_Long @ 1.00% each). Attach to USTEC.a AND US500.a (M15). |
 //+------------------------------------------------------------------+
 #property strict
 

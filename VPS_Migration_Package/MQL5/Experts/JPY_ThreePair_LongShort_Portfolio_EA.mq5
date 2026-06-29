@@ -61,9 +61,9 @@
 
 CTrade trade;
 
-input string AUDJPY_Symbol = "AUDJPY.a";
-input string GBPJPY_Symbol = "GBPJPY.a";
-input string USDJPY_Symbol = "USDJPY.a";
+input string AUDJPY_Symbol = "AUDJPY.ecn";   // MEX Atlantic (.ecn). was AUDJPY.a (IC)
+input string GBPJPY_Symbol = "GBPJPY.ecn";
+input string USDJPY_Symbol = "USDJPY.ecn";
 
 input bool EnableAUDJPY = true;
 input bool EnableGBPJPY = false; // CUT 2026-06-29: GBPJPY_Long was outright drag (leave-one-out: removing it +$25M & maxDD -72%->-65%); short already off

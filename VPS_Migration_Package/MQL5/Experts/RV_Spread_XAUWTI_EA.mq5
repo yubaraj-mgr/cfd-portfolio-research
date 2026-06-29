@@ -51,7 +51,7 @@
 CTrade trade;
 
 input ulong  MagicNumber      = 26270009;     // distinct from the USTEC-US500 RV EA (26270008)
-input string SymbolB          = "XTIUSD";     // Leg B = WTI; SET to YOUR broker's crude CFD (chart = gold/Leg A)
+input string SymbolB          = "USOUSD";     // Leg B = WTI (MEX "US Oil Spot"). chart=gold=XAUUSD.ecn. was XTIUSD
 input double RiskPercent      = 0.75;          // RISK-TUNE 2026-06-29: 0.10 -> 0.75 (tamed from 2% test; high PF ~3)
 input int    Window           = 20;            // rolling window (days) for beta + z (validated 20)
 input double EntryZ           = 3.0;           // |z| entry threshold (validated 3.0 — extreme; lower z's lose)

@@ -38,7 +38,14 @@
 CTrade trade;
 
 //------------------------- Shared Inputs ----------------------------
-input double RiskPercentPerModule = 1.00;       // locked MODULE_RISK_PCT (all BTC modules = 1.00); was 0.50
+// PER-MODULE risk (RISK-TUNE 2026-06-29): split out of the old single RiskPercentPerModule so
+// BTC_H4PDH2_Short can run at its own 2.00% (drawdown-based weight) instead of sharing one input.
+// Each = MODULE_RISK_PCT[<module>]. The drift guard (tests/test_ea_source_parity.py) checks these.
+input double Risk_Momentum        = 1.00;       // BTC_Momentum_Long  (Module 2)
+input double Risk_D1Bear          = 1.00;       // BTC_D1Bear_Short   (Module 4)
+input double Risk_H4PDH2          = 2.00;       // BTC_H4PDH2_Short   (Module 5)  <-- the fix (was capped at 1.00)
+input double Risk_EMA50           = 1.00;       // BTC_EMA50_Long     (Module 1 — CUT/off)
+input double Risk_Sweep           = 1.00;       // BTC_PDL_Sweep_Long (Module 3 — CUT/off)
 input bool   UseSpreadFilter      = false;      // False matches Python scan; true blocks high-spread bars
 input int    MaxSpreadPoints      = 3000;       // BTC often shows 1000+ points depending on digits
 input int    MaxOpenModuleTrades  = 5;          // 5 = all long/short modules may stack
@@ -301,10 +308,20 @@ double PyATRPctRank100()
 }
 
 //+------------------------------------------------------------------+
-double LotByRisk(double stopDistancePrice)
+double ModuleRisk(ModuleId module)
+{
+   if(module == MODULE_EMA50)                    return Risk_EMA50;
+   if(module == MODULE_MOMENTUM)                 return Risk_Momentum;
+   if(module == MODULE_SWEEP)                    return Risk_Sweep;
+   if(module == MODULE_D1_BEAR_BREAKDOWN_SHORT)  return Risk_D1Bear;
+   if(module == MODULE_H4_PDH2_SWEEP_SHORT)      return Risk_H4PDH2;
+   return Risk_Momentum;
+}
+
+double LotByRisk(double stopDistancePrice, double riskPct)
 {
    double equity    = AccountInfoDouble(ACCOUNT_EQUITY);
-   double riskMoney = equity * PortfolioRiskPercent(RiskPercentPerModule) / 100.0;
+   double riskMoney = equity * PortfolioRiskPercent(riskPct) / 100.0;
 
    double tickSize  = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_SIZE);
    double tickValue = SymbolInfoDouble(_Symbol, SYMBOL_TRADE_TICK_VALUE);
@@ -444,7 +461,7 @@ bool SendLong(ModuleId module, double stopDistance, double rewardR)
    double ask = SymbolInfoDouble(_Symbol, SYMBOL_ASK);
    double sl  = NormalizeDouble(ask - stopDistance, _Digits);
    double tp  = NormalizeDouble(ask + stopDistance * rewardR, _Digits);
-   double lots = LotByRisk(stopDistance);
+   double lots = LotByRisk(stopDistance, ModuleRisk(module));
 
    if(lots <= 0.0) return false;
 
@@ -476,7 +493,7 @@ bool SendShort(ModuleId module, double stopDistance, double rewardR)
    double bid = SymbolInfoDouble(_Symbol, SYMBOL_BID);
    double sl  = NormalizeDouble(bid + stopDistance, _Digits);
    double tp  = NormalizeDouble(bid - stopDistance * rewardR, _Digits);
-   double lots = LotByRisk(stopDistance);
+   double lots = LotByRisk(stopDistance, ModuleRisk(module));
 
    if(lots <= 0.0) return false;
 
@@ -500,7 +517,7 @@ bool SendShort(ModuleId module, double stopDistance, double rewardR)
 //+------------------------------------------------------------------+
 int OnInit()
 {
-   PrintPortfolioRiskPercent(RiskPercentPerModule);
+   PrintPortfolioRiskPercent(Risk_Momentum);
    h1Ema50Handle = iMA(_Symbol, PERIOD_H1, EMA50Period, 0, MODE_EMA, PRICE_CLOSE);
    d1EmaHandle   = iMA(_Symbol, PERIOD_D1, TrendEMA, 0, MODE_EMA, PRICE_CLOSE);
    d1Ema50Handle = iMA(_Symbol, PERIOD_D1, ShortD1EMA, 0, MODE_EMA, PRICE_CLOSE);
