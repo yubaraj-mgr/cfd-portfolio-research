@@ -78,6 +78,13 @@ MODULE_META = {
 
 MODULES = list(MODULE_META)
 
+# CUT 2026-06-29 (portfolio prune by leave-one-out): removed from the live book. Entries are kept above
+# so EA risk%/RR validation (tests/test_ea_source_parity.py) still resolves, but these modules are
+# DISABLED in the deployment EAs (JPY EnableGBPJPY=false; BTC UseEMA50Module=false; BTC UseSweepModule=false;
+# USDJPY_MR has no deployed EA) and EXCLUDED from the portfolio curve (DROP in new_portfolio_dollar_curve.py).
+# Result: maxDD -71.8%->-65.1%, drought -42.4%->-38.3%, PF 1.33->1.35. WTI_Donchian55_Short is KEPT (hedge).
+CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "BTC_EMA50_Long"}
+
 # Per-module FIXED risk % of equity per trade (user-set 2026-06-26; DROUGHT
 # REBALANCE 2026-06-28). The live engine uses these VERBATIM and they OVERRIDE the
 # CLI --risk / DEFAULT_RISK_PCT, so each strategy always risks exactly this much

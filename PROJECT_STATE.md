@@ -1,24 +1,29 @@
 # PROJECT STATE
 
-## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 ⭐⭐⭐
+## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 (PRUNED) ⭐⭐⭐
 **The canonical book = momentum/MR engine + crude short + Friday-long + carry + RV(USTEC-US500) + RV(XAU-WTI).**
-Locked to git `master` (branch `main-portfolio-2026-06-29`, fast-forward). Headline on Dukascopy deep history
-(2000-2026, 26.4 yrs), $12K start, per-trade dollar curve with broker max-lot realism
-(`research/new_portfolio_dollar_curve.py`):
+Locked to git `master`. Headline on Dukascopy deep history (2000-2026, 26.4 yrs), $12K start, per-trade dollar
+curve with broker max-lot realism (`research/new_portfolio_dollar_curve.py`).
 
-| | OLD (book only) | **NEW MAIN (book + sleeves)** |
+**PRUNE 2026-06-29 (leave-one-out):** CUT 4 laggards — `GBPJPY_Long` (outright drag), `USDJPY_MR_DipFade_Long`,
+`BTC_PDL_Sweep_Long`, `BTC_EMA50_Long` (neutral). KEPT `WTI_Donchian55_Short` (removing it deepens the drought
+DD 10.6pp — it's the drought hedge, NOT a laggard). Coded as `DROP` set in new_portfolio_dollar_curve.py.
+
+| | NEW MAIN (full) | **PRUNED (4 cut, WTI kept)** |
 |---|---:|---:|
-| Realistic final ($12K→) | $265.9M | **$370.6M** |
-| Realistic CAGR | 46.1% | **48.0%** |
-| Drought (2013-17) DD | −56.9% | **−42.4%** |
-| Max drawdown | −71.8% | −71.8% |
-| Profit factor | 1.33 | 1.33 |
-| Trades | 27,518 | 30,206 |
+| Realistic final ($12K→) | $370.6M | **$399.1M** |
+| Realistic CAGR | 48.0% | **48.4%** |
+| Drought (2013-17) DD | −42.4% | **−38.3%** |
+| Max drawdown | −71.8% | **−65.1%** |
+| Profit factor | 1.33 | **1.35** |
+| Trades | 30,206 | 28,861 |
 
-The honest anchors: **~48% CAGR, −72% max drawdown, −42% drought** (carry sleeve is a ~0.30% monthly overlay,
-not in this $ curve — see COMBINED_PORTFOLIO_REPORT.md). Dollar figure assumes a 2000 start, surviving −72%
-without flinching, and near-perfect fills — live will be lower; size for the −72% and start small. Live deploy
-steps remain the user's (DEPLOYMENT_RUNBOOK.md): override-file decision + XAU-WTI live-cost confirm.
+The honest anchors: **~48% CAGR, −65% max drawdown, −38% drought** (carry sleeve is a ~0.30% monthly overlay,
+not in this $ curve). Dollar figure assumes a 2000 start, surviving −65% without flinching, and near-perfect
+fills — live will be lower; size for the −65% and start small.
+**SCOPE of the prune:** updated the portfolio CURVE/dashboard view only. The golden master `pbf` + module_meta +
+the live EAs still INCLUDE the 4 (a deliberate re-baseline + the user's VPS disable/redeploy are the steps to make
+the cut LIVE). Other live steps remain the user's (DEPLOYMENT_RUNBOOK.md): override-file + XAU-WTI live-cost confirm.
 
 ---
 

@@ -51,7 +51,7 @@ input double MinTrendSlopePercent = 0.0;
 input int    ATRPeriod            = 14;
 
 // Module 1: EMA50 reclaim
-input bool   UseEMA50Module       = true;
+input bool   UseEMA50Module       = false; // CUT 2026-06-29 (BTC_EMA50_Long: neutral in leave-one-out, removed in portfolio prune)
 input int    EMA50Period          = 50;
 input double EMA_ATR_MinPercent   = 0.50;
 input double EMA_StopATRMult      = 1.25;
@@ -71,7 +71,7 @@ input int    MOM_EndHour          = 15;
 input int    MOM_MaxHoldHours     = 48;
 
 // Module 3: previous-day-low sweep reclaim
-input bool   UseSweepModule       = true;
+input bool   UseSweepModule       = false; // CUT 2026-06-29 (BTC_PDL_Sweep_Long: neutral in leave-one-out, removed in portfolio prune)
 input double Sweep_MinStopATRMult = 0.50;
 input double Sweep_RewardR        = 4.0;
 input int    Sweep_StartHour      = 0;

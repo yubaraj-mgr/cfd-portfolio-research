@@ -66,7 +66,7 @@ input string GBPJPY_Symbol = "GBPJPY.a";
 input string USDJPY_Symbol = "USDJPY.a";
 
 input bool EnableAUDJPY = true;
-input bool EnableGBPJPY = true;
+input bool EnableGBPJPY = false; // CUT 2026-06-29: GBPJPY_Long was outright drag (leave-one-out: removing it +$25M & maxDD -72%->-65%); short already off
 input bool EnableGBPJPY_Short = false; // Disabled 2026-06-23: regime failure 2023-2026, PF 1.01, WR 13.7%, MaxDD_R -70.75R
 input bool EnableUSDJPY = true;
 
