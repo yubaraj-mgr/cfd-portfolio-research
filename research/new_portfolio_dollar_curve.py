@@ -76,7 +76,7 @@ def friday():
         return pd.DataFrame({"symbol": sym, "module": "EQ_Friday_Long", "entry_dt": dd.index,
                              "exit_dt": dd.index + pd.Timedelta(days=3),
                              "r_net": dd["ret"].values / dd["atr"].values - spr / dd["atr"].values,
-                             "stop_dist": np.nan, "risk_pct": 0.25})
+                             "stop_dist": np.nan, "risk_pct": 0.50})   # RISK-TUNE 2026-06-29: 0.25 -> 0.50
     return pd.concat([fri("US500.a", 0.5), fri("USTEC.a", 1.5)])[COLS]
 
 
@@ -301,8 +301,8 @@ if __name__ == "__main__":
     FILTER = sys.argv[2].lower() if len(sys.argv) > 2 else None     # 2nd arg: 'each' or a name substring
     book = deep_book()                       # core book is still needed to build the full portfolio
     new = pd.concat([book, crude(), friday(),
-                     rv_trades(bdaily("USTEC.a"), bdaily("US500.a"), 20, 2.5, 3.5, 40, 2.0, 0.25, "RV_Spread_MR", "USTEC"),
-                     rv_trades(bdaily("XAUUSD.a"), cdaily("WTI"), 20, 3.0, 3.5, 40, 0.50, 0.10, "RV_Spread_XAUWTI", "XAUUSD")],
+                     rv_trades(bdaily("USTEC.a"), bdaily("US500.a"), 20, 2.5, 3.5, 40, 2.0, 0.75, "RV_Spread_MR", "USTEC"),
+                     rv_trades(bdaily("XAUUSD.a"), cdaily("WTI"), 20, 3.0, 3.5, 40, 0.50, 0.75, "RV_Spread_XAUWTI", "XAUUSD")],
                     ignore_index=True)
     if FILTER is None:
         report(new, INITIAL, "MAIN PORTFOLIO (book + crude + Friday + RV USTEC-US500 + RV XAU-WTI), 2000-2026")

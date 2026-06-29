@@ -1,6 +1,6 @@
 # PROJECT STATE
 
-## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 (PRUNED) ⭐⭐⭐
+## ⭐⭐⭐ MAIN PORTFOLIO — LOCKED 2026-06-29 (PRUNED + RISK-TUNED) ⭐⭐⭐
 **The canonical book = momentum/MR engine + crude short + Friday-long + carry + RV(USTEC-US500) + RV(XAU-WTI).**
 Locked to git `master`. Headline on Dukascopy deep history (2000-2026, 26.4 yrs), $12K start, per-trade dollar
 curve with broker max-lot realism (`research/new_portfolio_dollar_curve.py`).
@@ -9,21 +9,27 @@ curve with broker max-lot realism (`research/new_portfolio_dollar_curve.py`).
 `BTC_PDL_Sweep_Long`, `BTC_EMA50_Long` (neutral). KEPT `WTI_Donchian55_Short` (removing it deepens the drought
 DD 10.6pp — it's the drought hedge, NOT a laggard). Coded as `DROP` set in new_portfolio_dollar_curve.py.
 
-| | NEW MAIN (full) | **PRUNED (4 cut, WTI kept)** |
-|---|---:|---:|
-| Realistic final ($12K→) | $370.6M | **$399.1M** |
-| Realistic CAGR | 48.0% | **48.4%** |
-| Drought (2013-17) DD | −42.4% | **−38.3%** |
-| Max drawdown | −71.8% | **−65.1%** |
-| Profit factor | 1.33 | **1.35** |
-| Trades | 30,206 | 28,861 |
+**RISK-TUNE 2026-06-29 (drawdown-based re-weighting, "tamed"):** re-sized 13 modules by drawdown (buff smooth /
+nerf bumpy), RV spreads tamed to 0.75% (not the 2% test). **OOS-VALIDATED**: Sharpe 1.05→1.29 in BOTH 2000-2017
+AND 2018-2026 (not a regime artifact). Applied to `module_meta._CALIBRATED_RISK_PCT` + curve + the 7 deployment EAs
+(drift guard 12/12 green). Lesson: weight by DRAWDOWN (persistent), NEVER by return (noise).
 
-The honest anchors: **~48% CAGR, −65% max drawdown, −38% drought** (carry sleeve is a ~0.30% monthly overlay,
-not in this $ curve). Dollar figure assumes a 2000 start, surviving −65% without flinching, and near-perfect
-fills — live will be lower; size for the −65% and start small.
-**SCOPE of the prune:** updated the portfolio CURVE/dashboard view only. The golden master `pbf` + module_meta +
-the live EAs still INCLUDE the 4 (a deliberate re-baseline + the user's VPS disable/redeploy are the steps to make
-the cut LIVE). Other live steps remain the user's (DEPLOYMENT_RUNBOOK.md): override-file + XAU-WTI live-cost confirm.
+| | PRUNED (pre-tune) | **RISK-TUNED (tamed, current)** |
+|---|---:|---:|
+| Realistic final ($12K→) | $399.1M | **$608.6M** |
+| Realistic CAGR | 48.4% | **50.8%** |
+| **Sharpe** | 1.05 | **1.29** |
+| Max drawdown | −65.1% | **−47.8%** |
+| Drought (2013-17) DD | −38.3% | **−32.1%** |
+| Profit factor | 1.35 | 1.35 |
+
+The honest anchors: **~51% CAGR, −48% max drawdown, Sharpe 1.29** (carry = ~0.30% monthly overlay, not in this $
+curve). Dollar figure assumes a 2000 start, surviving −48%, near-perfect fills — live will be lower; start small.
+**SCOPE:** module_meta + curve + 7 deployment EAs synced (drift guard green). STILL the user's VPS to-do:
+(1) redeploy the synced EAs; (2) BTC_H4PDH2 risk-double can't be isolated in the BTC EA (one risk for all BTC
+modules) — set on VPS or rebuild EA for per-module risk; (3) EQ_Friday / USTEC_NR7 / RV_Spread_MR / EURUSD_MR have
+no EA in the package — set their risk where deployed; (4) the 4 PRUNED modules' EAs disabled (redeploy to stop them);
+(5) override-file + XAU-WTI live-cost confirm (DEPLOYMENT_RUNBOOK.md). Golden master `pbf` unchanged (Book C ref).
 
 ---
 

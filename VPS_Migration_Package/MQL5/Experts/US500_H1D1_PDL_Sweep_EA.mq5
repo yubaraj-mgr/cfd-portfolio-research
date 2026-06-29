@@ -51,7 +51,7 @@ input int    M1_StartHour      = 8;
 input int    M1_EndHour        = 15;
 
 //--- Module 2 — NR7 Short
-input double M2_RiskPercent    = 0.085; // locked MODULE_RISK_PCT (US500_NR7_Short); drought-rebalance 0.17 -> 0.085 (was stale at 0.17)
+input double M2_RiskPercent    = 0.17;  // RISK-TUNE 2026-06-29: 0.085 -> 0.17 (double; low DD). MODULE_RISK_PCT (US500_NR7_Short)
 input double M2_RewardR        = 5.0;
 input double M2_StopATRMult    = 1.25;
 //    M2 has no time exit (TP/SL only)

@@ -36,7 +36,7 @@ CTrade trade;
 
 //--- Parameters
 input ulong  MagicNumber       = 26230401;
-input double RiskPercent       = 1.0;
+input double RiskPercent       = 0.70;  // RISK-TUNE 2026-06-29: 1.0 -> 0.70 (reduce 30%; EURUSD_FailedNR7_Short)
 input double RewardR           = 3.0;
 input double MinStopATRMult    = 1.25;  // min stop = 1.25 × ATR (matches Python source of truth)
 input int    ATR_Period        = 14;

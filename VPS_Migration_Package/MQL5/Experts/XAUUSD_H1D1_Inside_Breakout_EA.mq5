@@ -45,7 +45,7 @@ input ulong  Magic_M1              = 26230301;  // InsideBreakout Long
 input ulong  Magic_M2              = 26230302;  // EMA20 Reclaim Long
 
 //--- Module 1 — Inside Day Breakout
-input double M1_RiskPercent        = 0.52; // locked MODULE_RISK_PCT (XAUUSD_InsideBreakout)
+input double M1_RiskPercent        = 0.26; // RISK-TUNE 2026-06-29: 0.52 -> 0.26 (half; high DD). MODULE_RISK_PCT (XAUUSD_InsideBreakout)
 input double M1_RewardR            = 7.0;
 input int    M1_BreakoutLookbackH1 = 12;
 input double M1_MinStopATRMult     = 1.0;

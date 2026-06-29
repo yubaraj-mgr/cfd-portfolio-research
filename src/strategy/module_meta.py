@@ -100,34 +100,38 @@ CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "B
 #
 # This is the CALIBRATED map — each module sized to its own merit. The live/backtest
 # MODULE_RISK_PCT (defined below) = this map x RISK_SCALE (the global drought trim).
+# RISK-TUNE 2026-06-29 (drawdown-based re-weighting, OOS-validated: Sharpe 1.05->1.29 in BOTH
+# 2000-2017 AND 2018-2026; maxDD -65%->-48%). "Tamed" variant: RV spreads at 0.75% (not the 2%
+# test) to keep the Sharpe gain without the recent-era tail risk. WEIGHT BY DRAWDOWN, NOT RETURN.
 _CALIBRATED_RISK_PCT = {
     "XAUUSD_EMA20_Reclaim":        0.10,
     "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
-    "XAUUSD_InsideBreakout":       0.52,
-    "US500_NR7_Short":             0.085,  # drought-rebalance: 0.17 -> 0.085 (weak + drought-toxic short)
-    "USTEC_ORB_Long":              0.50,   # drought-rebalance: 0.25 -> 0.50 (best Ret/DD in book, was under-sized)
-    "US500_ORB_Long":              0.50,   # drought-rebalance: 0.25 -> 0.50 (best Ret/DD in book, was under-sized)
-    "USTEC_NR7_Short":             0.05,   # drought-rebalance: 0.10 -> 0.05 (weakest module + drought-toxic short)
+    "XAUUSD_InsideBreakout":       0.26,   # RISK-TUNE: 0.52 -> 0.26 (half — high standalone DD -55%)
+    "US500_NR7_Short":             0.17,   # RISK-TUNE: 0.085 -> 0.17 (double — low DD)
+    "USTEC_ORB_Long":              1.00,   # RISK-TUNE: 0.50 -> 1.00 (double — best Ret/DD)
+    "US500_ORB_Long":              1.00,   # RISK-TUNE: 0.50 -> 1.00 (double — best Ret/DD)
+    "USTEC_NR7_Short":             0.10,   # RISK-TUNE: 0.05 -> 0.10 (double — low DD)
     "USDJPY_Long":                 0.68,
-    "AUDJPY_Long":                 0.70,   # drought-rebalance: 0.42 -> 0.70 (best drought asset, was under-sized)
-    "GBPJPY_Long":                 0.67,
-    "USDJPY_MR_DipFade_Long":      0.97,
-    "AUDJPY_Short":                0.65,
+    "AUDJPY_Long":                 0.35,   # RISK-TUNE: 0.70 -> 0.35 (half — high DD -52%)
+    "GBPJPY_Long":                 0.67,   # CUT (portfolio prune) — value kept for EA validation
+    "USDJPY_MR_DipFade_Long":      0.97,   # CUT (portfolio prune)
+    "AUDJPY_Short":                0.455,  # RISK-TUNE: 0.65 -> 0.455 (reduce 30% — high DD)
     "US500_PDL_Sweep":             1.00,
-    "EURUSD_FailedNR7_Short":      1.00,
-    "EURUSD_MR_DipFade_Long":      0.83,
+    "EURUSD_FailedNR7_Short":      0.70,   # RISK-TUNE: 1.00 -> 0.70 (reduce 30%)
+    "EURUSD_MR_DipFade_Long":      1.079,  # RISK-TUNE: 0.83 -> 1.079 (increase 30%)
     "USDCHF_MR_StretchFade_Short": 1.00,
-    "BTC_EMA50_Long":              1.00,
+    "BTC_EMA50_Long":              1.00,   # CUT (portfolio prune)
     "BTC_D1Bear_Short":            1.00,
     "USDJPY_Short":                1.00,
-    "BTC_PDL_Sweep_Long":          1.00,
+    "BTC_PDL_Sweep_Long":          1.00,   # CUT (portfolio prune)
     "BTC_Momentum_Long":           1.00,
+    "BTC_H4PDH2_Short":            2.00,   # RISK-TUNE: 1.00 -> 2.00 (double — low DD). NOTE: BTC EA uses ONE RiskPercentPerModule for all BTC modules; can't isolate this live without per-module risk inputs.
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
-    "WTI_Donchian55_Short":        0.50,   # 2026-06-28 DEPLOYED — commodity-crash drought insurance
-    "EQ_Friday_Long":              0.25,   # 2026-06-28 DEPLOYED — weekend-drift return edge (small: not a hedge)
-    "Carry_Long":                  0.06,   # 2026-06-28 — 5 pairs @0.06% = 0.30% total carry (was 3@0.10%; same budget, more breadth)
-    "RV_Spread_MR":                0.25,   # 2026-06-28 BUILT — market-neutral spread MR (DSR 0.61); small: new + 2-leg, risk to the z-stop
-    "RV_Spread_XAUWTI":            0.10,   # 2026-06-29 VALIDATED + cost-gate-passed (DSR 0.57, z>=3.0); CANDIDATE, no EA yet; tiny: thin + same family as RV_Spread_MR
+    "WTI_Donchian55_Short":        0.50,   # commodity-crash drought insurance (KEPT in prune)
+    "EQ_Friday_Long":              0.50,   # RISK-TUNE: 0.25 -> 0.50 (double — low DD calendar edge)
+    "Carry_Long":                  0.06,   # 5 pairs @0.06% = 0.30% total carry
+    "RV_Spread_MR":                0.75,   # RISK-TUNE: 0.25 -> 0.75 (tamed from a 2% test — high PF ~3; keeps Sharpe, no recent tail)
+    "RV_Spread_XAUWTI":            0.75,   # RISK-TUNE: 0.10 -> 0.75 (tamed from 2% — high PF ~3)
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

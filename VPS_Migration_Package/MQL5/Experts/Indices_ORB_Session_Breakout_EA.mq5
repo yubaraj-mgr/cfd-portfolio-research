@@ -25,7 +25,7 @@
 CTrade trade;
 
 input ulong  Magic_ORB        = 26239901;   // Indices ORB Long
-input double ORB_RiskPercent  = 0.25;        // research risk (0.10-0.25); irrelevant to count/WR
+input double ORB_RiskPercent  = 1.00;        // RISK-TUNE 2026-06-29: -> 1.00 (double; best Ret/DD). was 0.25
 input double ORB_RewardR      = 5.0;         // RR (validated plateau pick)
 input double ORB_StopATRMult  = 1.25;        // 1.25xATR (validated robust)
 input int    ATR_Period       = 14;

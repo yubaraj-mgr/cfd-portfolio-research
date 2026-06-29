@@ -74,8 +74,8 @@ input bool EnableUSDJPY = true;
 // old single RiskPercentPerTrade=0.5. NOTE: if the PortfolioRiskOverride global var /
 // portfolio_risk_percent.txt is set, it overrides ALL of these with one value — leave
 // it UNSET if you want each module to size at its own locked %.
-input double AUD_Long_RiskPercent  = 0.42; // AUDJPY_Long
-input double AUD_Short_RiskPercent = 0.65; // AUDJPY_Short
+input double AUD_Long_RiskPercent  = 0.35; // AUDJPY_Long — RISK-TUNE 2026-06-29: ->0.35 (half of source 0.70; high DD). was 0.42 (drifted)
+input double AUD_Short_RiskPercent = 0.455; // AUDJPY_Short — RISK-TUNE 2026-06-29: 0.65 -> 0.455 (reduce 30%; high DD)
 input double GBP_Long_RiskPercent  = 0.67; // GBPJPY_Long
 input double GBP_Short_RiskPercent = 0.50; // dormant (short disabled)
 input double USD_Long_RiskPercent  = 0.68; // USDJPY_Long
