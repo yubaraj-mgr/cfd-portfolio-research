@@ -17,6 +17,45 @@ logic in EAs = two systems that drift = the whole parity-debugging tax. Backtest
 the (cancelled) VPS; they duplicate Python logic and are the source of the parity pain. KEEP for reference, do NOT extend.
 The live engine is the Python one. (`mql5-parity` skill / EA-drift-guard now apply only to legacy, not the live path.)
 
+**✅ BLACKBULL BROKER PARITY — CONFIRMED (2026-06-30).** Official broker = `BlackBullMarkets-Demo` (login 912225,
+$12K, 1:500, USD). Ran the WHOLE main book on BlackBull data vs the canonical backtest (`run_mt5_backtest.py
+--data-dir data/mt5_broker_blackbull`; puller + compare scripts in scratchpad). Result on all 3 axes — see
+`docs/BLACKBULL_PARITY_REPORT.md`:
+- **Data parity PERFECT**: BlackBull H1 closes vs canonical, close corr ≥ 0.99995 / mean abs %diff < 0.09% on all 8
+  symbols → BlackBull feeds the exact prices the book was built on.
+- **Edge parity PERFECT**: PF 1.62 (BB) vs 1.61 (canon), win 23.7% vs 22.9%, avgR 0.478 vs 0.482. Every symbol
+  net-positive. Per-MODULE PF spread is date-window/regime driven (BB's longer per-symbol history samples more drought),
+  NOT data error (bars match at corr ≈ 1.0).
+- **Cost gate PASS**: re-costed BB ledger with BB's actual live spreads (2–6× wider than modeled on FX, but stops ~1 ATR)
+  → PF only 1.62 → 1.58 (with comm) / 1.60 (Standard). Edge intact.
+- History depth limit: US500 BlackBull H1 only 2024-08+ (~1.8y, thin sample); others 2013–2019 starts (deep).
+- Carry swaps live-confirmed (AUDJPY/GBPJPY/USDCHF positive; NZDJPY/CADJPY drop); WTI min-lot 1.0 (crude dormant @ $12K).
+- NEXT: demo run (`--mode demo`) to place first real demo orders + bank the live track record. Run on the laptop 24/5
+  (Conservation Mode capped at 80% — VPS only needed for real money).
+
+**✅ LIVE ON DEMO (2026-06-30) + the honest $12K capital-floor caveat.** Engine went live on BlackBull demo
+(`--mode demo --poll 30`): placed 4 carry positions (AUDJPY/NZDJPY/CADJPY/USDCHF) + EURUSD_MR filled; running in the
+user's own terminal window via `START_ENGINE.bat`. **$12K runs the book and captures the edge — but it is at the floor
+for the INDEX longs, and that is a broker min-lot limit, NOT the strategy.**
+- **The line:** "$12K is enough" = the EDGE travels and **~91% of the book's trades size clean** (the measured
+  broker-floor number). FX / carry / gold / EURUSD-MR all size fine (0.01 broker min lot). It was NEVER a promise that
+  *every* module clears *every* signal.
+- **The exception (= the ~9%):** the index longs (NAS100/USTEC, US500) have a broker **min lot of 0.10 = 10× the FX
+  0.01**. At 0.10% risk on $12K the math wants ~0.08 lot, which rounds **below** 0.10 → the engine **rejects** it (logged
+  as `REJECT computed lot 0.08 < broker min 0.1`). Correct + safe reject, NOT a bug — it's lot granularity, the same
+  class as the GBPJPY-carry and XAU-WTI-RV floors already documented.
+- **Worked example (why the user saw "only EURUSD"):** THREE different reasons stacked, only one about money —
+  **gold** silent = D1 **downtrend gate** (NOT capital); **USTEC** = capital floor (0.08 < 0.10); **EURUSD** filled (FX
+  0.01 min, 0.42 lot); **carry x4** open. Two unrelated causes, easy to conflate.
+- **Fix = capital, not code:** ~**$15K** clears USTEC, **$20K** clears the index floors comfortably (fits the iron rule:
+  start small, test a withdrawal, *then* scale). **Will NOT** bump the index modules' risk% to force the lot over 0.10 —
+  that's a real risk increase on those modules and breaks the calibrated map (the live-weight fiddling already proven
+  overfit). For the demo it's cosmetic; ignore it.
+- **Visibility shipped:** `src/strategy/market_gates.py` (`gate_summary`) now logs a one-line GATE status each bar so the
+  "why am I standing aside" is explicit, e.g. `GATES | gold: DOWNTREND (longs off; close<EMA200 4016/EMA200 4353) |
+  Nasdaq: uptrend armed | S&P: uptrend armed`. So the log shows BOTH reasons: the GATE line (trend) and the REJECT line
+  (lot floor). Wired into `portfolio_engine.evaluate_and_act`; LOCAL/uncommitted; needs an engine restart to load.
+
 **✅ BROKER-SYMBOL MAP — BUILT + LIVE-VERIFIED (2026-06-29).** `BROKER_SYMBOL_MAP` in `src/execution/live_config.py`
 (canonical `.a` → MEX `.ecn`/`US500`/`UT100`/`BTCUSD`/`USOUSD`); `to_broker()` applied INSIDE `mt5_client.py` at every
 inbound-symbol boundary (`symbol_info`/`tick`/`rates_range`/`closed_bars`/`positions`/`send`). The brain (engine,

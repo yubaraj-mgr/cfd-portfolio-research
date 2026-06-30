@@ -42,12 +42,15 @@ def send(text, parse_mode="Markdown"):
         sys.stderr.write("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set in .env "
                          "(see notify.py header for the 1-time setup).\n")
         return False
-    r = requests.post(
-        f"https://api.telegram.org/bot{token}/sendMessage",
-        json={"chat_id": chat, "text": text, "parse_mode": parse_mode,
-              "disable_web_page_preview": True},
-        timeout=15,
-    )
+    url = f"https://api.telegram.org/bot{token}/sendMessage"
+    base = {"chat_id": chat, "text": text, "disable_web_page_preview": True}
+    payload = {**base, "parse_mode": parse_mode} if parse_mode else dict(base)
+    r = requests.post(url, json=payload, timeout=15)
+    if not r.ok and parse_mode and r.status_code == 400:
+        # Telegram couldn't parse the markup — almost always a literal underscore in
+        # a module name (Carry_Long, RV_Spread_MR) breaking italic. Retry as PLAIN
+        # TEXT so the alert still reaches the phone instead of being dropped.
+        r = requests.post(url, json=base, timeout=15)
     if not r.ok:
         sys.stderr.write(f"Telegram error {r.status_code}: {r.text}\n")
     return r.ok

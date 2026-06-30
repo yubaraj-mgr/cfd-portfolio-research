@@ -82,8 +82,10 @@ def main():
     c = MT5Client(logger); acct = c.connect()
     print(f"connected: {acct.server} ({acct.company})  login={acct.login}  mode={acct.trade_mode}\n")
 
-    A = leg_spread(c, ["USTEC.a", "USTEC", "USATECH.IDX", "NAS100.a", "NAS100"])
-    B = leg_spread(c, ["US500.a", "US500", "USA500.IDX", "SPX500.a", "SPX500"])
+    # MEX Atlantic live names appended for back-compat (UT100 = Nasdaq-100, US500 = S&P 500
+    # cash; *U6 = the dated futures variants). Pre-switch IC names kept ahead of them.
+    A = leg_spread(c, ["USTEC.a", "USTEC", "USATECH.IDX", "NAS100.a", "NAS100", "UT100", "NAS100U6"])
+    B = leg_spread(c, ["US500.a", "US500", "USA500.IDX", "SPX500.a", "SPX500", "US500U6"])
     if A is None or B is None:
         print("ERROR: could not resolve both legs on this terminal. A=", A, " B=", B)
         c.shutdown(); return

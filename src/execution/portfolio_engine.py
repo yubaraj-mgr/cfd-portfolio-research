@@ -20,6 +20,7 @@ import traceback
 
 import config
 from src.strategy import portfolio_live
+from src.strategy import market_gates
 from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
                                        OUR_MAGICS, MODULE_RISK_PCT)
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
@@ -109,6 +110,9 @@ class LivePortfolioEngine:
     def evaluate_and_act(self):
         signals = portfolio_live.evaluate(LIVE_DIR)
         self.log.info("evaluated all modules: %d fresh signal(s)", len(signals))
+        gates = market_gates.gate_summary(LIVE_DIR)
+        if gates:
+            self.log.info(gates)
         for s in signals:
             self.try_order(s)
 
@@ -160,8 +164,10 @@ class LivePortfolioEngine:
                       module, r.retcode, r.comment, getattr(r, "order", None), getattr(r, "price", None))
         if r.retcode == self.c.mt5.TRADE_RETCODE_DONE:
             fill = getattr(r, "price", None) or price
+            rr = abs(tp - fill) / abs(fill - sl) if (sl and fill != sl) else None
+            risk_usd = float(lot) * (s["stop_dist"] / si.trade_tick_size) * si.trade_tick_value
             alerts.trade(self.mode, symbol, module, s["side"], entry=fill,
-                         sl=sl, tp=tp, lot=lot, risk_pct=rk)
+                         sl=sl, tp=tp, rr=rr, lot=lot, risk_pct=rk, risk_usd=risk_usd)
         else:
             self.log.error("ORDER_FAILED %s retcode=%s comment=%s", module, r.retcode, r.comment)
             alerts.failed(self.mode, module, r.retcode, r.comment)

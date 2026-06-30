@@ -22,6 +22,11 @@ except Exception as _e:                 # pragma: no cover - notify ships with t
     _notify = None
     logging.getLogger("alerts").debug("notify unavailable: %s", _e)
 
+try:
+    from src.strategy.module_meta import MODULE_DESC
+except Exception:                       # pragma: no cover
+    MODULE_DESC = {}
+
 
 def available():
     """True if the notify module imported (creds are still checked at send time)."""
@@ -47,29 +52,78 @@ def info(text):
     return _safe(lambda: _notify.send(text))
 
 
-def trade(mode, symbol, module, side, entry=None, sl=None, tp=None, rr=None,
-          lot=None, risk_pct=None):
-    """A filled-order alert."""
-    bits = []
-    if lot is not None:      bits.append(f"{lot} lot")
-    if risk_pct is not None: bits.append(f"{risk_pct:.2f}% risk")
-    note = " · ".join(bits)
-    return _safe(lambda: _notify.trade_alert(
-        symbol, f"[{_tag(mode)}] {module}", side, entry, sl, tp, rr=rr, note=note))
+def _desc(module):
+    """Human description for a module; RV legs (`..._A`/`..._B`) strip the suffix."""
+    base, leg = module, None
+    if module.endswith(("_A", "_B")):
+        base, leg = module[:-2], module[-1]
+    d = MODULE_DESC.get(base)
+    return f"{d} (leg {leg})" if (d and leg) else d
+
+
+def _fmt(x):
+    """Compact number — drops trailing zeros (3312.5 not 3312.500000)."""
+    try:
+        return f"{float(x):.6g}"
+    except (TypeError, ValueError):
+        return str(x)
+
+
+def _send_plain(text):
+    """Operational alerts go out as PLAIN TEXT — module names have underscores that
+    Telegram's Markdown mis-parses, so don't ask it to parse markup at all."""
+    return _safe(lambda: _notify.send(text, parse_mode=None))
+
+
+def trade(mode, symbol, module, side, *, entry=None, sl=None, tp=None, rr=None,
+          risk_pct=None, risk_usd=None, lot=None, swap=None):
+    """A filled-order alert — strategy, side, entry, stop, target/RR, risk $/%, swap."""
+    arrow = "\U0001F7E2 LONG" if str(side).lower().startswith("l") else "\U0001F534 SHORT"
+    lines = [f"{arrow}  ·  {symbol}", module]
+    d = _desc(module)
+    if d:
+        lines.append(d)
+    lines.append("")
+    if entry is not None:
+        lines.append(f"Entry:  {_fmt(entry)}")
+    if sl:
+        dist = f"  (risk {_fmt(abs(float(entry) - float(sl)))})" if entry is not None else ""
+        lines.append(f"Stop:   {_fmt(sl)}{dist}")
+    else:
+        lines.append("Stop:   none — regime-managed (no price stop)")
+    if tp:
+        lines.append(f"Target: {_fmt(tp)}" + (f"  (RR 1:{rr:.1f})" if rr else ""))
+    if risk_usd is not None and risk_pct is not None:
+        lines.append(f"Risk:   {risk_pct:.2f}%  =  ${risk_usd:,.2f}")
+    elif risk_pct is not None:
+        lead = f"{lot} lot  ·  " if lot is not None else ""
+        lines.append(f"Size:   {lead}{risk_pct:.2f}% sizing")
+    if swap:
+        paid = "  (paid to hold)" if swap > 0 else ""
+        lines.append(f"Swap:   {'+' if swap > 0 else ''}{_fmt(swap)}/lot/day{paid}")
+    lines.append(_tag(mode))
+    return _send_plain("\n".join(lines))
 
 
 def closed(mode, symbol, module, reason=""):
     """A position-closed alert."""
-    body = f"⚪️ *CLOSED*  {symbol}\n_[{_tag(mode)}] {module}_"
+    lines = [f"⚪ CLOSED  ·  {symbol}", module]
+    d = _desc(module)
+    if d:
+        lines.append(d)
     if reason:
-        body += f"\n{reason}"
-    return info(body)
+        lines.append(f"Reason: {reason}")
+    lines.append(_tag(mode))
+    return _send_plain("\n".join(lines))
 
 
 def failed(mode, module, retcode, comment=""):
     """An order-rejected alert (e.g. retcode 10027 = AutoTrading disabled)."""
-    return info(f"❗️ *ORDER FAILED*  [{_tag(mode)}] {module}\n"
-                f"retcode `{retcode}`" + (f"  {comment}" if comment else ""))
+    lines = [f"❗ ORDER FAILED  ·  {module}", f"retcode {retcode}"]
+    if comment:
+        lines.append(comment)
+    lines.append(_tag(mode))
+    return _send_plain("\n".join(lines))
 
 
 def drawdown(equity, peak, dd_pct, threshold):

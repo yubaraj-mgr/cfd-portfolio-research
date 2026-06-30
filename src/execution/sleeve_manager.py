@@ -67,7 +67,7 @@ class SleeveManager:
         return lot_by_risk(self.c.equity(), rk, stop_dist, si.trade_tick_size,
                            si.trade_tick_value, si.volume_min, si.volume_step, si.volume_max)
 
-    def _open(self, symbol, side, lot, magic, comment, sl=0.0, tp=0.0):
+    def _open(self, symbol, side, lot, magic, comment, sl=0.0, tp=0.0, rk=None, swap=None):
         si = self.c.symbol_info(symbol)
         tick = self.c.tick(symbol)
         price = float(tick.ask if side == "long" else tick.bid)
@@ -99,7 +99,7 @@ class SleeveManager:
         if ok:
             alerts.trade(self.mode, symbol, comment, side,
                          entry=getattr(r, "price", None) or price,
-                         sl=sl or None, tp=tp or None, lot=lot)
+                         sl=sl or None, tp=tp or None, lot=lot, risk_pct=rk, swap=swap)
         else:
             self.log.error("SLEEVE_ORDER_FAILED %s retcode=%s comment=%s", comment, r.retcode, r.comment)
             alerts.failed(self.mode, comment, r.retcode, r.comment)
@@ -150,7 +150,7 @@ class SleeveManager:
             if lot <= 0:
                 self.log.info("SLEEVE_REJECT %s %s %s", module, sym, why)
                 continue
-            r = self._open(sym, "long", lot, magic, module)
+            r = self._open(sym, "long", lot, magic, module, rk=rk)
             if r is None or r.retcode == self.c.mt5.TRADE_RETCODE_DONE:
                 self._friday_entered[sym] = fri_date               # mark done (dry-run too)
 
@@ -195,7 +195,8 @@ class SleeveManager:
             if lot <= 0:
                 self.log.info("SLEEVE_REJECT %s %s %s", module, pair, why)
                 continue
-            self._open(pair, "long", lot, magic, module)
+            self._open(pair, "long", lot, magic, module,
+                       rk=rk, swap=self.c.symbol_info(pair).swap_long)
 
     # ── RV spreads ────────────────────────────────────────────────────────────────
     def rv_all(self):
@@ -253,8 +254,9 @@ class SleeveManager:
             self.log.info("SLEEVE_REJECT %s %s", module, why)
             return
         a_side, b_side = rv_leg_sides(side, beta)
-        ra = self._open(a, a_side, lot_a, magic, f"{module}_A")
-        rb = self._open(b, b_side, lot_b, magic, f"{module}_B")
+        rkrv = risk_pct(module)
+        ra = self._open(a, a_side, lot_a, magic, f"{module}_A", rk=rkrv)
+        rb = self._open(b, b_side, lot_b, magic, f"{module}_B", rk=rkrv)
         # demo: never leave a naked leg — if A filled but B didn't, unwind A
         if self.send_orders and ra is not None and rb is not None:
             if ra.retcode == self.c.mt5.TRADE_RETCODE_DONE and rb.retcode != self.c.mt5.TRADE_RETCODE_DONE:

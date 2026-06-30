@@ -78,6 +78,39 @@ MODULE_META = {
 
 MODULES = list(MODULE_META)
 
+# One-line, human-readable description per module — used to make the live Telegram
+# alerts meaningful (what edge actually fired). Keyed by module name; RV legs strip
+# the _A/_B suffix before lookup.
+MODULE_DESC = {
+    "AUDJPY_Long":            "AUDJPY momentum long (JPY-cross trend)",
+    "AUDJPY_Short":           "AUDJPY momentum short (JPY-cross trend)",
+    "GBPJPY_Long":            "GBPJPY momentum long (JPY-cross trend)",
+    "USDJPY_Long":            "USDJPY momentum long",
+    "USDJPY_Short":           "USDJPY momentum short",
+    "EURUSD_FailedNR7_Short": "EURUSD failed-NR7 breakout — fade the failure, short",
+    "EURUSD_MR_DipFade_Long": "EURUSD mean-reversion — buy the oversold dip",
+    "USDJPY_MR_DipFade_Long": "USDJPY mean-reversion — buy the oversold dip",
+    "USDCHF_MR_StretchFade_Short": "USDCHF mean-reversion — fade an overstretched move, short",
+    "USTEC_D1EMA50_Reclaim":  "Nasdaq reclaims its daily EMA50 — momentum long",
+    "USTEC_NR7_Short":        "Nasdaq NR7 contraction breakout — short",
+    "US500_PDL_Sweep":        "S&P sweeps prior-day low then reclaims — long",
+    "US500_NR7_Short":        "S&P NR7 contraction breakout — short",
+    "USTEC_ORB_Long":         "Nasdaq US-open range breakout — intraday long",
+    "US500_ORB_Long":         "S&P US-open range breakout — intraday long",
+    "XAUUSD_InsideBreakout":  "Gold inside-bar breakout — momentum long",
+    "XAUUSD_EMA20_Reclaim":   "Gold reclaims EMA20 in an uptrend — momentum long",
+    "BTC_EMA50_Long":         "Bitcoin EMA50 trend — long",
+    "BTC_Momentum_Long":      "Bitcoin momentum breakout — long",
+    "BTC_PDL_Sweep_Long":     "Bitcoin prior-day-low sweep reclaim — long",
+    "BTC_D1Bear_Short":       "Bitcoin daily bear continuation — short",
+    "BTC_H4PDH2_Short":       "Bitcoin H4 prior-high rejection — short",
+    "WTI_Donchian55_Short":   "WTI crude 55-day breakdown — crash-insurance short",
+    "EQ_Friday_Long":         "Friday weekend-drift — calendar long (S&P/Nasdaq)",
+    "Carry_Long":             "Swap-harvest carry — held while calm, flattened on credit stress",
+    "RV_Spread_MR":           "Nasdaq-vs-S&P relative-value spread — mean-reversion (market-neutral)",
+    "RV_Spread_XAUWTI":       "Gold-vs-WTI relative-value spread — mean-reversion (market-neutral)",
+}
+
 # CUT 2026-06-29 (portfolio prune by leave-one-out): removed from the live book. Entries are kept above
 # so EA risk%/RR validation (tests/test_ea_source_parity.py) still resolves, but these modules are
 # DISABLED in the deployment EAs (JPY EnableGBPJPY=false; BTC UseEMA50Module=false; BTC UseSweepModule=false;
