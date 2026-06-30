@@ -48,7 +48,21 @@ Reproduce: `scratchpad/stage0_gates.py` (RV USTEC-US500 + carry swaps) and `rese
 
 **Stage 1 — accumulate a live demo track record.** The sleeves are already wired into the Python engine (`sleeves_live.py` + `SleeveManager`, demo). Let them run and bank real fills. Set a gate: **≥30 live RV trades** and **≥1 full quarter of carry swaps** before any size-up. Sample is the limiter.
 
-**Stage 2 — scale market-neutral first, in DD-parity steps.** Raise RV (then carry) one calibrated step, re-run the full backtest on BOTH history halves, and keep the step only if drought DD improves while full-curve & crash DD do **not** worsen. Stop when sample/DSR no longer supports the size.
+**Stage 2 — RV scaling study. ✅ DONE 2026-06-30 (`scratchpad/rv_scaling_study.py`).**
+Layered both RV spreads onto the 26-yr core book at k× current weight; measured drought DD vs full/crash/both-half DD (risk-weighted R):
+
+| k | RV %/leg | drought DD | full DD | crash DD | H2 (2018-26) DD | full MAR |
+|---|---|---|---|---|---|---|
+| 0 (core only) | — | −74.3 | −105.2 | −20.9 | −32.3 | 17.97 |
+| 1 (today) | 0.75% | −55.4 | −79.6 | −20.9 | −32.3 | 24.72 |
+| **2** | **1.50%** | **−48.9** | **−62.3** | −20.9 | −32.3 | 32.84 |
+| 3 | 2.25% | −48.1 | −62.3 | −20.9 | −32.3 | 34.08 |
+| 4 | 3.00% | −53.1 ↑ | −62.3 | −20.9 | −32.3 | 35.31 |
+| 6 | 4.50% | −63.1 ↑ | −63.1 | −20.9 | −32.3 | 37.30 |
+
+**Findings:** (1) RV directly attacks the book's single worst drawdown — the 2012-16 drought is the −105 R full-curve DD, and scaling RV to ~2-3× cuts it to **−62 R (~40% off)**. (2) **DD-parity holds everywhere** — crash DD (−20.9) and recent-era DD (−32.3) are untouched at every k (RV is market-neutral → flat in 2008/2020/2022, doesn't dent the momentum-driven recent DD). (3) **Drought-DD bottoms at k≈2.5-3, then reverses** — past 3× RV's own variance dominates and the drought DD worsens again. (4) **Sample is the real limit:** RV is ~3.9 trades/yr (101 lifetime); betting 2-3× more per trade on a 68/33-trade edge (DSR 0.57-0.61) is only defensible once live fills accumulate.
+
+**Recommendation: target k=2 (RV 1.50%/leg, ~3% combined), phased in as live RV trades build.** Captures most of the drought-DD relief (−74→−49), nearly doubles full MAR (18→33), worsens no other regime, and keeps bet size defensible on the sample. k=3 is the math-max (marginal extra relief); do **not** exceed it.
 
 **Stage 3 — map capital → scale.** Document the deposit needed for each target sleeve size (RV XAU-WTI ~$22K floor, etc.) so scaling decisions are made against real account size, not abstractly.
 
