@@ -38,21 +38,23 @@ ALLOW_OVERLAP = True
 # broker's names on every MT5 call, so switching brokers = edit THIS map only and
 # the strategy code never changes. Unknown symbols pass through unchanged (so the
 # multi-symbol composite keys like "US500/USTEC" are left alone).
-# Current broker: MEXAtlantic-Demo — FX/gold use a ".ecn" suffix; indices/crypto/
-# oil have no suffix (verified from the broker 2026-06-29, see broker_symbols.csv).
+# Current broker: BlackBullMarkets-Demo (OFFICIAL broker from 2026-06-30) — clean
+# names, NO suffix on FX/gold (verified live off the terminal 2026-06-30). Nasdaq =
+# NAS100 (was UT100 on MEX); WTI crude = "WTI" (was USOUSD on MEX). Switching brokers
+# = edit THIS map only; the strategy/engine code never changes.
 BROKER_SYMBOL_MAP = {
-    "EURUSD.a": "EURUSD.ecn",
-    "USDCHF.a": "USDCHF.ecn",
-    "USDJPY.a": "USDJPY.ecn",
-    "AUDJPY.a": "AUDJPY.ecn",
-    "GBPJPY.a": "GBPJPY.ecn",
-    "NZDJPY.a": "NZDJPY.ecn",
-    "CADJPY.a": "CADJPY.ecn",
-    "XAUUSD.a": "XAUUSD.ecn",
-    "US500.a":  "US500",      # S&P 500 cash (no suffix)
-    "USTEC.a":  "UT100",      # Nasdaq-100 cash ("US Tech 100 Index")
+    "EURUSD.a": "EURUSD",
+    "USDCHF.a": "USDCHF",
+    "USDJPY.a": "USDJPY",
+    "AUDJPY.a": "AUDJPY",
+    "GBPJPY.a": "GBPJPY",
+    "NZDJPY.a": "NZDJPY",
+    "CADJPY.a": "CADJPY",
+    "XAUUSD.a": "XAUUSD",
+    "US500.a":  "US500",      # S&P 500 cash
+    "USTEC.a":  "NAS100",     # Nasdaq-100 cash
     "BTCUSD.a": "BTCUSD",     # crypto CFD
-    "WTI":      "USOUSD",     # WTI crude ("US Oil Spot")
+    "WTI":      "WTI",        # WTI crude
 }
 
 # ── SIZING ───────────────────────────────────────────────────────────────────────
