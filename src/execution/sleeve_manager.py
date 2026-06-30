@@ -25,6 +25,7 @@ from pathlib import Path
 import pandas as pd
 
 from src.execution.mt5_client import to_broker
+from src.execution import alerts
 from src.strategy.module_meta import MODULE_MAGIC
 from src.execution.sizing import lot_by_risk
 from src.strategy.sleeves_live import (
@@ -40,10 +41,11 @@ FRIDAY_ENTRY_WINDOW_H = 30   # only open near the Friday close, not on the Mon r
 
 
 class SleeveManager:
-    def __init__(self, client, logger, send_orders):
+    def __init__(self, client, logger, send_orders, mode="demo"):
         self.c = client
         self.log = logger
         self.send_orders = send_orders
+        self.mode = mode
         self._friday_entered = {}   # symbol -> friday bar date (in-process re-entry guard)
         self._rv_last_d1 = {}       # module -> last D1 dt acted on (once-per-bar cadence)
 
@@ -94,8 +96,13 @@ class SleeveManager:
         ok = r.retcode == self.c.mt5.TRADE_RETCODE_DONE
         self.log.info("SLEEVE_ORDER_RESP %s retcode=%s comment=%s order=%s",
                       comment, r.retcode, r.comment, getattr(r, "order", None))
-        if not ok:
+        if ok:
+            alerts.trade(self.mode, symbol, comment, side,
+                         entry=getattr(r, "price", None) or price,
+                         sl=sl or None, tp=tp or None, lot=lot)
+        else:
             self.log.error("SLEEVE_ORDER_FAILED %s retcode=%s comment=%s", comment, r.retcode, r.comment)
+            alerts.failed(self.mode, comment, r.retcode, r.comment)
         return r
 
     def _close(self, p, comment):
@@ -105,6 +112,8 @@ class SleeveManager:
             return None
         r = self.c.close_position(p, comment=comment)
         self.log.info("SLEEVE_CLOSE_RESP %s retcode=%s", comment, getattr(r, "retcode", None))
+        if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
+            alerts.closed(self.mode, p.symbol, comment)
         return r
 
     # ── Friday ────────────────────────────────────────────────────────────────────

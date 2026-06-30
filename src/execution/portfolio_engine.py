@@ -24,6 +24,7 @@ from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
                                        OUR_MAGICS, MODULE_RISK_PCT)
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
+from src.execution import alerts
 from src.data.feed import write_mt5_window
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
@@ -54,7 +55,9 @@ class LivePortfolioEngine:
         self.h1_bars, self.d1_bars, self.h4_bars = h1_bars, d1_bars, h4_bars
         self.send_orders = (mode == "demo")
         self.last_bar = None
-        self.sleeves = SleeveManager(client, logger, self.send_orders)
+        self._peak_eq = None        # equity high-water mark for drawdown alerts
+        self._dd_band = 0           # highest 10%-drawdown band already alerted
+        self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode)
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
@@ -99,6 +102,8 @@ class LivePortfolioEngine:
                 r = self.c.close_position(p, comment=f"timeout_{module}")
                 self.log.info("TIMEOUT_CLOSE %s %s held=%.1fh>=%dh magic=%s retcode=%s",
                               module, p.symbol, held_h, max_hold, p.magic, getattr(r, "retcode", None))
+                if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
+                    alerts.closed(self.mode, p.symbol, module, reason=f"timeout {held_h:.0f}h")
 
     # ── signals -> orders ────────────────────────────────────────────────────────────
     def evaluate_and_act(self):
@@ -153,12 +158,41 @@ class LivePortfolioEngine:
         r = self.c.send(req)
         self.log.info("ORDER_RESPONSE %s retcode=%s comment=%s order=%s price=%s",
                       module, r.retcode, r.comment, getattr(r, "order", None), getattr(r, "price", None))
-        if r.retcode != self.c.mt5.TRADE_RETCODE_DONE:
+        if r.retcode == self.c.mt5.TRADE_RETCODE_DONE:
+            fill = getattr(r, "price", None) or price
+            alerts.trade(self.mode, symbol, module, s["side"], entry=fill,
+                         sl=sl, tp=tp, lot=lot, risk_pct=rk)
+        else:
             self.log.error("ORDER_FAILED %s retcode=%s comment=%s", module, r.retcode, r.comment)
+            alerts.failed(self.mode, module, r.retcode, r.comment)
+
+    # ── alerts ───────────────────────────────────────────────────────────────────────
+    def _startup_ping(self):
+        try:
+            eq = self.c.equity()
+            alerts.info(f"🟢 *Live engine online* — mode `{self.mode}`, equity `{eq:,.0f}`")
+        except Exception:
+            self.log.debug("startup ping skipped", exc_info=True)
+
+    def _check_drawdown(self):
+        """Ping once each time equity crosses a new 10% drawdown band from its peak."""
+        try:
+            eq = self.c.equity()
+        except Exception:
+            return
+        if self._peak_eq is None or eq > self._peak_eq:
+            self._peak_eq = eq
+            return
+        dd = (self._peak_eq - eq) / self._peak_eq * 100.0
+        band = int(dd // 10) * 10
+        if band >= 10 and band > self._dd_band:
+            self._dd_band = band
+            alerts.drawdown(eq, self._peak_eq, dd, band)
 
     # ── run modes ────────────────────────────────────────────────────────────────────
     def run_once(self):
         self.reconcile()
+        self._startup_ping()
         self.manage_timeouts()
         self.last_bar = self.latest_closed_h1()
         self.log.info("evaluating current bar %s", self.last_bar)
@@ -168,11 +202,13 @@ class LivePortfolioEngine:
 
     def run(self):
         self.reconcile()
+        self._startup_ping()
         self.log.info("entering loop (poll=%ss, mode=%s). Ctrl+C stops safely; "
                       "open positions are left intact.", self.poll, self.mode)
         while True:
             try:
                 self.manage_timeouts()
+                self._check_drawdown()
                 t = self.latest_closed_h1()
                 if self.last_bar is None:
                     self.refresh()                    # warm data; don't act on the bar in progress
