@@ -5,8 +5,8 @@
 number, and it isn't required.
 
 *Derived 2026-06-28 from **verified live IC Markets specs** (not assumptions) — see
-[reports/broker_specs/BROKER_SPECS.md](reports/broker_specs/BROKER_SPECS.md). All numbers
-reproducible via `python reports/broker_specs/compute_floors.py`.*
+[reports/broker_specs/BROKER_SPECS.md](../reports/broker_specs/BROKER_SPECS.md). All numbers
+reproducible via `python reports/broker_specs/compute_floors.py` (run from repo root).*
 
 ---
 
