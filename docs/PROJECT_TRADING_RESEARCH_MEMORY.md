@@ -7,8 +7,9 @@ Only durable rules are kept. Source notes cite the research files reviewed:
 - **[F3]** Quantitative Trading Strategy Family Framework (taxonomy only)
 - **[F4]** Quantitative Trading Strategy Family Framework 2 (institutional factor cards)
 - **[F5]** Trend Following
+- **[F6]** Market Regimes: Overview (the 6-state framework + regime-based testing/construction)
 
-> F3 and F4 added little unique value for this project (see end of file).
+> F3 and F4 added little unique value for this project (see end of file). **F6 is high-value and fully integrated** (new "Market Regimes" + "Regime-Based Portfolio Testing & Construction" sections) — it is the framework behind `docs/REGIME_SURVIVAL_AUDIT.md` and independently validates our edge-concentration finding.
 
 ---
 
@@ -109,6 +110,37 @@ Single-instrument, OHLCV-expressible, fits 15min–5d. Build in this order:
 
 ---
 
+## Market Regimes — the 6-state framework
+
+- **Six regimes = a 2-axis grid + one transition pattern.** Trend axis (bull / bear / range) and volatility axis (high-vol / low-vol) are **ORTHOGONAL** — a bull can be low-vol (smooth grind) OR high-vol (wild); a non-trend can be quiet *compression* OR noisy *chop*. The sixth, **fakeout/liquidity-sweep**, is a failed-breakout pattern that mostly lives inside chop/compression. **Always label BOTH axes**, not just direction.
+- **Strategy fit per regime (the core map):**
+  - **Bull trend** → WIN: trend-follow, breakout, momentum, buy-the-pullback. LOSE: mean-reversion, range-fade, shorts.
+  - **Bear trend** → WIN: shorts, momentum-down, fade-the-rally. LOSE: long-only, naive mean-reversion, range-fade.
+  - **Sideways / chop** → WIN: mean-reversion, range-fade, stat-arb / market-neutral. LOSE: trend-follow, breakout (whipsawed).
+  - **High-vol expansion** → WIN: volatility-breakout, momentum (WIDE stops). LOSE: mean-reversion, tight-stop systems. **Leverage is lethal here.**
+  - **Low-vol compression** → a **setup, not a profit regime**: narrow-range/squeeze breakout (anticipate the expansion) + market-neutral. Nothing scales; **do NOT size up — the eventual break punishes oversize.**
+  - **Fakeout / sweep** → WIN: liquidity-sweep reversal, fade-the-break (**require a close back inside** the level). LOSE: breakout / momentum.
+- **Lifecycle (anticipate transitions):** compression → expansion → trend → exhaustion → chop/fakeout → (a sweep clears resting stops) → true breakout. A **rising count of failed breakouts warns of a shift INTO mean-reversion/chop** [F6, echoes F1].
+- **OHLCV detection (D1 regime · H4 setup · H1 signal · M15 exec — matches our existing TF stack):** trend = price vs 200EMA + 50/200 stack + HH/HL + ADX>25 rising; range = flat MAs + ADX<15-20 + rotation inside S/R + narrow ATR; high-vol = ATR>75th pctl + Bollinger width expanding + volume spike; compression = ATR<25th pctl + BB squeeze + inside bars / NR7 + ADX<15; fakeout = pierce of a level then close back inside + long wick + a volume spike with no follow-through. **No single indicator — use confluence; all are lagging and foolable** (golden cross lags, ADX can rise right before a reversal, ATR spikes mean both breakout AND panic-reversal).
+
+*Source notes: F6 (entire section); TF stack also in F2/My Project Constraints (consistency, not conflict).*
+
+---
+
+## Regime-Based Portfolio Testing & Construction
+
+- **Label every historical bar with a regime using TRAILING-ONLY rules** (rolling ADX / ATR-percentile / MA computed up to that close; lag so an intraday decision never sees the same-day close). Window length should match the holding period.
+- **Slice the backtest by regime**, per module AND aggregate: PnL/return, max DD, trade count, PF, expectancy (avg R), win %, Sharpe, **recovery time**. (This is exactly what `docs/REGIME_SURVIVAL_AUDIT.md` does.)
+- **HIDDEN-CONCENTRATION test (the most important one):** compute cross-strategy return correlation **within each regime**. If modules all win/lose together in a regime they're the **"same engine"** — superficially different signals exploiting one bias. **If one regime produced ~all the profit (e.g. 80% from bull), the book is overfit to that regime.** → This is the theoretical backing for [[portfolio-edge-concentration]] (our book = 76% momentum = same-engine; the drought is its one-regime kryptonite).
+- **Construction:** strategies should **SPECIALIZE** — don't force one to win everywhere (that overfits). Pair trend-followers with mean-reversion; aim for **≥5-10 truly uncorrelated drivers, each with a distinct regime sweet-spot.** Avoid **clones** (10 breakout systems ≠ diversification).
+- **Regime risk allocation:** tilt size toward the identified regime's strategies; cut size / hedge when the regime is unclear (very low ADX) or vol is spiking. **Pros prefer SOFT scaling (reduce size) over hard on/off switching** (avoids missing the turn) — consistent with our own finding that uniform sizing / lower TOTAL risk is the only robust lever [[risk-sizing-drought-stress]].
+- **Brutal truths:** "more strategies ≠ diversification" (adds hidden correlation); don't mistake a vol burst for a trend, or chop for compression; never overfit regime labels or use future data in them; **high-vol magnifies costs — model regime-dependent slippage**; a cold strategy may be **dormant (wrong regime), not dead**; every regime ends — complacency after a win streak kills.
+- **The stance (adopt verbatim):** until drawdowns shrink in EVERY regime and PF/win stay stable across them, treat the portfolio as **GUILTY of being overfit to one environment.** Robustness = stability across regimes, not a high headline number.
+
+*Source notes: F6 (entire section), reinforces F2/F4 diversification + F1 cost discipline.*
+
+---
+
 ## Future Decision Checklist
 
 Run before accepting ANY new strategy idea:
@@ -124,8 +156,10 @@ Run before accepting ANY new strategy idea:
 - [ ] Few knobs optimised; regime/session fixed first; data-snooping accounted for?
 - [ ] Performance holds **across session/symbol/timeframe**, not one lucky cell?
 - [ ] Is this a real standalone family, or just a **feature** (e.g. sweeps) that belongs inside one?
+- [ ] **Which regime is its sweet-spot** — and is that a regime the book is currently WEAK in (chop/low-vol/fakeout), or another version of the momentum engine we already over-own? [F6]
+- [ ] Does it lower correlation to the book **within the weak regime specifically** (not just on the full curve)? A new driver must earn its place in the regime we're guilty in. [F6]
 
-*Source notes: synthesis of F1 + F2 (+ F4/F5 traps).*
+*Source notes: synthesis of F1 + F2 (+ F4/F5 traps + F6 regime-fit).*
 
 ---
 
