@@ -1,0 +1,649 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trading Automation Project — Full Journey Report</title>
+<style>
+  :root{
+    --ink:#1a1f29; --muted:#5b6470; --line:#dfe3ea; --soft:#f4f6f9;
+    --accent:#1f5fbf; --accent2:#0f7a5a; --warn:#b4541a; --bad:#b22b2b;
+    --good:#0f7a5a; --chip:#eef3fb;
+  }
+  *{box-sizing:border-box;}
+  html{ -webkit-print-color-adjust:exact; print-color-adjust:exact; }
+  body{
+    font-family:-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    color:var(--ink); line-height:1.55; margin:0; font-size:15px;
+    background:#fff;
+  }
+  .wrap{max-width:920px; margin:0 auto; padding:48px 40px 80px;}
+  h1{font-size:30px; line-height:1.2; margin:0 0 6px;}
+  h2{font-size:22px; margin:38px 0 10px; padding-top:14px; border-top:3px solid var(--accent); color:#10243f;}
+  h3{font-size:17px; margin:22px 0 6px; color:#1c3252;}
+  h4{font-size:15px; margin:16px 0 4px; color:#33414f;}
+  p{margin:8px 0;}
+  ul,ol{margin:8px 0 8px 4px; padding-left:22px;}
+  li{margin:4px 0;}
+  small{color:var(--muted);}
+  code{background:var(--soft); padding:1px 5px; border-radius:4px; font-family:"SFMono-Regular",Consolas,monospace; font-size:12.5px; color:#314;}
+  .lead{font-size:16px; color:#2a3340;}
+  .cover{
+    border:1px solid var(--line); border-radius:14px; padding:30px 34px; margin-top:14px;
+    background:linear-gradient(180deg,#f8fafd, #fff);
+  }
+  .cover .kicker{letter-spacing:.14em; text-transform:uppercase; font-size:12px; color:var(--accent); font-weight:700;}
+  .meta-grid{display:grid; grid-template-columns:1fr 1fr; gap:6px 26px; margin-top:14px; font-size:13.5px;}
+  .meta-grid div{padding:4px 0; border-bottom:1px dashed var(--line);}
+  .meta-grid b{color:#33414f;}
+  .toc{columns:2; column-gap:34px; font-size:13.5px; margin:10px 0 0;}
+  .toc a{color:#26405f; text-decoration:none;}
+  .toc li{margin:3px 0;}
+  table{border-collapse:collapse; width:100%; margin:12px 0; font-size:13px;}
+  th,td{border:1px solid var(--line); padding:6px 9px; text-align:left; vertical-align:top;}
+  th{background:var(--soft); font-weight:600;}
+  td.num,th.num{text-align:right; font-variant-numeric:tabular-nums;}
+  .pos{color:var(--good); font-weight:600;}
+  .neg{color:var(--bad); font-weight:600;}
+  .callout{border-left:4px solid var(--accent); background:var(--chip); padding:10px 16px; border-radius:0 8px 8px 0; margin:14px 0;}
+  .callout.warn{border-color:var(--warn); background:#fdf3ea;}
+  .callout.bad{border-color:var(--bad); background:#fcecec;}
+  .callout.good{border-color:var(--good); background:#eaf6f0;}
+  .callout.big{font-size:16px;}
+  .chip{display:inline-block; background:var(--chip); color:#274; border:1px solid #d4e0f2; border-radius:20px; padding:1px 10px; font-size:12px; margin:1px 2px;}
+  .arch{font-family:"SFMono-Regular",Consolas,monospace; font-size:12.5px; background:#0f1a2b; color:#dfe9f7; padding:14px 16px; border-radius:10px; overflow:auto; white-space:pre; line-height:1.5;}
+  .two{display:grid; grid-template-columns:1fr 1fr; gap:18px;}
+  .verdict{font-weight:700;}
+  .v-trade{color:var(--good);} .v-reject{color:var(--bad);} .v-park{color:var(--warn);}
+  hr{border:none; border-top:1px solid var(--line); margin:28px 0;}
+  .footer{margin-top:40px; padding-top:14px; border-top:1px solid var(--line); font-size:12px; color:var(--muted);}
+  @media print{
+    .wrap{max-width:none; padding:0 8mm;}
+    h2{ break-after:avoid; } h3{break-after:avoid;}
+    table,.callout,.arch{ break-inside:avoid; }
+    .no-print{display:none;}
+    a{color:var(--ink); text-decoration:none;}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<div class="cover">
+  <div class="kicker">Project Journey Report · Internal &amp; Stakeholder Brief</div>
+  <h1>CFD Trading Automation — From First Idea to Python-Brain Portfolio Engine</h1>
+  <p class="lead">A complete, honest, top-to-bottom account of what we built, what we tested,
+  what we kept, what we rejected, what we learned, and exactly where the project stands today.
+  Written so a new developer, investor, mentor, or AI can understand the system without reading
+  the chat history.</p>
+  <div class="meta-grid">
+    <div><b>Prepared for:</b> Project owner (Yubaraj) &amp; future collaborators</div>
+    <div><b>Date:</b> 30 June 2026</div>
+    <div><b>Horizon covered:</b> the ~3-week sprint to current state</div>
+    <div><b>Core engine:</b> Python (brain) → MetaTrader 5 (hands)</div>
+    <div><b>Account stage:</b> Demo only (MEXAtlantic-Demo, ~$12K)</div>
+    <div><b>Status:</b> Validated in backtest; live execution unproven</div>
+  </div>
+</div>
+
+<div class="callout big">
+  <b>The one-paragraph version.</b> We started hunting for a profitable trading strategy and ended up
+  building a serious, Python-first CFD <em>portfolio</em>. Along the way we discovered that most of our
+  20-odd "strategies" were the same momentum/breakout edge wearing different costumes — so adding more
+  of them was <em>not</em> diversification. We learned that <b>risk, correlation, broker execution, and
+  software architecture matter more than any backtest return number</b>. The current, deliberate direction:
+  <b>Python is the trading brain; MetaTrader 5 is only the execution bridge.</b> The strategy logic is
+  validated in backtest; live trading is the part that is <b>not yet proven</b> and is the current mission.
+</div>
+
+<h2 id="toc" style="border-top:none;">Contents</h2>
+<ol class="toc">
+  <li><a href="#s1">How the project started</a></li>
+  <li><a href="#s2">How the project evolved</a></li>
+  <li><a href="#s3">Strategy families we explored</a></li>
+  <li><a href="#s4">Markets and assets</a></li>
+  <li><a href="#s5">Backtesting journey</a></li>
+  <li><a href="#s6">Portfolio construction</a></li>
+  <li><a href="#s7">The biggest discovery</a></li>
+  <li><a href="#s8">Risk-management journey</a></li>
+  <li><a href="#s9">Technical architecture journey</a></li>
+  <li><a href="#s10">Current architecture decision</a></li>
+  <li><a href="#s11">Execution and validation</a></li>
+  <li><a href="#s12">Current project status</a></li>
+  <li><a href="#s13">Roadmap</a></li>
+  <li><a href="#s14">Lessons learned</a></li>
+  <li><a href="#s15">Final conclusion</a></li>
+</ol>
+
+<p><small><b>A note on numbers.</b> Every figure below is taken from our own reports, code, and trade
+files (<code>portfolio_report.txt</code>, <code>PROJECT_STATE.md</code>, the Dukascopy deep report,
+<code>module_meta.py</code>, <code>CAPITAL_REQUIREMENTS.md</code>). Where a number is a compounding
+"fantasy" figure that will not survive real execution, it is labelled as such. Nothing here is invented.</small></p>
+
+<!-- ============================ 1 ============================ -->
+<h2 id="s1">1 · How the project started</h2>
+
+<h3>The original goal</h3>
+<p>The starting goal was simple and honest: <b>find a profitable, automatable trading strategy for CFD
+markets</b> and run it without sitting at the screen. The dream was a system that could be backtested,
+trusted, and left to trade on MetaTrader 5.</p>
+
+<h3>The first strategy ideas</h3>
+<p>The earliest ideas were classic retail/technical setups, one strategy at a time:</p>
+<ul>
+  <li><b>Breakout / momentum</b> — buy strength when price breaks a level (the eventual backbone).</li>
+  <li><b>EMA reclaim</b> — price dips below a moving average then reclaims it in an uptrend.</li>
+  <li><b>Previous-day high/low &amp; "sweep" logic</b> — trading reactions around prior-day levels.</li>
+  <li><b>Inside-day / inside-bar breakout</b> — compression then expansion.</li>
+  <li><b>Opening-range breakout (ORB)</b> on indices.</li>
+</ul>
+
+<h3>The early assumptions (several of which we later corrected)</h3>
+<ul>
+  <li>"If the backtest is green, the edge is real." → <b>Wrong</b>; we learned backtest profit is not proof.</li>
+  <li>"More strategies = more diversification." → <b>Wrong</b>; this became our single biggest discovery (§7).</li>
+  <li>"Whoever has the highest CAGR wins." → <b>Wrong</b>; risk and survival matter more than CAGR.</li>
+  <li>"Each strategy should be coded as its own MetaTrader EA." → <b>Reversed</b>; this caused the parity tax (§9).</li>
+</ul>
+
+<h3>Why we started with automation and backtesting</h3>
+<p>Discretionary trading isn't testable or repeatable. Automation forced every rule to be written down
+exactly (entry, stop, target, sizing, session), and backtesting let us measure an edge across thousands
+of trades and many years instead of trusting a few screenshots. That discipline — <b>every rule is code,
+every claim is a measured number</b> — is the foundation everything else was built on.</p>
+
+<!-- ============================ 2 ============================ -->
+<h2 id="s2">2 · How the project evolved</h2>
+
+<h3>From one-strategy thinking to portfolio thinking</h3>
+<p>A single strategy, however good, has dead periods and ugly drawdowns. The natural move was to combine
+several strategies across several markets so their good and bad patches would partly offset. The project
+grew from a handful of setups into a book of roughly <b>19–21 modules across 9 instruments</b>, each with
+its own entry logic, risk weight, and magic number, all sharing one account.</p>
+
+<h3>The uncomfortable discovery: more strategies ≠ real diversification</h3>
+<p>When we classified the book by its <em>underlying edge</em> (not by symbol), the result was sobering:
+<b>15 of the modules were all momentum</b> — about 89% of all trades and roughly 95% of profit and loss.
+They were "the same strategy in different costumes." A momentum-hostile market would starve all 15 at once.
+This reframed the entire mission (see §7).</p>
+
+<h3>How the project became serious and technical</h3>
+<p>From there, the work stopped being "find more setups" and became real quantitative engineering:</p>
+<ul>
+  <li>A <b>deep historical backtest to the year 2000</b> (26+ years) to see regimes our 2018-data hid.</li>
+  <li><b>Drawdown-based risk re-weighting</b>, validated out-of-sample on two independent eras.</li>
+  <li><b>Verified broker contract specs and capital floors</b> instead of assumptions.</li>
+  <li>A <b>MetaTrader-vs-Python reconciliation</b> harness to prove the live code matches the backtest.</li>
+  <li>Automated <b>drift-guard tests</b> in the git hooks so live can't silently diverge from research.</li>
+  <li>A formal <b>architecture law</b>: Python is the brain, MT5 is only the hands.</li>
+</ul>
+
+<!-- ============================ 3 ============================ -->
+<h2 id="s3">3 · Strategy families we explored</h2>
+<p>This is the honest catalogue — what we built, improved, rejected, or removed. "TRADE" = in the live book;
+"REJECTED" = tested and dropped; "PARKED" = interesting but not deployed.</p>
+
+<table>
+  <thead><tr>
+    <th>Family / idea</th><th>Where it lives</th><th class="num">Result</th><th>Verdict</th>
+  </tr></thead>
+  <tbody>
+    <tr><td><b>Gold EMA20 reclaim</b> (XAUUSD)</td><td><code>XAUUSD_EMA20_Reclaim</code></td><td class="num">3,952 trades · PF 1.74 · +2,460R</td><td class="verdict v-trade">TRADE — the workhorse</td></tr>
+    <tr><td><b>Gold inside-day breakout</b></td><td><code>XAUUSD_InsideBreakout</code></td><td class="num">484 trades · PF 2.80 · +625R</td><td class="verdict v-trade">TRADE — quality king</td></tr>
+    <tr><td><b>Nasdaq EMA50/EMA20 reclaim</b></td><td><code>USTEC_D1EMA50_Reclaim</code></td><td class="num">2,248 trades · PF 1.35 · +652R</td><td class="verdict v-trade">TRADE (thin, re-added)</td></tr>
+    <tr><td><b>Index NR7 shorts</b> (US500, USTEC)</td><td><code>US500_NR7_Short</code>, <code>USTEC_NR7_Short</code></td><td class="num">PF 1.46 / 1.48</td><td class="verdict v-trade">TRADE — but drought bleeders</td></tr>
+    <tr><td><b>Opening-range breakout</b> (US500, USTEC)</td><td><code>US500_ORB_Long</code>, <code>USTEC_ORB_Long</code></td><td class="num">PF 1.23 / 1.22</td><td class="verdict v-trade">TRADE — best return/DD</td></tr>
+    <tr><td><b>Previous-day-low sweep</b> (US500)</td><td><code>US500_PDL_Sweep</code></td><td class="num">161 trades · PF 1.66</td><td class="verdict v-trade">TRADE (small)</td></tr>
+    <tr><td><b>JPY momentum longs</b> (AUD/USD/GBP-JPY)</td><td><code>AUDJPY_Long</code>, <code>USDJPY_Long</code>, <code>GBPJPY_Long</code></td><td class="num">PF 1.45 / 1.84 / 1.65</td><td class="verdict v-trade">TRADE (GBPJPY later cut)</td></tr>
+    <tr><td><b>EURUSD failed-NR7 short</b></td><td><code>EURUSD_FailedNR7_Short</code></td><td class="num">263 trades · PF 1.41</td><td class="verdict v-trade">TRADE</td></tr>
+    <tr><td><b>BTC momentum / D1-bear / EMA50</b></td><td><code>BTC_Momentum_Long</code>, <code>BTC_D1Bear_Short</code>…</td><td class="num">PF 2.01 / 2.39 / 1.35</td><td class="verdict v-trade">TRADE (2 BTC variants cut)</td></tr>
+    <tr><td><b>FX mean-reversion dip-fade</b> (EUR/USD-JPY/CHF)</td><td><code>EURUSD_MR</code>, <code>USDCHF_MR</code></td><td class="num">PF 1.42 / 1.64</td><td class="verdict v-trade">TRADE (a 2nd edge family)</td></tr>
+    <tr><td><b>Donchian-55 crude short</b> (WTI)</td><td><code>WTI_Donchian55_Short</code></td><td class="num">PF 1.02 real-spread · drought hedge</td><td class="verdict v-trade">TRADE — crash insurance</td></tr>
+    <tr><td><b>Friday-long calendar edge</b> (US500+USTEC)</td><td><code>EQ_Friday_Long</code></td><td class="num">corr +0.01 · Sharpe 1.17→1.24</td><td class="verdict v-trade">TRADE — return diversifier</td></tr>
+    <tr><td><b>Carry sleeve</b> (5 long JPY/CHF pairs)</td><td><code>Carry_Long</code></td><td class="num">paid the 2013-17 drought (+8%)</td><td class="verdict v-trade">TRADE — drought complement</td></tr>
+    <tr><td><b>Relative-value spread MR</b> (Nasdaq−S&amp;P)</td><td><code>RV_Spread_MR</code></td><td class="num">82% win · DSR 0.61 (best)</td><td class="verdict v-trade">TRADE — the 6th edge family</td></tr>
+    <tr><td><b>RV spread</b> (Gold−WTI)</td><td><code>RV_Spread_XAUWTI</code></td><td class="num">33 trades · 82% win · both legs +</td><td class="verdict v-park">PARKED — needs ~$22K + cost confirm</td></tr>
+    <tr><td><b>Liquidity-sweep edge</b> (9 assets)</td><td><code>liquidity_sweep_research/</code></td><td class="num">residual ~+0.04R, OOS-fragile</td><td class="verdict v-reject">REJECTED — it's just breakout</td></tr>
+    <tr><td><b>Gold short (Donchian-20)</b></td><td><em>drought hunt</em></td><td class="num">+99R Python / PF 0.96 real spread</td><td class="verdict v-reject">REJECTED on execution cost</td></tr>
+    <tr><td><b>Failed-continuation reversal</b> (USTEC)</td><td><code>failed_continuation_research/</code></td><td class="num">+0.106R but mechanical hedge</td><td class="verdict v-reject">REJECTED — not new alpha</td></tr>
+    <tr><td><b>USDCHF MR-fade short (standalone)</b></td><td><em>diversifier scan</em></td><td class="num">survived 3/10 assets</td><td class="verdict v-reject">REJECTED — regime luck, didn't travel</td></tr>
+    <tr><td><b>Bollinger "squeeze" (BB-in-KC)</b></td><td><em>TradingView hunt</em></td><td class="num">+0.245 corr, worsened DD</td><td class="verdict v-reject">REJECTED</td></tr>
+    <tr><td><b>Seasonality / VWAP / gap-fade</b></td><td><em>powerhouse lab</em></td><td class="num">razor-thin, cost-fragile</td><td class="verdict v-reject">REJECTED</td></tr>
+  </tbody>
+</table>
+
+<p class="callout">The pattern across this table: <b>the trend/breakout/momentum family is genuinely
+profitable and repeats across instruments; almost everything else either failed out-of-sample, died on
+real execution cost, or turned out to be momentum in disguise.</b> The few <em>genuinely independent</em>
+edges we found (FX mean-reversion, crude crash-insurance, the Friday calendar edge, carry, and the
+relative-value spread) are the ones that earned a place precisely <em>because</em> they are not momentum.</p>
+
+<!-- ============================ 4 ============================ -->
+<h2 id="s4">4 · Markets and assets</h2>
+<p>Everything is traded as <b>CFDs</b> (contracts-for-difference) through MetaTrader 5 — that lets one
+small account trade gold, indices, crypto, and FX with leverage and both long and short. Nine instruments
+made the book. The table shows their real backtested contribution (IC data, 2018–2026):</p>
+
+<table>
+  <thead><tr><th>Symbol</th><th>Market</th><th class="num">Trades</th><th class="num">Win%</th><th class="num">Sum R</th><th class="num">PF</th><th>Standing</th></tr></thead>
+  <tbody>
+    <tr><td><b>XAUUSD</b></td><td>Gold</td><td class="num">4,436</td><td class="num">18.0</td><td class="num pos">+3,086</td><td class="num">1.84</td><td><b>Strongest</b> — the engine of the book</td></tr>
+    <tr><td><b>USTEC</b></td><td>Nasdaq 100</td><td class="num">4,452</td><td class="num">24.1</td><td class="num pos">+1,208</td><td class="num">1.35</td><td>Strong volume, thinner edge</td></tr>
+    <tr><td><b>US500</b></td><td>S&amp;P 500</td><td class="num">2,543</td><td class="num">30.8</td><td class="num pos">+672</td><td class="num">1.37</td><td>Solid; overlaps USTEC</td></tr>
+    <tr><td><b>USDJPY</b></td><td>FX (yen)</td><td class="num">1,227</td><td class="num">44.7</td><td class="num pos">+486</td><td class="num">1.74</td><td>Strong, high win rate</td></tr>
+    <tr><td><b>AUDJPY</b></td><td>FX (yen)</td><td class="num">964</td><td class="num">27.8</td><td class="num pos">+329</td><td class="num">1.44</td><td>Best drought-era FX</td></tr>
+    <tr><td><b>BTCUSD</b></td><td>Crypto</td><td class="num">601</td><td class="num">39.1</td><td class="num pos">+177</td><td class="num">1.48</td><td>Good but small weight</td></tr>
+    <tr><td><b>GBPJPY</b></td><td>FX (yen)</td><td class="num">306</td><td class="num">20.3</td><td class="num pos">+170</td><td class="num">1.65</td><td>Later <b>cut</b> (a drag in the book)</td></tr>
+    <tr><td><b>EURUSD</b></td><td>FX (major)</td><td class="num">564</td><td class="num">41.8</td><td class="num pos">+141</td><td class="num">1.41</td><td>Mean-reversion home</td></tr>
+    <tr><td><b>USDCHF</b></td><td>FX (major)</td><td class="num">356</td><td class="num">56.5</td><td class="num pos">+64</td><td class="num">1.64</td><td>Best win rate; MR only</td></tr>
+  </tbody>
+</table>
+
+<h4>Which markets looked strong, weak, duplicated, or risky</h4>
+<ul>
+  <li><b>Strong:</b> Gold (XAUUSD) is the standout — biggest, smoothest, cheapest to trade (0.0154R cost).</li>
+  <li><b>Duplicated:</b> <b>US500 and USTEC are highly overlapping</b> (both US equity-index momentum). Owning
+  both is instrument-diversification, not edge-diversification — they trend and drought together.</li>
+  <li><b>The JPY pairs (AUD/USD/GBP/CAD/NZD-JPY) are NOT independent of each other.</b> They are yen crosses:
+  in a risk-off shock they all unwind together. So the "5-pair carry basket" is really ~2 effective bets in the
+  tail, even though it's uncorrelated with the rest of the book.</li>
+  <li><b>Weak / risky:</b> the index NR7 shorts are real edges in normal markets but <b>bled badly in the
+  2013–17 equity melt-up</b> (they short into a +88%/+140% bull). They are kept but down-weighted.</li>
+  <li><b>Risky by structure:</b> BTC (gaps, weekend, wide spread) and tight-stop crude shorts — both needed
+  special handling and real-spread testing before trusting them.</li>
+</ul>
+
+<!-- ============================ 5 ============================ -->
+<h2 id="s5">5 · Backtesting journey</h2>
+
+<h3>What backtests we ran</h3>
+<ul>
+  <li><b>Core book backtest</b> on IC Markets <code>.a</code> data, <b>2018–2026</b> — the everyday reference.</li>
+  <li><b>Deep history backtest</b> on Dukascopy data, <b>2000–2026 (26.4 years)</b> — to expose hidden regimes.</li>
+  <li><b>A cost / risk stress grid</b> — the same book at risk levels from 0.5% to 2.0% per trade.</li>
+  <li><b>Walk-forward and 3-block forward holdouts</b> (train / test / untouched-forward) on candidate edges.</li>
+  <li><b>Real-spread MetaTrader Strategy-Tester runs</b> for the cost-sensitive ideas (gold short, crude short).</li>
+</ul>
+
+<h3>Major results — the current live book (2018–2026, R-based)</h3>
+<table>
+  <tbody>
+    <tr><th>Total trades</th><td class="num">15,449</td><th>Profit factor</th><td class="num">1.55</td></tr>
+    <tr><th>Win rate</th><td class="num">27.2%</td><th>Sum R (net)</th><td class="num pos">+6,332R</td></tr>
+    <tr><th>Average R / trade</th><td class="num">+0.41R</td><th>Median R</th><td class="num">−1.02R</td></tr>
+    <tr><th>Max closed drawdown</th><td class="num">−32.1%</td><th>Worst loss streak</th><td class="num">70 trades</td></tr>
+    <tr><th>Every calendar year</th><td class="num pos">green (2018–2026)</td><th>Best year</th><td class="num">2025 (+1,861R, PF 2.21)</td></tr>
+  </tbody>
+</table>
+<p><small>Note the <b>27% win rate with a +0.41R average</b>: this is a <b>fat-tailed momentum book</b> — it
+loses small often and wins big occasionally (the 1:7 runners). The median trade is a small loss; the mean is
+a clear profit. That shape is the whole identity of the system and explains many later decisions (e.g. why we
+refuse break-even/trailing stops, §8).</small></p>
+
+<h3>Strongest portfolio result (risk-tuned, deep history, $12K start)</h3>
+<table>
+  <thead><tr><th>Metric</th><th class="num">Pruned (pre-tune)</th><th class="num">Risk-tuned (current)</th></tr></thead>
+  <tbody>
+    <tr><td>Realistic final ($12K →, broker max-lot capped)</td><td class="num">$399.1M</td><td class="num">$608.6M</td></tr>
+    <tr><td>Realistic CAGR</td><td class="num">48.4%</td><td class="num">50.8%</td></tr>
+    <tr><td><b>Sharpe ratio</b></td><td class="num">1.05</td><td class="num"><b>1.29</b></td></tr>
+    <tr><td>Max drawdown</td><td class="num">−65.1%</td><td class="num">−47.8%</td></tr>
+    <tr><td>Drought (2013–17) drawdown</td><td class="num">−38.3%</td><td class="num">−32.1%</td></tr>
+    <tr><td>Profit factor</td><td class="num">1.35</td><td class="num">1.35</td></tr>
+  </tbody>
+</table>
+<div class="callout warn"><b>Read these dollar figures with discipline.</b> The "$608M" assumes a year-2000
+start, surviving a −48% drawdown without flinching, and near-perfect fills with profits compounding for
+26 years. <b>It is a theoretical ceiling, not a forecast.</b> The trustworthy anchors are the
+<b>ratios</b>: ~51% CAGR potential, <b>−48% max drawdown</b>, <b>Sharpe ≈ 1.29</b>, PF 1.35. Live results
+will be lower; we start small on purpose.</div>
+
+<h3>Weak periods, drawdowns, and what the deep history exposed</h3>
+<p>The 2018–2026 data made the book look almost too smooth (−30% worst drawdown). The 26-year Dukascopy
+run told the real story:</p>
+<table>
+  <thead><tr><th>Era</th><th class="num">Drawdown</th><th>What it was</th></tr></thead>
+  <tbody>
+    <tr><td>Deep full-curve (2000–2026)</td><td class="num neg">−71.8%</td><td>Mostly the thin 2002–05 FX-only book (indices/gold/BTC had no data yet) — a 2–3 module book that no longer exists.</td></tr>
+    <tr><td>2008 Global Financial Crisis</td><td class="num">−24.2%</td><td>The book actually <b>made money</b> in the crash (momentum + shorts).</td></tr>
+    <tr><td><b>2013–2017 "momentum drought"</b></td><td class="num neg">−56.3%</td><td><b>The real structural weakness</b> — a 5-to-7-year low-volatility grind where momentum had nothing to bite on.</td></tr>
+    <tr><td>Live era (2018–2026)</td><td class="num">−30 to −34%</td><td>Partly a momentum-favorable regime — recent results flatter the book.</td></tr>
+  </tbody>
+</table>
+<p>The deep backtest headline: <b>PF 1.33, +7,256R, 23.3% win rate, 55% profitable months over 26 years</b> —
+the edge survived the GFC, but the <b>2013–17 drought is the honest worst case</b>, and it lasted years, not weeks.</p>
+
+<h3>What looked promising, unrealistic, or still needs validation</h3>
+<ul>
+  <li><b>Promising &amp; proven (in backtest):</b> gold &amp; the momentum core; the drawdown-based risk tune
+  (it improved Sharpe in <em>both</em> historical halves, so it's not a fit to one regime).</li>
+  <li><b>Unrealistic if taken literally:</b> the compounding dollar curves; the −90% to −100% drawdowns in the
+  high-risk stress cells (those are a warning, not a plan).</li>
+  <li><b>Still needs validation:</b> <b>live broker execution</b> — every number above is a Python simulation.
+  The relative-value Gold–WTI spread, the carry sleeve's real swap on the new broker, and the live behaviour of
+  the no-stop sleeves are all <b>unproven on a real fill</b>.</li>
+</ul>
+
+<!-- ============================ 6 ============================ -->
+<h2 id="s6">6 · Portfolio construction</h2>
+<h3>How the book was built</h3>
+<p>Each module is an independent signal function with its own side, stop rule, reward target, hold limit, and
+<b>fixed risk weight</b>. They all share one account but never block each other — every module keeps its own
+position list, so a gold trade and a Nasdaq trade run side by side. The portfolio's behaviour is the sum of
+these independent streams.</p>
+
+<h3>"All-unique" vs "strong-only" portfolios</h3>
+<ul>
+  <li><b>"All-unique" portfolio</b> = every distinct, validated edge we could justify — maximum breadth,
+  maximum trade count. Good for spreading instrument risk, but it carries laggards and duplicates.</li>
+  <li><b>"Strong-only" portfolio</b> = keep only the modules that genuinely pull their weight, remove the
+  drags and the recency-frauds. This is the direction we took: a <b>pruned, risk-tuned book</b>.</li>
+</ul>
+
+<h3>Why some modules were removed (the prune)</h3>
+<p>A leave-one-out test (remove each module, see if the book improves) cut four laggards:</p>
+<ul>
+  <li><code>GBPJPY_Long</code> — an outright drag on the book.</li>
+  <li><code>USDJPY_MR_DipFade_Long</code>, <code>BTC_PDL_Sweep_Long</code>, <code>BTC_EMA50_Long</code> — neutral / redundant.</li>
+  <li><b>Kept on purpose:</b> <code>WTI_Donchian55_Short</code> — removing it <em>deepens</em> the drought
+  drawdown by ~10 points. It looks like a laggard in calm times but it's the drought/crash hedge.</li>
+</ul>
+
+<h3>Why JPY-basket components must not be double-counted, and why many modules are one driver</h3>
+<div class="callout">
+  <p><b>Yen crosses are not independent.</b> AUDJPY, GBPJPY, NZDJPY, CADJPY all rise and fall with global
+  risk appetite. Counting them as "5 strategies" overstates diversification — in a risk-off tail they unwind
+  together, behaving like ~2 bets, not 5. We size them small for exactly this reason.</p>
+  <p><b>And many modules share one return driver.</b> A gold breakout, a Nasdaq reclaim, an ORB long and a
+  yen-cross momentum trade <em>feel</em> different but all profit from the same thing: a trend that keeps going.
+  When trends are alive they all win; when trends die they all bleed. <b>That correlation in the tail is the
+  thing portfolio construction must respect</b> — and it's the bridge to our biggest discovery.</p>
+</div>
+
+<!-- ============================ 7 ============================ -->
+<h2 id="s7">7 · The biggest discovery</h2>
+<div class="callout good big">
+  <b>Diversification is not more strategies. Diversification is more independent return drivers.</b>
+</div>
+<p>When we tagged every module by its underlying edge, the book — which looked like "21 strategies across
+9 markets" — collapsed into essentially <b>three edges</b>, dominated by one:</p>
+<table>
+  <thead><tr><th>Edge family</th><th class="num">Modules</th><th class="num">Share of trades</th><th class="num">Share of P&amp;L</th><th class="num">Share of drought bleed</th></tr></thead>
+  <tbody>
+    <tr><td><b>Momentum / trend / breakout</b></td><td class="num">15</td><td class="num">89%</td><td class="num">~95%</td><td class="num neg">96%</td></tr>
+    <tr><td>Mean-reversion</td><td class="num">4</td><td class="num">9%</td><td class="num">small</td><td class="num">—</td></tr>
+    <tr><td>Sweep</td><td class="num">2</td><td class="num">2%</td><td class="num">small</td><td class="num">—</td></tr>
+  </tbody>
+</table>
+<p>In other words the book was <b>instrument-diversified but not edge-diversified</b>. A momentum-hostile
+regime (like 2013–17) droughts all 15 momentum modules at the same time — which is exactly why that drought
+is structural and unavoidable by adding "more momentum strategies."</p>
+<p>This single realisation became the <b>filter for every future idea</b>: <em>is this a new return driver,
+or just another momentum costume?</em> A costume can't help the drought; only a genuinely independent edge can.
+It's why our diversification campaign rejected so many shiny ideas, and why the few that survived — <b>FX
+mean-reversion, crude crash-insurance, the Friday calendar edge, carry, and the relative-value spread</b> —
+were kept precisely because they make money from something other than "the trend continues."</p>
+
+<!-- ============================ 8 ============================ -->
+<h2 id="s8">8 · Risk-management journey</h2>
+
+<h3>Risk levels we tested, and why high risk is a fantasy</h3>
+<p>We ran the identical book across a grid of fixed risk-per-trade levels. The compounding final-equity numbers
+look spectacular at high risk — and the drawdowns reveal them as suicide:</p>
+<table>
+  <thead><tr><th class="num">Risk / trade</th><th class="num">Max drawdown</th><th>Reality</th></tr></thead>
+  <tbody>
+    <tr><td class="num">0.5%</td><td class="num">−66%</td><td>Survivable only for the steeliest hands</td></tr>
+    <tr><td class="num">1.0%</td><td class="num neg">−90%</td><td>Account effectively destroyed</td></tr>
+    <tr><td class="num">1.5%</td><td class="num neg">−98%</td><td>Wipeout</td></tr>
+    <tr><td class="num">2.0%</td><td class="num neg">−99.9% / BLOWN</td><td>Total ruin despite "huge CAGR"</td></tr>
+  </tbody>
+</table>
+<p><b>High risk created fantasy returns and account-ending drawdowns at the same time.</b> The huge final-equity
+figure and the −99% drawdown are the <em>same</em> setting. Big CAGR is meaningless if the path goes through −95%.</p>
+
+<h3>How we actually control drawdown: per-strategy fixed sizing (not exit meddling)</h3>
+<p>The breakthrough was <b>uniform, per-strategy fixed position sizing weighted by each module's drawdown</b>
+(calm modules up, bumpy modules down). This cut the book's worst drawdown from roughly <b>−88% to −33% with the
+R-statistics completely unchanged</b> — same trades, same edge, just sized for survival. The risk tune that
+followed (weighting by persistent <em>drawdown</em>, never by noisy <em>return</em>) improved the Sharpe from
+1.05 to 1.29 in both historical halves.</p>
+
+<h3>What we tested and rejected — because the edge IS participation in big moves</h3>
+<ul>
+  <li><b>Break-even &amp; trailing stops — REJECTED</b> (tested at every trigger from 1R to 6R). Every variant
+  <em>lost</em> money: they rescue some small losers but kill the 1:7 runners that are the entire edge.</li>
+  <li><b>Stop / pause after losing streaks — REJECTED.</b> Losses cluster, but a fat-tailed momentum book
+  recovers <em>through</em> new entries; pausing sits out the rebound. After-loss pausing did worse than random skipping.</li>
+  <li><b>VIX "fear" filter — REJECTED.</b> High-VIX is the book's <em>best</em> regime; filtering on fear throws away profit.</li>
+  <li><b>Concurrent-exposure cap — REJECTED.</b> Head-to-head it loses to plain uniform downsizing; it clips the big-move trades.</li>
+  <li><b>A hard drawdown circuit-breaker — REJECTED.</b> Every design ended the 26-year run below its starting balance.</li>
+</ul>
+<p class="callout"><b>Confirmed five independent ways: the only honest risk lever is uniform position sizing.</b>
+Nothing selective (filter / exit / pause / VIX / cap) beats it, because the edge is fat-tailed momentum and
+<em>participation in the big moves is the edge</em>. You manage risk with <b>size</b>, not by meddling with exits.</p>
+
+<h3>Portfolio-level risk: margin, leverage, and correlation</h3>
+<ul>
+  <li><b>Correlation in the tail</b> is the real portfolio risk (the momentum cluster, §7) — handled by
+  edge-diversification and by sizing the correlated sleeves small.</li>
+  <li><b>Leverage is a hard constraint, not a free lunch.</b> Measured from the real 14,190-trade book, the
+  book's <b>peak concurrent exposure is 82.5× equity</b>. At 1:500 that needs only 16.5% of equity in margin
+  (fine). At a retail <b>1:30 cap it would need 275% of equity — impossible at any account size</b>; the book
+  must run at ≥1:200 (1:500 ideal). This is documented with reproducible math in <code>CAPITAL_REQUIREMENTS.md</code>.</li>
+  <li><b>Capital floor</b> (so lots round correctly): full book ≈ <b>$11K</b>, or ≈ $6.3K dropping the smallest
+  index short. $20K is a comfort ceiling, not an entry price.</li>
+</ul>
+
+<h3>Kill-switch thinking &amp; the core principle</h3>
+<p>The live engine is <b>demo-only by hard gate</b> (<code>ALLOW_REAL_TRADING = False</code> plus a demo-account
+check), runs a <b>single-instance mutex</b> so it can't double-trade, and <b>reconciles open positions from the
+broker on restart</b>. Single-symbol trades carry broker-side stops, so they're protected even if the engine
+dies; the sleeves are engine-managed, which is why uptime and alerting matter for them.</p>
+<div class="callout big"><b>Risk must be chosen for survival, not ego.</b> A book that can post a 51% CAGR is
+worthless if its path runs through a −48% drawdown you can't sit through. We size for the drawdown we can
+actually survive — and only then ask how much it returns.</div>
+
+<!-- ============================ 9 ============================ -->
+<h2 id="s9">9 · Technical architecture journey</h2>
+<h3>How we originally thought about MT5 / MQL5</h3>
+<p>The natural first instinct was MetaTrader-native: write each strategy as its own <b>MQL5 Expert Advisor (EA)</b>,
+compile it, attach it to a chart, done. We built a whole package of EAs this way (the <code>VPS_Migration_Package/</code>).</p>
+
+<h3>Why converting every strategy into MQL5 became a problem</h3>
+<p>The backtests and research were all in <b>Python</b>. Re-implementing each strategy a second time in MQL5
+meant maintaining <b>two copies of every rule</b> — and they drifted. We hit a long list of subtle mismatches,
+for example:</p>
+<ul>
+  <li>MQL5's built-in ATR uses <b>Wilder smoothing</b>; our Python used a <b>simple moving average</b> of true
+  range. Same name, different number — every stop was subtly off until we wrote a custom <code>PyATR()</code> in each EA.</li>
+  <li>Several EAs shipped <b>phantom 48-hour time-exits</b> Python didn't have; one BTC module read the wrong
+  prior-day low (1 day back vs 2); index stops referenced ask vs close; risk percentages were stale in templates.</li>
+  <li>Even when the <code>.mq5</code> source was right, a <b>deploy template (<code>.tpl</code>) silently
+  overrode it</b> — we found one baking 1.0% risk over a locked 0.70%.</li>
+</ul>
+<p>Every one of these was a "two systems that should be identical but aren't" bug. We built reconciliation
+harnesses and drift-guard tests just to police the gap. <b>That entire category of work — the "parity tax" —
+existed only because the logic lived in two places.</b></p>
+
+<h3>Why Python must stay the brain, and MT5 only the bridge</h3>
+<p>The conclusion was unavoidable: if the <b>backtest is Python, then live must be Python too</b>, or you are
+forever proving that two different codebases agree. The fix is not better parity testing — it's <b>removing the
+second implementation entirely</b>. Strategy logic lives once, in Python. MetaTrader becomes a dumb pipe that
+places the orders Python decides. The clean data flow:</p>
+<div class="arch">Python strategy logic
+   ↓  (signals)
+Python portfolio / risk engine   ── sizing · correlation · exposure · selection
+   ↓  (trade commands)
+MQL5 / MT5 bridge   ── the "hands": place / close / modify
+   ↓  (orders)
+Broker execution   (MEX Atlantic, demo)
+   ↓  (fills, account &amp; position status)
+Logs / reports / validation   →  back into Python</div>
+
+<!-- ============================ 10 ============================ -->
+<h2 id="s10">10 · Current architecture decision</h2>
+<div class="callout big"><b>Architecture law (binding):</b> Python is the brain. MetaTrader 5 is only the hands.
+Strategy logic is never rebuilt in MQL5.</div>
+<div class="two">
+  <div>
+    <h4>Python handles (the brain)</h4>
+    <ul>
+      <li>Strategy logic &amp; signal generation</li>
+      <li>Portfolio decisions (which modules, when)</li>
+      <li>Risk management &amp; position sizing</li>
+      <li>Correlation / exposure limits</li>
+      <li>Regime &amp; filter logic</li>
+      <li>Reporting, logging, analytics</li>
+      <li>Generating the actual trade commands</li>
+    </ul>
+  </div>
+  <div>
+    <h4>MQL5 / MT5 handles (the hands only)</h4>
+    <ul>
+      <li>Receiving trade commands from Python</li>
+      <li>Placing trades</li>
+      <li>Closing trades</li>
+      <li>Modifying stop-loss / take-profit</li>
+      <li>Reading positions &amp; account data</li>
+      <li>Returning execution status / errors</li>
+    </ul>
+  </div>
+</div>
+<p>In our actual code this already exists: <code>src/execution/mt5_client.py</code> is the thin "hands" wrapper
+over the official <b>MetaTrader5 Python package</b> (it calls <code>order_send</code> / <code>positions_get</code>
+/ <code>copy_rates</code> directly — <b>no strategy EA needed for execution</b>); <code>portfolio_engine.py</code>
+plus <code>portfolio_live.py</code> are the "brain"; <code>run_portfolio_live.py</code> is the entry point. A
+single broker-symbol map translates our canonical names to the broker's, so switching brokers means editing
+<em>one map</em>, not the strategy. <b>The old strategy EAs are now explicitly deprecated</b> — kept for
+reference, never extended.</p>
+<p class="callout"><b>Say it plainly:</b> MQL5 is the bridge, not the brain. Anything that <em>decides</em> lives
+in Python; MQL5 only <em>does</em> what Python tells it.</p>
+
+<!-- ============================ 11 ============================ -->
+<h2 id="s11">11 · Execution and validation</h2>
+<h3>Why Python backtests are not enough</h3>
+<p>A backtest assumes its own fills. Real trading adds <b>spread, slippage, gaps, swap/financing, partial fills,
+margin limits, and broker quirks</b> that a Python simulation can under-count. We saw this concretely: a gold-short
+idea worth <b>+99R in Python</b> turned into <b>profit factor 0.96 (a loss)</b> on the real-spread MetaTrader
+tester — the Python flat-cost model simply under-counted the gold spread. <b>That single example is why backtest
+profit is never treated as proof.</b></p>
+
+<h3>The validation ladder we follow</h3>
+<ol>
+  <li><b>Python backtest</b> — measure the edge across years and thousands of trades (done).</li>
+  <li><b>Out-of-sample / walk-forward</b> — prove it isn't fit to one regime (done for the kept edges).</li>
+  <li><b>Real-spread MetaTrader Strategy-Tester</b> — does it survive real broker cost? (This killed the gold
+  short and <em>passed</em> the crude short at PF 1.02.)</li>
+  <li><b>Python ↔ MT5 reconciliation</b> — run each module in the MT5 tester and confirm trade counts, win-rate
+  and PF match Python (9/13 matched on clean data; the mismatches were all explained, none a logic defect).</li>
+  <li><b>Demo live</b> — run the real engine against a live demo feed and confirm orders place and reconcile.</li>
+  <li><b>Tiny live</b> — only after demo is stable, with the smallest real size, watching execution before scaling.</li>
+</ol>
+<p>The principle is strict: <b>Python proves the edge; the broker proves the execution.</b> A strategy is not
+"real" until the same logic that earned the backtest has placed and managed orders on a broker and the books reconcile.</p>
+
+<!-- ============================ 12 ============================ -->
+<h2 id="s12">12 · Current project status</h2>
+<div class="two">
+  <div>
+    <h4 class="pos">✓ Completed &amp; validated (in research)</h4>
+    <ul>
+      <li>A pruned, risk-tuned book of distinct validated edges.</li>
+      <li>Drawdown-based risk sizing, OOS-validated on two eras.</li>
+      <li>Deep 26-year history backtest exposing the real drought.</li>
+      <li>Verified broker specs, capital floors, and leverage math.</li>
+      <li>Python live engine with broker-symbol map, demo-only safety gate, single-instance mutex, restart reconcile.</li>
+      <li>All three multi-leg sleeves (Friday / Carry / RV) wired into the Python engine and parity-proven.</li>
+      <li>Drift-guard tests in the git hooks so live can't silently diverge.</li>
+      <li>End-to-end order path proven against the live demo broker (a real round-trip).</li>
+    </ul>
+  </div>
+  <div>
+    <h4 class="v-park">◑ Promising but not yet proven</h4>
+    <ul>
+      <li><b>Live execution itself</b> — only the order <em>path</em> is proven, not sustained live trading.</li>
+      <li>The Gold–WTI relative-value spread (needs ~$22K and a live cost confirm).</li>
+      <li>Carry's real <b>swap</b> on the new broker (the gate that decides if carry pays).</li>
+      <li>The no-stop sleeves' real behaviour over multi-day holds.</li>
+    </ul>
+    <h4 class="neg">⚠ Risks that still exist</h4>
+    <ul>
+      <li>The book is <b>~95% one edge (momentum)</b> — a multi-year drought is its built-in worst case (−48% to −56%).</li>
+      <li>Recent (2018+) results are partly a <b>momentum-favorable regime</b>.</li>
+      <li>Statistical deflation: after multiple-testing, the true edge is a bit lower than the raw backtest.</li>
+      <li><b>No live track record yet</b> — everything rests on simulation until demo runs accumulate.</li>
+    </ul>
+  </div>
+</div>
+<h4>What needs to be built next &amp; the current mission</h4>
+<p>The research phase is mature; the <b>execution phase is the frontier</b>. The mission now is to take the
+validated Python book and prove it can <b>trade live reliably</b> — first on demo, on an always-on machine,
+with logging and alerting, before any real money. The most recent concrete deliverables were a leverage/capital
+analysis (1:30 vs 1:500) and a VPS deployment runbook for the always-on Python engine.</p>
+
+<!-- ============================ 13 ============================ -->
+<h2 id="s13">13 · Roadmap</h2>
+<table>
+  <thead><tr><th class="num">#</th><th>Step</th><th>Why</th><th class="num">State</th></tr></thead>
+  <tbody>
+    <tr><td class="num">1</td><td><b>Freeze the Python logic</b></td><td>Lock the brain so execution is built against a fixed target.</td><td class="num pos">mostly done</td></tr>
+    <tr><td class="num">2</td><td><b>Build / clean the MT5 bridge</b></td><td>Thin "hands" only; deprecate the strategy EAs.</td><td class="num pos">done</td></tr>
+    <tr><td class="num">3</td><td><b>Place one demo order, end-to-end</b></td><td>Prove the order path on the real broker.</td><td class="num pos">path proven</td></tr>
+    <tr><td class="num">4</td><td><b>Validate one strategy end-to-end</b></td><td>One module: signal → order → manage → reconcile.</td><td class="num v-park">in progress</td></tr>
+    <tr><td class="num">5</td><td><b>Add logging &amp; alerting</b></td><td>Heartbeat, fills, failures (Telegram) — eyes on the system.</td><td class="num v-park">scaffolding exists</td></tr>
+    <tr><td class="num">6</td><td><b>Run the full risk engine live (demo)</b></td><td>Whole book, real sizing, on an always-on VPS.</td><td class="num v-park">runbook written</td></tr>
+    <tr><td class="num">7</td><td><b>Demo-test the portfolio</b></td><td>Accumulate a live-demo track record; reconcile vs backtest.</td><td class="num">next</td></tr>
+    <tr><td class="num">8</td><td><b>Tiny live test</b></td><td>Smallest real size; watch execution, swap, slippage.</td><td class="num">gated on #7</td></tr>
+    <tr><td class="num">9</td><td><b>Scale only after stable execution</b></td><td>Grow size only once live == backtest behaviour holds.</td><td class="num">later</td></tr>
+  </tbody>
+</table>
+<p><small>Hard prerequisites before live: an account at <b>≥1:200 leverage</b> (1:30 cannot run this book) and
+<b>≥ ~$11K</b> so lots size correctly.</small></p>
+
+<!-- ============================ 14 ============================ -->
+<h2 id="s14">14 · Lessons learned</h2>
+<ol>
+  <li><b>Backtest profit is not proof.</b> +99R in Python became a loss on real spread. The broker is the judge.</li>
+  <li><b>Strategy count is not diversification.</b> 21 modules were ~3 edges; 15 were one momentum edge.</li>
+  <li><b>Risk matters more than CAGR.</b> The biggest "return" came with a −99% drawdown — i.e. ruin.</li>
+  <li><b>Broker execution matters.</b> Spread, slippage, swap, and margin can erase a "real" edge.</li>
+  <li><b>Python should stay the brain.</b> One source of truth; the backtest <em>is</em> the live logic.</li>
+  <li><b>MQL5 should only be the bridge.</b> Two implementations drift and create an endless parity tax.</li>
+  <li><b>Weak modules should be removed.</b> Pruning laggards improved the whole book (Sharpe + drawdown).</li>
+  <li><b>Same-alpha duplication is dangerous.</b> Correlated modules all drought together — that's the tail risk.</li>
+  <li><b>Don't meddle with exits to control risk.</b> Use <em>size</em>; break-even/trailing/pauses kill the runners.</li>
+  <li><b>Live safety comes before scaling.</b> Demo-gate, mutex, reconcile, alerts — then tiny, then grow.</li>
+  <li><b>Weight by drawdown, never by return.</b> Drawdown is persistent signal; return is noise that overfits.</li>
+  <li><b>Honesty is a tool.</b> Driving a tempting +99R finding to an honest "no" is a win, not a failure.</li>
+</ol>
+
+<!-- ============================ 15 ============================ -->
+<h2 id="s15">15 · Final conclusion</h2>
+<p>We started by searching for profitable strategies. We evolved into building a serious, <b>Python-first CFD
+portfolio</b>. We discovered that many of our strategies were just variations of momentum and breakout — that
+<b>diversification means independent return drivers, not a longer list of setups</b>. We learned, repeatedly and
+the hard way, that <b>risk, correlation, broker execution, and software architecture matter more than fantasy
+backtest returns</b>.</p>
+<p>The book today is a pruned, drawdown-tuned set of mostly-momentum edges (gold and indices at the core)
+deliberately complemented by a few genuinely independent drivers — FX mean-reversion, a crude crash-hedge, a
+Friday calendar edge, a carry sleeve, and a market-neutral relative-value spread. In backtest it shows a
+~1.3 Sharpe, a profit factor around 1.35, and an honest worst-case drawdown near −48% over deep history.
+<b>Those are research results, not a live track record.</b></p>
+<p>The current, deliberate direction is settled and clear:</p>
+<div class="callout good big"><b>Python is the trading brain. MetaTrader 5 is only the MT5 execution bridge.</b>
+The edge is validated in research; the next milestone is proving it can trade live, reliably, on demo — small,
+safe, and reconciled — before a single dollar of real risk.</div>
+
+<div class="footer">
+  <p><b>Source files referenced:</b> <code>portfolio_report.txt</code>, <code>PROJECT_STATE.md</code>,
+  <code>reports/full_backtest_DEEP_2000_2026/REPORT.md</code>, <code>reports/combined_portfolio/</code>,
+  <code>CAPITAL_REQUIREMENTS.md</code>, <code>reports/broker_specs/</code>, <code>src/strategy/module_meta.py</code>,
+  <code>src/execution/</code>, <code>PORTFOLIO_EDGE_STRUCTURE.md</code>, and the project memory index.
+  All figures are drawn from these; compounding dollar curves are labelled as theoretical ceilings.</p>
+  <p>Generated 30 June 2026 · Demo stage · For internal and stakeholder use.</p>
+</div>
+
+</div>
+</body>
+</html>
