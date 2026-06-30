@@ -46,11 +46,63 @@ tiny-risk index shorts and the low-risk gold reclaim that pull the floor up.
 - The $20K "p90" figure only matters if you insist the *worst* module's *widest* trades also
   size perfectly — at $11K that already covers **91 % of all trades**.
 
-## Leverage / margin — not the binding constraint
+## Leverage — the *other* binding constraint (and why 1:30 breaks the book)
 
-With **1:500** (easily obtained on IC), peak-concurrent margin needs only **~$3.3K** — far below
-the lot-granularity floor, so margin never binds. (At a retail 1:30 cap, margin would force ~$55K;
-that's why 1:500 matters.) **Conclusion: the lot-granularity floor above is the real minimum.**
+The lot-granularity floor above assumes **high leverage** (1:500). At **low leverage,
+margin — not lot size — becomes the binding constraint**, and capital *cannot* fix it.
+
+**The key identity (spec- & currency-independent, so it holds on any broker):**
+> per-trade `notional / equity = (risk% / 100) × entry_px / stop_dist`
+>
+> The contract size and tick value **cancel** — so `notional/equity` is
+> **capital-independent**. Adding capital scales the positions too; the ratio
+> (and the margin requirement as a % of equity) does **not** change.
+
+Measured from the full 14,190-trade live book (`compute_margin.py`):
+
+> **Peak-concurrent exposure = 82.5× equity** (worst moment 2020-02-17, pre-COVID;
+> 27 positions open, 14 of them stacked gold-reclaim longs).
+
+Margin required to hold that peak, at each leverage:
+
+| Leverage | Margin at peak (% of equity) | Verdict |
+|---|---:|---|
+| **1:500** | **16.5%** | ✅ comfortable — margin never binds |
+| 1:200 | 41.2% | ✅ fits (tighter) |
+| 1:100 | 82.5% | ✅ fits, no buffer |
+| 1:50 | 165% | ❌ impossible |
+| **1:30** | **275%** | ❌ **impossible at ANY capital** |
+| 1:20 | 412% | ❌ impossible |
+
+At **1:30** the peak needs **2.75× the equity it's sized for** — so the full book
+**cannot run at 1:30 at any account size**. Even the single largest momentum trade
+(a tight-stop `US500_ORB_Long`) momentarily needs **34.7× notional = 116% of equity
+in margin at 1:30** → that one order alone gets rejected, at any balance. In practice
+1:30 makes the broker **silently reject new orders** once free margin hits zero (~36%
+of the book's peak) and **force-liquidate** in a clustering event — gutting the edge
+exactly when momentum clusters pay.
+
+### "How much capital for 1:30?" — the fund-big / size-small answer
+The only way to use 1:30 is to **deposit far more than the book is sized for**. To run
+the **full book** (sized at its $11K lot-floor) at 1:30 you must deposit
+`2.75 × $11K`:
+
+| Leverage | Margin multiple | Bare deposit (full book) | With −56% drought-DD buffer |
+|---|---:|---:|---:|
+| **1:30** | 2.75× sized-equity | **~$30K** | **~$55K** |
+| 1:20 | 4.12× sized-equity | ~$45K | ~$82K |
+
+(The old "~$55K for 1:30" estimate = 2.75 × the $20K perfectionist tier — consistent.)
+**$12K @ 1:30 fails twice over:** it only supports ~$4.4K of effective sizing —
+*below* the $11K lot-floor *and* margin-truncated.
+
+### Recommendation
+**Don't run this book at 1:30.** The $30–55K is a pure *tax* for low leverage — 3–5×
+the cash and ~3–5× diluted return-on-deposit, for zero strategy benefit. This is a
+tight-stop momentum book; it needs **leverage ≥ ~1:200 (1:500 ideal)**, which MEX
+Atlantic (offshore) offers. **At 1:500, $12K runs the entire book** (16.5% peak margin)
+and the **$11K lot-granularity floor is the real minimum.** Regenerate any of these
+numbers with `python reports/broker_specs/compute_margin.py`.
 
 ## Recommendation
 
