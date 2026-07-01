@@ -509,6 +509,31 @@ def usdchf_mr_stretch_short(allow_overlap: bool = True) -> list[dict]:
                "USDCHF_MR_StretchFade_Short", allow_overlap=allow_overlap)
 
 
+def build_wti_trades(allow_overlap: bool = False) -> list[dict]:
+    """WTI crude Donchian-55 breakdown SHORT (H1) — commodity-crash drought insurance.
+
+    LIVE-ONLY diversifier (NOT part of the golden-master pbf.main() book; validated
+    on Dukascopy deep history 2010-2026, not IC). The only diversifier to clear the
+    real-spread cost gate (PF 1.02) — pays in deflationary commodity crashes
+    (2014-16 oil crash, 2020), bleeds small in calm/up regimes. Deployed at 0.50%
+    (MODULE_RISK_PCT["WTI_Donchian55_Short"], magic 990023).
+
+    Signal — IDENTICAL to WTI_Donchian55_Short_EA + commodity_drought_hunt.py
+    ("don_break_S55" k2 RR2), and pbf.sim reproduces the validated fast_sim
+    (drought_hunt_helpers) exactly — see tests/test_wti_live_parity.py:
+        dlo55  = low.rolling(55).min().shift(1)   (55 closed H1 bars)
+        signal = H1 close < dlo55                 (breakdown short)
+        side=-1, stop = 2.0*ATR14 (simple-MA), target_r=2.0 (RR2), no timeout.
+    allow_overlap defaults False (one position at a time — matches the deployed EA).
+    """
+    sym = "WTI"
+    h = prep_h1(sym)
+    don_lo55 = h["low"].rolling(55).min().shift(1)
+    sig = h["close"] < don_lo55
+    return sim(h, sig, -1, lambda r: 2.0 * float(r["atr14"]), 2.0, 0, sym,
+               "WTI_Donchian55_Short", allow_overlap=allow_overlap)
+
+
 def usdjpy_long(allow_overlap: bool = True, use_filter: bool = False) -> list[dict]:
     sym = "USDJPY.a"
     h = prep_h1(sym)

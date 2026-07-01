@@ -39,6 +39,10 @@ BUILDERS = [
     # single-symbol MR modules (in pbf.main() @1096/1102; USDJPY_MR is CUT, stays out).
     lambda: pbf.eurusd_mr_dipfade_long(allow_overlap=True),
     lambda: pbf.usdchf_mr_stretch_short(allow_overlap=True),
+    # WTI crude Donchian-55 breakdown short — commodity-crash drought insurance.
+    # LIVE-ONLY (validated on Dukascopy deep history, NOT in the golden-master
+    # pbf.main() book); parity-proven vs the validated fast_sim + deployed EA.
+    lambda: pbf.build_wti_trades(),
 ]
 
 

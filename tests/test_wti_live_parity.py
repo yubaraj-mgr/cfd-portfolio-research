@@ -1,0 +1,111 @@
+"""
+WTI crude Donchian-55 short — live-engine wiring + parity guard.
+
+`pbf.build_wti_trades()` was added to `portfolio_live.BUILDERS` so the live Python
+engine actually trades the commodity-crash drought-insurance short (previously it
+was only an MQL5 EA / metadata, never emitted by evaluate()).
+
+Guards:
+  1. PARITY — build_wti_trades() (pbf.sim) reproduces the VALIDATED engine
+     (drought_hunt_helpers.fast_sim, the numpy sim the whole drought hunt was
+     scored on) EXACTLY on the deep Dukascopy WTI history: same trade count,
+     same entries/exits/stops/R. This is the same "don_break_S55 k2 RR2" config
+     the deployed WTI_Donchian55_Short_EA implements.
+  2. SIGNAL SHAPE — every trade is a short whose stop == 2*ATR14 at the signal bar.
+  3. LIVE WIRING — evaluate() emits a WTI_Donchian55_Short signal on the synthetic
+     forming bar when the last closed H1 bar breaks the 55-bar low.
+"""
+import pathlib
+import sys
+
+import numpy as np
+import pandas as pd
+import pytest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+sys.path.insert(0, str(ROOT / "research" / "dukascopy"))
+
+import portfolio_backtest_full as pbf
+from src.strategy import portfolio_live
+import drought_hunt_helpers as H   # the validated fast_sim engine
+
+DEEP = ROOT / "research" / "diversifier" / "commodity_deep_data"
+
+
+@pytest.fixture
+def deep_wti(monkeypatch):
+    """Point pbf's loaders at the deep Dukascopy WTI history."""
+    monkeypatch.setattr(pbf, "CANDLE_2018", DEEP)
+    monkeypatch.setattr(pbf, "SHORT_HUNT", DEEP)
+    monkeypatch.setattr(pbf, "BTC_DIR", DEEP)
+    return pbf.prep_h1("WTI")
+
+
+def test_build_wti_is_wired_into_live_builders():
+    """The live engine must actually call build_wti_trades()."""
+    src = pbf.build_wti_trades
+    # BUILDERS holds zero-arg lambdas; call each on a marker to see which fn it wraps.
+    names = [b.__code__.co_names for b in portfolio_live.BUILDERS]
+    assert any("build_wti_trades" in n for n in names), \
+        "build_wti_trades() is NOT in portfolio_live.BUILDERS — WTI would never trade live"
+
+
+def test_wti_parity_vs_validated_fast_sim(deep_wti):
+    h = deep_wti
+    # exact validated signal: close < 55-bar Donchian low (prior bars)
+    sig = (h["close"] < h["low"].rolling(55).min().shift(1)).values
+
+    mine = pbf.build_wti_trades()                          # pbf.sim path (the live path)
+    ref = H.fast_sim(h["open"].values, h["high"].values, h["low"].values,
+                     h["close"].values, h["atr14"].values, sig, h["dt"].values,
+                     -1, 2, 2.0, 0, "WTI", "WTI_Donchian55_Short")   # validated engine
+
+    assert len(mine) == len(ref) > 100, f"count {len(mine)} vs {len(ref)}"
+    for a, b in zip(mine, ref):
+        assert pd.Timestamp(a["entry_dt"]) == pd.Timestamp(b["entry_dt"])
+        assert a["side"] == b["side"] == "short"
+        assert abs(a["entry_px"] - b["entry_px"]) < 1e-9
+        assert abs(a["stop_dist"] - b["stop_dist"]) < 1e-9
+        assert abs(a["r"] - b["r"]) < 1e-9
+        assert a["reason"] == b["reason"]
+
+
+def test_wti_signal_shape(deep_wti):
+    h = deep_wti
+    trades = pbf.build_wti_trades()
+    for t in trades:
+        assert t["side"] == "short" and t["module"] == "WTI_Donchian55_Short"
+        # stop must be exactly 2.0 * ATR14 at the signal (pre-entry) bar
+        i = h.index[h["dt"] == pd.Timestamp(t["entry_dt"])]
+        assert len(i) == 1
+        atr_sig = float(h["atr14"].iloc[int(i[0]) - 1])
+        assert abs(t["stop_dist"] - 2.0 * atr_sig) < 1e-9
+
+
+def test_wti_emitted_by_evaluate(tmp_path):
+    """A last-closed bar that breaks the 55-bar low must produce a live WTI signal."""
+    n = 70
+    rows = []
+    base = pd.Timestamp("2024-01-01 00:00:00")
+    for k in range(n):
+        # flat channel: lows pinned at 79.5 so the Donchian-55 low == 79.5
+        o, hi, lo, cl = 80.0, 80.5, 79.5, 80.0
+        if k == n - 1:                       # last CLOSED bar breaks below 79.5
+            o, hi, lo, cl = 80.0, 80.0, 77.8, 78.0
+        rows.append((base + pd.Timedelta(hours=k), o, hi, lo, cl))
+    df = pd.DataFrame(rows, columns=["dt", "OPEN", "HIGH", "LOW", "CLOSE"])
+    df["DATE"] = df["dt"].dt.strftime("%Y.%m.%d")
+    df["TIME"] = df["dt"].dt.strftime("%H:%M:%S")
+    df[["DATE", "TIME", "OPEN", "HIGH", "LOW", "CLOSE"]].to_csv(tmp_path / "WTI_H1.csv", index=False)
+
+    sigs = portfolio_live.evaluate(tmp_path)
+    wti = [s for s in sigs if s["module"] == "WTI_Donchian55_Short"]
+    assert len(wti) == 1, f"expected 1 live WTI signal, got {len(wti)}: {sigs}"
+    s = wti[0]
+    assert s["symbol"] == "WTI" and s["side"] == "short"
+    assert s["stop_dist"] > 0 and s["sl_offset"] > 0 and s["tp_offset"] < 0   # short: SL above, TP below
+
+
+if __name__ == "__main__":
+    sys.exit(pytest.main([__file__, "-q"]))

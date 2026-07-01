@@ -29,7 +29,8 @@ $12K, 1:500, USD). Ran the WHOLE main book on BlackBull data vs the canonical ba
 - **Cost gate PASS**: re-costed BB ledger with BB's actual live spreads (2–6× wider than modeled on FX, but stops ~1 ATR)
   → PF only 1.62 → 1.58 (with comm) / 1.60 (Standard). Edge intact.
 - History depth limit: US500 BlackBull H1 only 2024-08+ (~1.8y, thin sample); others 2013–2019 starts (deep).
-- Carry swaps live-confirmed (AUDJPY/GBPJPY/USDCHF positive; NZDJPY/CADJPY drop); WTI min-lot 1.0 (crude dormant @ $12K).
+- Carry swaps live-confirmed (AUDJPY/GBPJPY/USDCHF positive; NZDJPY/CADJPY drop); WTI min-lot 1.0 but a MICRO 1-barrel
+  contract on BB → sizes fine at $12K, NOT dormant (corrected 2026-07-01, see the LIVE-VERIFIED FLOOR RE-RUN block below).
 - NEXT: demo run (`--mode demo`) to place first real demo orders + bank the live track record. Run on the laptop 24/5
   (Conservation Mode capped at 80% — VPS only needed for real money).
 
@@ -55,6 +56,32 @@ for the INDEX longs, and that is a broker min-lot limit, NOT the strategy.**
   "why am I standing aside" is explicit, e.g. `GATES | gold: DOWNTREND (longs off; close<EMA200 4016/EMA200 4353) |
   Nasdaq: uptrend armed | S&P: uptrend armed`. So the log shows BOTH reasons: the GATE line (trend) and the REJECT line
   (lot floor). Wired into `portfolio_engine.evaluate_and_act`; LOCAL/uncommitted; needs an engine restart to load.
+
+**🔧 LIVE-VERIFIED FLOOR RE-RUN (2026-07-01) — corrects the block above.** Ran the floor calc against LIVE BlackBull
+specs at the real equity ($12,034), not the stale Jun-28 `capital_floors.csv` (which used PRE-risk-tune weights).
+Scripts: scratchpad `blackbull_floors.py` (per-module %clean at live equity) + `wti_spec.py` (full WTI contract + real
+ATR stop). Findings that **supersede the framing above**:
+- **Book-wide: 93.1% of all trades size cleanly at $12,034** (→ $15K 95.1%, $20K 96.8%, $25K 98.0%). Close to the ~91%
+  estimate but computed on live BB tick values + the live risk-tuned `MODULE_RISK_PCT`.
+- **USTEC_NR7_Short is NOT the binder anymore.** The earlier note quoted a stale **0.05%**; the live risk-tuned map runs
+  it at **0.10%**, so its floor halved and it clears **92.5%** at $12K (only the widest-stop ~7.5% floor). The USTEC the
+  user saw rejected was one of that wide-stop tail, not a systematic block.
+- **The real capital-hogs are the two GOLD modules** — `XAUUSD_InsideBreakout` 70.7% clean, `XAUUSD_EMA20_Reclaim` 81.8%
+  — BUT both are **gated OFF by the D1 downtrend right now**, so moot. Caveat: those stops are from the ~$2K-gold
+  backtest era; at **$4K gold today the dollar-stops are ~2× bigger**, so the real gold floor is HIGHER than the table
+  shows — when gold flips bullish, ~20–30% of its trades will floor at $12K. That's the one genuine "want more capital"
+  item, and only when gold re-arms. Everything else (US500, FX, BTC, USTEC_reclaim/ORB) clears ~100%.
+- **WTI is NOT capital-dormant on BlackBull — the old "needs ~$50K" note was a bigger-contract assumption.** BB's WTI is a
+  **micro 1-barrel contract**: `trade_contract_size=1.0`, `$/pt/lot=$1.00`, `min_lot=1.0`, `margin≈$0.70/lot`. A live
+  Donchian-55 2×ATR14 stop = ~$1.08, so 1.0 lot risks ~$1 vs a $60 budget → sizes cleanly (budget wants ~55 lots).
+- **BUT WTI won't trade in the live Python engine regardless — it's NOT wired into `portfolio_live.evaluate()`.** The
+  `BUILDERS` list (portfolio_live.py:28-42) has no WTI signal generator (nor an ORB builder). WTI is in `MODULE_META`
+  (so its data is refreshed each bar) and has an MQL5 EA (deprecated track), but the Python BRAIN emits no WTI signal.
+  So the live single-symbol book actually traded = the 12 BUILDERS, a SUBSET of the backtest book (no WTI, no ORB).
+  → To make crude drought-insurance live in the Python engine: add a `build_wti_trades()` to BUILDERS + backtest-parity
+  it + re-baseline. NOT done (user's call). Same gap likely applies to the ORB indices modules.
+- **Still genuinely capital-gated at $12K:** `RV_Spread_XAUWTI` (~$22K, gold leg over the tight z-stop) and the
+  **GBPJPY carry leg** (0.06% rounds below 0.01 lot; other 4 carry pairs fill). These are the only true "$12K too small".
 
 **✅ BROKER-SYMBOL MAP — BUILT + LIVE-VERIFIED (2026-06-29).** `BROKER_SYMBOL_MAP` in `src/execution/live_config.py`
 (canonical `.a` → MEX `.ecn`/`US500`/`UT100`/`BTCUSD`/`USOUSD`); `to_broker()` applied INSIDE `mt5_client.py` at every
