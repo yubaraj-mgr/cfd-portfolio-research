@@ -14,6 +14,8 @@ No strategy code is modified — loaders are monkeypatched (data source + a
 synthetic bar) and restored afterwards.
 """
 
+import logging
+import traceback
 from pathlib import Path
 
 import pandas as pd
@@ -44,6 +46,27 @@ BUILDERS = [
     # pbf.main() book); parity-proven vs the validated fast_sim + deployed EA.
     lambda: pbf.build_wti_trades(),
 ]
+
+log = logging.getLogger(__name__)
+_builder_failures_alerted: set = set()   # dedupe: one alert per distinct failure per session
+
+
+def _report_builder_failure(exc):
+    """A strategy builder raised (usually a missing / stale data feed). Log it loudly and
+    send a ONE-TIME Telegram warning, so a strategy going dark is never silent again."""
+    tb = traceback.extract_tb(exc.__traceback__)
+    where = tb[-1].name if tb else "builder"          # deepest frame = the failing builder fn
+    log.error("BUILDER FAILED (%s) -> that strategy is SKIPPED this bar and NOT trading: %s: %s",
+              where, type(exc).__name__, exc, exc_info=True)
+    sig = f"{where}:{type(exc).__name__}"
+    if sig not in _builder_failures_alerted:
+        _builder_failures_alerted.add(sig)
+        try:
+            from src.execution import alerts
+            alerts.info(f"WARNING: live strategy builder '{where}' failed and is NOT trading "
+                        f"({type(exc).__name__}: {exc}). Check its data feed.")
+        except Exception:
+            pass
 
 
 def evaluate(data_dir, as_of=None):
@@ -89,7 +112,8 @@ def evaluate(data_dir, as_of=None):
         for build in BUILDERS:
             try:
                 trades = build()
-            except Exception:
+            except Exception as exc:      # keep the engine resilient, but NEVER silently
+                _report_builder_failure(exc)
                 trades = []
             for t in trades:
                 if t["module"] in CUT_MODULES:        # cut from the deployed book; don't trade live
