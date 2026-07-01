@@ -1,9 +1,12 @@
 """
 Position sizing — risk-based lot calculation from LIVE account equity.
 
-Mirrors the EA's LotByRisk / the backtest sizing convention: risk a fixed % of
-equity, derive lot size from the stop distance and the symbol's tick economics,
-and ALWAYS round the lot DOWN to the broker's volume step (conservative).
+Risk a fixed % of equity, derive lot size from the stop distance and the symbol's
+tick economics, then round to the NEAREST broker volume step (unbiased — round-down
+systematically under-risks, badly on coarse-step index symbols). A trade whose ideal
+lot is below the broker minimum is SKIPPED, never forced up to min lot (that oversizes
+the wide tail). NOTE: the deprecated MQL5 strategy EAs still round down — this Python
+live path is the source of truth (see architecture-python-brain-mql5-hands).
 """
 
 import math
@@ -37,14 +40,23 @@ def lot_by_risk(equity, risk_pct, stop_dist, tick_size, tick_value,
         return 0.0, "risk_per_lot<=0"
 
     raw_lot = risk_money / risk_per_lot
-    # round DOWN to the broker volume step
-    steps = math.floor(raw_lot / vol_step)
+
+    # SKIP if we can't even reach the broker minimum. We never force a too-wide-stop
+    # trade up to min lot — that oversizes the wildest setups and doubles gold's
+    # drawdown (tested & rejected). The wide tail stays skipped.
+    if raw_lot < vol_min:
+        return 0.0, (f"computed lot {raw_lot:.6f} below broker min {vol_min} "
+                     f"(risk_money={risk_money:.2f}, risk_per_lot={risk_per_lot:.6f})")
+
+    # For a tradeable trade, round to the NEAREST volume step (not down). Round-down
+    # systematically under-risks — worst on coarse-step symbols like the indices
+    # (0.10 step): a 0.158-lot ideal floored to 0.10 risks ~35% under target. Nearest
+    # is unbiased, so realized risk tracks the intended risk_pct. The wide tail is
+    # already skipped above, so this never over-bets it.
+    steps = math.floor(raw_lot / vol_step + 0.5)
     lot = steps * vol_step
     lot = min(lot, vol_max)
-    # guard floating point dust from the step multiply
-    lot = round(lot, 8)
-
-    if lot < vol_min:
-        return 0.0, (f"computed lot {raw_lot:.6f} rounds below broker min {vol_min} "
-                     f"(risk_money={risk_money:.2f}, risk_per_lot={risk_per_lot:.6f})")
+    lot = round(lot, 8)              # guard floating-point dust from the step multiply
+    if lot < vol_min:               # safety: a tradeable trade never rounds below min
+        lot = vol_min
     return lot, "ok"
