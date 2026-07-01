@@ -90,7 +90,7 @@ class SleeveManager:
             "magic":        magic,
             "comment":      comment[:31],
             "type_time":    self.c.mt5.ORDER_TIME_GTC,
-            "type_filling": self.c.mt5.ORDER_FILLING_IOC,
+            "type_filling": self.c.filling_mode_for(symbol),
         }
         r = self.c.send(req)
         ok = r.retcode == self.c.mt5.TRADE_RETCODE_DONE

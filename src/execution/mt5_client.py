@@ -123,6 +123,21 @@ class MT5Client:
             return []
         return [p for p in pos if p.magic in magic_set]
 
+    def filling_mode_for(self, symbol):
+        """Pick an order-filling mode the broker actually ALLOWS for this symbol.
+
+        SYMBOL_FILLING flags are a bitmask: 1=FOK, 2=IOC. Most instruments allow IOC,
+        but some (e.g. WTI on BlackBull) allow ONLY FOK — sending IOC there returns
+        retcode 10030 (Unsupported filling mode). Prefer IOC, fall back to FOK, then
+        RETURN. Accepts a canonical or broker symbol (symbol_info translates)."""
+        si = self.symbol_info(symbol)
+        fm = getattr(si, "filling_mode", 0)
+        if fm & 2:
+            return self.mt5.ORDER_FILLING_IOC
+        if fm & 1:
+            return self.mt5.ORDER_FILLING_FOK
+        return self.mt5.ORDER_FILLING_RETURN
+
     def send(self, request):
         # brain builds the request with a canonical symbol; translate to the broker.
         if "symbol" in request:
@@ -144,6 +159,6 @@ class MT5Client:
             "magic":        position.magic,
             "comment":      comment[:31],
             "type_time":    self.mt5.ORDER_TIME_GTC,
-            "type_filling": self.mt5.ORDER_FILLING_IOC,
+            "type_filling": self.filling_mode_for(position.symbol),
         }
         return self.send(req)

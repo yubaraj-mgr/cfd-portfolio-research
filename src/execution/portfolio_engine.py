@@ -157,7 +157,7 @@ class LivePortfolioEngine:
             "magic":        magic,
             "comment":      module[:31],
             "type_time":    self.c.mt5.ORDER_TIME_GTC,
-            "type_filling": self.c.mt5.ORDER_FILLING_IOC,
+            "type_filling": self.c.filling_mode_for(symbol),
         }
         r = self.c.send(req)
         self.log.info("ORDER_RESPONSE %s retcode=%s comment=%s order=%s price=%s",

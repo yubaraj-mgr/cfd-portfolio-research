@@ -169,7 +169,7 @@ class LiveEngine:
             "magic":        LC.MAGIC,
             "comment":      self.s.NAME[:31],
             "type_time":    mt5.ORDER_TIME_GTC,
-            "type_filling": mt5.ORDER_FILLING_IOC,
+            "type_filling": self.client.filling_mode_for(self.s.SYMBOL),
         }
 
     def _log_result(self, result):
