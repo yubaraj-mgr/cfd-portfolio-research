@@ -28,6 +28,12 @@ from config import PROJECT_ROOT as OUT_DIR
 
 # ─────────────────────────── BROKER COST DATA ─────────────────────────────────
 # From strategy_historical_spread_summary_fast.csv (7-day live sample)
+# XAUUSD RE-COSTED 2026-07-01: the old 0.09 was a 7-day liquid-hours sample that
+# UNDER-counted real gold spread. Measured against 429k BlackBull M5 bars
+# (2019-2026): median $0.19, p90 $0.25, p99 $0.33 — roughly flat across hours. Bumped
+# to the real median 0.19. The H1 gold edge is robust to it (Reclaim avgR 0.62->0.60,
+# PF 1.70; Breakout untouched); the higher cost only kills tight-stop / lower-TF gold.
+# See scratchpad gold_spread_sensitivity.py.
 SPREAD_PRICE = {
     "BTCUSD.a": 12.05,
     "USDJPY.a":  0.002,
@@ -35,7 +41,7 @@ SPREAD_PRICE = {
     "GBPJPY.a":  0.009,
     "US500.a":   0.41,
     "USTEC.a":   0.97,
-    "XAUUSD.a":  0.09,
+    "XAUUSD.a":  0.19,
     "EURUSD.a":  0.00003,   # 0.3 pip in price units (1 pip = 0.0001)
     "USDCHF.a":  0.00005,   # ~0.5 pip active-session raw spread
 }

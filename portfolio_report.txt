@@ -1,6 +1,6 @@
 ========================================================================
 PORTFOLIO BACKTEST — INSTITUTIONAL AUDIT
-Generated : 2026-06-30 19:24:30
+Generated : 2026-07-01 16:06:30
 Capital   : $3,000  |  Risk: per-strategy fixed (0.06-2.00%/trade)  |  Leverage: 1:500
 ========================================================================
 
@@ -8,34 +8,34 @@ Capital   : $3,000  |  Risk: per-strategy fixed (0.06-2.00%/trade)  |  Leverage:
   Period           : 2018-01-02 → 2026-06-19
   Total trades     : 15,449
   Win rate         : 27.2%
-  Profit factor    : 1.55
-  Sum R (net)      : 6331.89R
-  Average R (net)  : 0.4099R
-  Median R (net)   : -1.0160R
+  Profit factor    : 1.54
+  Sum R (net)      : 6256.09R
+  Average R (net)  : 0.4050R
+  Median R (net)   : -1.0220R
   Max closed DD    : -32.1%
   Worst loss streak: 70 consecutive
-  Final equity     : $82,889,260,339
-  Net profit       : $82,889,257,339
-  Total return     : 2762975244.6%
-  CAGR             : 658.4%  (8.5 yrs)
+  Final equity     : $76,828,213,354
+  Net profit       : $76,828,210,354
+  Total return     : 2560940345.1%
+  CAGR             : 651.6%  (8.5 yrs)
 
 ── REALISTIC CEILING (broker max-lot cap) ───────────────────────────
   The 'Final equity' above is fixed-fractional with NO size cap (the
   textbook fantasy — lots scale with equity forever). A real broker caps
   lots per order (IC vol_max), so past a point your size — and dollar
   growth — stops scaling and turns LINEAR. With IC's REAL max-lot applied:
-    Realistic final equity : $221,718,108
-    Realistic CAGR         : 276.4%  (8.5 yrs)
+    Realistic final equity : $215,754,280
+    Realistic CAGR         : 275.2%  (8.5 yrs)
     Realistic max DD       : -30.6%
-    Realism starts to bite : 2022-07-12  (capped curve >10% below fantasy)
-    (uncapped 'fantasy'    : $82,889,260,339)
+    Realism starts to bite : 2022-07-19  (capped curve >10% below fantasy)
+    (uncapped 'fantasy'    : $76,828,213,354)
   NOTE: broker HARD limit; real slippage bites earlier/lower. From $3,000 start — the capped number does NOT scale linearly with deposit.
 
 ── PER-STRATEGY RANKING (sorted by SumR) ────────────────────────────
                      Module   Symbol    N  WR%  AvgR   SumR   PF  MaxDD_R Verdict
-       XAUUSD_EMA20_Reclaim XAUUSD.a 3952 16.7 0.623 2460.3 1.74  -199.34   TRADE
+       XAUUSD_EMA20_Reclaim XAUUSD.a 3952 16.7 0.604 2387.5 1.70  -207.72   TRADE
       USTEC_D1EMA50_Reclaim  USTEC.a 2248 19.0 0.290  652.3 1.35   -80.28   TRADE
-      XAUUSD_InsideBreakout XAUUSD.a  484 28.7 1.292  625.3 2.80   -43.23   TRADE
+      XAUUSD_InsideBreakout XAUUSD.a  484 28.7 1.286  622.3 2.78   -43.49   TRADE
             US500_NR7_Short  US500.a 1073 23.5 0.368  394.8 1.46  -134.99   TRADE
             USTEC_NR7_Short  USTEC.a  959 17.8 0.403  386.5 1.48  -143.87   TRADE
                 USDJPY_Long USDJPY.a  666 45.5 0.426  283.7 1.84   -33.34   TRADE
@@ -57,7 +57,7 @@ USDCHF_MR_StretchFade_Short USDCHF.a  356 56.5 0.180   64.0 1.64   -11.86   TRAD
 
 ── PER-SYMBOL RESULTS ───────────────────────────────────────────────
   Symbol    N  WR%  AvgR   SumR   PF
-XAUUSD.a 4436 18.0 0.696 3085.6 1.84
+XAUUSD.a 4436 18.0 0.678 3009.8 1.80
  USTEC.a 4452 24.1 0.271 1207.7 1.35
  US500.a 2543 30.8 0.264  671.9 1.37
 USDJPY.a 1227 44.7 0.396  486.1 1.74
@@ -69,15 +69,15 @@ USDCHF.a  356 56.5 0.180   64.0 1.64
 
 ── YEAR-BY-YEAR BREAKDOWN ───────────────────────────────────────────
  Year    N  WR%   SumR   PF
- 2018  969 29.5  319.2 1.45
- 2019 1938 23.0  351.0 1.23
- 2020 2013 22.8  549.5 1.35
- 2021 1794 28.0  281.7 1.21
- 2022 1413 33.5  945.2 2.00
- 2023 2000 26.1  636.1 1.42
- 2024 2236 27.3 1095.9 1.66
- 2025 2183 30.1 1861.2 2.21
- 2026  903 28.0  292.3 1.45
+ 2018  969 29.5  319.0 1.45
+ 2019 1938 23.0  328.4 1.21
+ 2020 2013 22.8  537.1 1.34
+ 2021 1794 28.0  277.8 1.21
+ 2022 1413 33.5  940.0 1.99
+ 2023 2000 26.1  623.1 1.41
+ 2024 2236 27.3 1084.6 1.65
+ 2025 2183 30.1 1854.8 2.21
+ 2026  903 28.0  291.2 1.45
 
 ── COST / RISK STRESS TEST ($3,000 base) ────────────────────────────
  CostR  Risk%                    FinalEq  WR%   PF MaxDD%  CAGR%
@@ -114,7 +114,7 @@ USDCHF.a  356 56.5 0.180   64.0 1.64
   >48h   : 9.7%
 
 ── COST BREAKDOWN ───────────────────────────────────────────────────
-  Avg all-in cost : 0.0366R per trade
+  Avg all-in cost : 0.0416R per trade
     AUDJPY.a       : 0.0765R
     BTCUSD.a       : 0.0283R
     EURUSD.a       : 0.0563R
@@ -123,7 +123,7 @@ USDCHF.a  356 56.5 0.180   64.0 1.64
     USDCHF.a       : 0.0552R
     USDJPY.a       : 0.0511R
     USTEC.a        : 0.0307R
-    XAUUSD.a       : 0.0154R
+    XAUUSD.a       : 0.0325R
 
 ========================================================================
 END OF REPORT
