@@ -55,8 +55,15 @@ This book has killed ~15 edges that passed naive tests. Before touching ANY new 
   uniformly. Say this plainly when asked for more/less.
 
 ## Know the true numbers
-- Real drawdown (deep data): **~56% drought / ~72% full** — the deployed WTI hedge trims the drought
-  toward ~48%. Plan around ~55%, NOT the ~22-30% the 2018+ backtest shows.
+- **HONESTY RE-COST 2026-07-02** (external audit + fixes; `docs/FABLE5_DESK_AUDIT.md`): the sim
+  now exit-checks the ENTRY bar, fills gapped stops at the OPEN, and charges scale-free SWAP.
+  Return barely moved (root SumR ~4.9k, PF 1.41) — **the RISK was what was understated**: root
+  maxDD is **-38.5%, not -22%**. Deep 26yr honest: +4,274R (was +7,259R), PF 1.19, **the 2013-17
+  drought is NET NEGATIVE (-136wR, was +54.5wR) at today's swap rates**, drought DD -160wR
+  (was -74wR), **~9.8 years max underwater** (was 4.3). The old %-anchors (~56% drought / ~72%
+  full, WTI trimming toward ~48%) came from the optimistic ledger — treat them as FLOORS; honest
+  compounded %-equivalents are deeper and not yet recomputed. The RISK_SCALE=1.0 "accept the
+  drought for max growth" decision predates these numbers and NEEDS RE-CONFIRMING by the user.
 - Peak concurrent exposure = **82.5x equity** (capital-independent ratio). Run at **>= 1:200 (1:500
   ideal)**; 1:30 is impossible at any capital and silently guts the edge.
 - Sizing rounds to the **NEAREST** broker volume step (`src/execution/sizing.py`, `lot_by_risk`).

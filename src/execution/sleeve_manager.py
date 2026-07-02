@@ -155,6 +155,21 @@ class SleeveManager:
                 self._friday_entered[sym] = fri_date               # mark done (dry-run too)
 
     # ── Carry ─────────────────────────────────────────────────────────────────────
+    def _flag_warn(self, why):
+        """One-time Telegram when the carry regime flag is missing/stale/unreadable.
+        The fail-safe (carry OFF) is correct, but it used to happen SILENTLY — the
+        flag writer is an external scheduled script that can simply stop running
+        (audit MEDIUM-1). Log-only death of a sleeve is never acceptable."""
+        if getattr(self, "_flag_alerted", False):
+            return
+        self._flag_alerted = True
+        try:
+            alerts.info(f"WARNING: carry regime flag problem ({why}) — carry sleeve is "
+                        "failing safe to OFF. Check the crude_stress.flag writer "
+                        "(research/diversifier/crude_stress_flag.py scheduled task).")
+        except Exception:
+            pass
+
     def _carry_calm(self):
         """True only when the crude stress flag reads 0 (calm) AND is fresh. Any
         doubt (missing / stale / unparsable / stress) -> False = carry OFF, the
@@ -162,15 +177,18 @@ class SleeveManager:
         try:
             if not STRESS_FLAG.exists():
                 self.log.info("CARRY flag missing -> OFF (fail-safe)")
+                self._flag_warn("flag file missing")
                 return False
             age_d = (time.time() - os.path.getmtime(STRESS_FLAG)) / 86400.0
             if age_d > STRESS_STALE_DAYS:
                 self.log.info("CARRY flag stale (%.1fd) -> OFF (fail-safe)", age_d)
+                self._flag_warn(f"flag stale {age_d:.1f} days")
                 return False
             state = int(STRESS_FLAG.read_text().strip().split()[0])
             return state == 0
         except Exception as e:  # noqa: BLE001
             self.log.info("CARRY flag unreadable (%s) -> OFF (fail-safe)", e)
+            self._flag_warn(f"flag unreadable: {e}")
             return False
 
     def carry(self):
@@ -184,7 +202,20 @@ class SleeveManager:
                 self._close(p, "carry_stress_flatten")
             return
 
-        for pair in CARRY["pairs"]:                                # calm -> hold the 5 longs
+        # Close positions whose pair was DE-LISTED from CARRY["pairs"] (audit
+        # MEDIUM-1): the open loop below only OPENS listed pairs — when NZDJPY/
+        # CADJPY were dropped (negative BlackBull swap, 2026-07-02) their open
+        # positions lingered, paying swap until a stress event. Ticket-based so
+        # no broker-symbol mapping is needed.
+        allowed_tickets = set()
+        for pair in CARRY["pairs"]:
+            for pos in self.c.positions(pair, magic):
+                allowed_tickets.add(pos.ticket)
+        for p in open_pos:
+            if p.ticket not in allowed_tickets:
+                self._close(p, "carry_delisted_pair")
+
+        for pair in CARRY["pairs"]:                                # calm -> hold the listed longs
             if self.c.positions(pair, magic):
                 continue
             atr = atr14_last(self.c.closed_bars(pair, self.c.tf_d1(), 20))

@@ -117,6 +117,60 @@ def closed(mode, symbol, module, reason=""):
     return _send_plain("\n".join(lines))
 
 
+# Win/loss GIFs (swap freely): override via .env WIN_GIF_URLS / LOSS_GIF_URLS
+# (comma-separated Giphy/Tenor .gif URLs). Best-effort — a broken URL never blocks the
+# text alert. Multiple entries rotate by ticket so it's not the same clip every time.
+_DEFAULT_WIN_GIFS = (
+    "https://media.giphy.com/media/g9582DNuQppxC/giphy.gif,"       # money rain
+    "https://media.giphy.com/media/26u4cqiYI30juCOGY/giphy.gif"    # celebration
+)
+_DEFAULT_LOSS_GIFS = (
+    "https://media.giphy.com/media/l2JhpjWPccQhsAMfu/giphy.gif,"   # sad
+    "https://media.giphy.com/media/3oEjHV0z8S7WM4MwnK/giphy.gif"   # facepalm
+)
+
+
+def _gifs(kind):
+    key = "WIN_GIF_URLS" if kind == "tp" else "LOSS_GIF_URLS"
+    default = _DEFAULT_WIN_GIFS if kind == "tp" else _DEFAULT_LOSS_GIFS
+    raw = None
+    if _notify is not None:
+        try:
+            raw = _notify._cfg(key)
+        except Exception:
+            raw = None
+    return [u.strip() for u in (raw or default).split(",") if u.strip()]
+
+
+def sltp_hit(mode, symbol, module, kind, *, pnl_usd, r_mult, entry, close, ticket=0):
+    """A broker-side SL/TP (or margin stop-out) close alert — the win/loss ping.
+    kind: 'tp' (win) | 'sl' (loss) | 'so' (margin stop-out). Rich emoji text is sent
+    FIRST (guaranteed), then a best-effort GIF (pure garnish; failure is swallowed)."""
+    d = _desc(module)
+    tail = d if d else module
+    if kind == "tp":
+        head = "\U0001F3AF\U0001F7E2\U0001F4B0  TAKE PROFIT HIT  \U0001F4B0\U0001F7E2\U0001F3AF"
+        verdict = f"✅ WIN  +{r_mult:.2f}R   (+${pnl_usd:,.2f})"
+    elif kind == "so":
+        head = "\U0001F6A8\U0001F6A8  MARGIN STOP-OUT  \U0001F6A8\U0001F6A8"
+        verdict = f"❌ {r_mult:.2f}R   (${pnl_usd:,.2f})"
+    else:
+        head = "\U0001F6D1\U0001F534  STOP LOSS HIT  \U0001F534\U0001F6D1"
+        verdict = f"❌ LOSS  {r_mult:.2f}R   (${pnl_usd:,.2f})"
+    lines = [head, f"{symbol}  ·  {tail}", "", verdict,
+             f"entry {_fmt(entry)} -> close {_fmt(close)}", _tag(mode)]
+    ok = _send_plain("\n".join(lines))
+    # best-effort GIF (never blocks trading, never masks the text alert above)
+    if _notify is not None:
+        try:
+            gifs = _gifs("tp" if kind == "tp" else "sl")
+            if gifs:
+                _notify.send_animation(gifs[int(ticket) % len(gifs)])
+        except Exception as e:                              # pragma: no cover
+            _log.debug("gif suppressed: %s", e)
+    return ok
+
+
 def failed(mode, module, retcode, comment=""):
     """An order-rejected alert (e.g. retcode 10027 = AutoTrading disabled)."""
     lines = [f"❗ ORDER FAILED  ·  {module}", f"retcode {retcode}"]

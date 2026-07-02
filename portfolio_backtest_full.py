@@ -45,6 +45,34 @@ SPREAD_PRICE = {
     "EURUSD.a":  0.00003,   # 0.3 pip in price units (1 pip = 0.0001)
     "USDCHF.a":  0.00005,   # ~0.5 pip active-session raw spread
 }
+# AUDIT FIX 2026-07-02 (HIGH-2): overnight SWAP was never modeled — at current rates
+# it eats a large share of gold-long P&L (winners avg 12 nights held). Modeled as a
+# FRACTION OF PRICE per calendar night, (long, short), SIGNED as the broker pays it:
+# negative = you PAY, positive = you RECEIVE. Swap is interest on NOTIONAL, so it
+# must scale with price — a fixed price-units convention (first attempt) overcharged
+# 2005 gold ($400, tiny stops) ~9x and even 2018 gold ~3x; caught by falsification
+# before baseline 8. Charged as nights x frac x entry_px / stop_dist; calendar
+# nights x nightly-frac is already unbiased for the broker's 7-units-per-week
+# schedule (5 rollovers, Wed 3x) — no extra weekly factor (a 7/5 factor on top was
+# a 1.4x double-count, caught by adversarial review the same day).
+# Snapshot of live BlackBull specs / prices 2026-07-02 (mode-1: points*point/mid;
+# mode-5: currency/vpp/mid). Forward-looking model: today's RATE LEVEL applied to
+# history (in ZIRP years the true drag was smaller). Sanity (%/yr long): gold -5.7,
+# NAS100 -7.6, EURUSD -2.3, JPY-pair longs +1.2..+1.8 (carry), BTC -9.2.
+# NOTE: US500 reads implausibly cheap (-0.3%/yr) vs NAS100 (-7.6%/yr) — broker's
+# stated mode taken at face value; index modules are mostly intraday so impact ~0.
+SWAP_FRAC_NIGHT = {
+    "EURUSD.a": (-6.399e-05, +1.578e-05),
+    "USDCHF.a": (+5.794e-05, -1.393e-04),
+    "USDJPY.a": (+3.809e-05, -1.031e-04),
+    "AUDJPY.a": (+4.805e-05, -1.191e-04),
+    "GBPJPY.a": (+3.346e-05, -1.041e-04),
+    "XAUUSD.a": (-1.572e-04, +6.074e-05),
+    "US500.a":  (-8.243e-06, +1.574e-06),
+    "USTEC.a":  (-2.080e-04, +3.971e-05),
+    "BTCUSD.a": (-2.515e-04, -1.078e-04),
+    "WTI":      (-3.581e-05, -7.073e-05),
+}
 TICK_SIZE = {
     "BTCUSD.a": 0.01, "USDJPY.a": 0.001, "AUDJPY.a": 0.001,
     "GBPJPY.a": 0.001, "US500.a": 0.01, "USTEC.a": 0.01, "XAUUSD.a": 0.01,
@@ -219,6 +247,33 @@ def sim(h: pd.DataFrame, signal: pd.Series, side: int,
     open_positions: list[dict] = []
     last_entry_day = None
 
+    def _exit_check(p, row, bars_held, allow_timeout=True):
+        """Exit decision for position p on this bar. AUDIT FIXES 2026-07-02:
+        GAP-AWARE fills — a bar that OPENS beyond the stop fills at the OPEN, not
+        at the stop price (1,608 historical SL exits gapped through the stop; the
+        old exact-stop fill hid ~-1,199R of real loss, worst single case -22.4R
+        booked as -1R). Symmetrically, an open beyond the target fills at the open
+        (favorable). Intrabar both-hit stays SL-first (conservative, unchanged)."""
+        hi, lo, o = float(row["high"]), float(row["low"]), float(row["open"])
+        if side == 1:
+            gap_sl, gap_tp = o <= p["sl"], o >= p["tp"]
+            hit_sl, hit_tp = lo <= p["sl"], hi >= p["tp"]
+        else:
+            gap_sl, gap_tp = o >= p["sl"], o <= p["tp"]
+            hit_sl, hit_tp = hi >= p["sl"], lo <= p["tp"]
+        if gap_sl:                      # opened through the stop -> real fill = open
+            return o, (o - p["entry_px"]) / p["stop_dist"] * side, "SL"
+        if gap_tp:                      # opened through the target -> filled at open
+            return o, (o - p["entry_px"]) / p["stop_dist"] * side, "TP"
+        if hit_sl:                      # intrabar; both-hit = SL-first (conservative)
+            return p["sl"], -1.0, "SL"
+        if hit_tp:
+            return p["tp"], float(target_r), "TP"
+        if allow_timeout and (max_hold > 0) and (bars_held >= max_hold):
+            c = float(row["close"])
+            return c, (c - p["entry_px"]) / p["stop_dist"] * side, "TIMEOUT"
+        return None
+
     for i in range(1, len(h)):
         row     = h.iloc[i]       # current bar (where price moves)
         sig_row = h.iloc[i - 1]  # closed bar that generated the signal
@@ -226,34 +281,12 @@ def sim(h: pd.DataFrame, signal: pd.Series, side: int,
         # ── 1. Manage open positions ──────────────────────────────────────────
         still_open = []
         for p in open_positions:
-            hi = float(row["high"])
-            lo = float(row["low"])
-
-            if side == 1:
-                hit_sl = lo <= p["sl"]
-                hit_tp = hi >= p["tp"]
-            else:
-                hit_sl = hi >= p["sl"]
-                hit_tp = lo <= p["tp"]
-
             bars_held = i - p["entry_i"]
-            timeout   = (max_hold > 0) and (bars_held >= max_hold)
-
-            if hit_sl and hit_tp:
-                # Both hit same bar — assume SL hit first (conservative)
-                r_val, exit_px, reason = -1.0, p["sl"], "SL"
-            elif hit_sl:
-                r_val, exit_px, reason = -1.0, p["sl"], "SL"
-            elif hit_tp:
-                r_val, exit_px, reason = float(target_r), p["tp"], "TP"
-            elif timeout:
-                exit_px = float(row["close"])
-                r_val   = (exit_px - p["entry_px"]) / p["stop_dist"] * side
-                reason  = "TIMEOUT"
-            else:
+            ex = _exit_check(p, row, bars_held)
+            if ex is None:
                 still_open.append(p)
                 continue
-
+            exit_px, r_val, reason = ex
             p.update(exit_dt=row["dt"], exit_px=exit_px, r=r_val,
                      reason=reason, hold_h=bars_held)
             trades.append(p.copy())
@@ -290,7 +323,21 @@ def sim(h: pd.DataFrame, signal: pd.Series, side: int,
             exit_dt=None, exit_px=None, r=None,
             reason=None, hold_h=None,
         )
-        open_positions.append(pos)
+        # ENTRY-BAR EXIT CHECK (audit CRITICAL-1, 2026-07-02): the entry bar's own
+        # high/low can hit the stop or target within the entry hour — the old sim
+        # only started exit checks on the NEXT bar, so 10.3% of trades that touched
+        # their SL on the entry bar were booked optimistically (~-1,010R phantom
+        # P&L under this sim's own SL-first convention). Entry is at this bar's
+        # open, so SL/TP (derived from that open) can only be hit intrabar here,
+        # never gapped. A same-bar exit holds 0 full bars.
+        ex = _exit_check(pos, row, 0, allow_timeout=False)
+        if ex is not None:
+            exit_px, r_val, reason = ex
+            pos.update(exit_dt=row["dt"], exit_px=exit_px, r=r_val,
+                       reason=reason, hold_h=0)
+            trades.append(pos.copy())
+        else:
+            open_positions.append(pos)
         if one_per_day:
             last_entry_day = row["dt"].date()
 
@@ -853,6 +900,21 @@ def apply_costs(trades: list[dict], cost_r_override: float | None = None) -> lis
             c = cost_r_override
         else:
             c = cost_in_r(t["symbol"], float(t["stop_dist"])) if t["stop_dist"] > 0 else 0.0
+            # AUDIT FIX 2026-07-02 (HIGH-2): overnight swap, in R. Scale-free:
+            # nights x (fraction-of-price per night) x entry_px / stop_dist —
+            # swap is interest on notional, so it scales with the trade's own
+            # price level (works for 2005 gold and 2026 gold alike). Calendar
+            # nights x nightly frac is already unbiased (see SWAP_FRAC_NIGHT).
+            # Signed: negative broker swap -> positive cost; positive swap
+            # (JPY-pair longs, gold/index shorts) -> credit. pd.notna guards
+            # None AND NaT exit_dt (research scripts feed partial ledgers).
+            sw = SWAP_FRAC_NIGHT.get(t["symbol"])
+            if sw is not None and t["stop_dist"] > 0 and pd.notna(t.get("exit_dt")):
+                nights = (pd.Timestamp(t["exit_dt"]).normalize()
+                          - pd.Timestamp(t["entry_dt"]).normalize()).days
+                if nights > 0:
+                    frac = sw[0] if t["side"] == "long" else sw[1]
+                    c += -(nights * frac * float(t["entry_px"])) / float(t["stop_dist"])
         t["cost_r"]  = c
         t["r_net"]   = (t["r"] - c) if t["r"] is not None else None
         t["r_gross"] = t["r"]
@@ -889,9 +951,12 @@ def portfolio_equity(trades_df: pd.DataFrame, initial_equity: float,
     records = trades_df.reset_index(drop=True)
     events = []
     for i, row in records.iterrows():
-        events.append((row["entry_dt"], 0, "entry", i))  # 0 = exits sort before entries at same tick
+        # ENTRIES (0) sort BEFORE exits (1) at the same timestamp — REQUIRED for
+        # the honest sim's same-bar hold_h=0 trades (entry_dt == exit_dt): the
+        # entry must book its equity_at_entry before its own exit consumes it.
+        # (The old comment here claimed the opposite ordering — audit 2026-07-02.)
+        events.append((row["entry_dt"], 0, "entry", i))
         events.append((row["exit_dt"],  1, "exit",  i))
-    # Sort: by time, then exits (0) before entries (1) at same timestamp
     events.sort(key=lambda x: (x[0], x[1]))
 
     equity = initial_equity

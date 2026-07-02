@@ -56,6 +56,30 @@ def send(text, parse_mode="Markdown"):
     return r.ok
 
 
+def send_animation(animation, caption=None, parse_mode="Markdown"):
+    """Send a GIF/animation (a URL Telegram fetches, or a file_id) with an optional
+    caption. Best-effort: any failure returns False and never raises, so a broken GIF
+    URL can NEVER swallow the text alert that was already sent separately."""
+    token = _cfg("TELEGRAM_BOT_TOKEN")
+    chat = _cfg("TELEGRAM_CHAT_ID")
+    if not token or not chat or not animation:
+        return False
+    url = f"https://api.telegram.org/bot{token}/sendAnimation"
+    payload = {"chat_id": chat, "animation": animation}
+    if caption:
+        payload["caption"] = caption
+        if parse_mode:
+            payload["parse_mode"] = parse_mode
+    try:
+        r = requests.post(url, json=payload, timeout=20)
+        if not r.ok and parse_mode and caption:            # markup choked -> retry plain
+            payload.pop("parse_mode", None)
+            r = requests.post(url, json=payload, timeout=20)
+        return r.ok
+    except Exception:                                       # network/timeout: never break
+        return False
+
+
 def trade_alert(symbol, module, side, entry=None, sl=None, tp=None, rr=None, note=""):
     """Format + send a structured trade alert."""
     arrow = "🟢 LONG" if str(side).lower().startswith("l") else "🔴 SHORT"

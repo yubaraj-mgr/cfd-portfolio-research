@@ -44,6 +44,14 @@ SYMBOLS = sorted({meta[0] for meta in MODULE_META.values() if "/" not in meta[0]
 H4_SYMBOLS = ["BTCUSD.a"]
 LIVE_DIR = config.PROJECT_ROOT / "data" / "mt5_live"
 
+# Bar-close gate symbols (AUDIT FIX 2026-07-02, HIGH-1). The loop used to wake on
+# EURUSD H1 closes ONLY — FX is closed Sat/Sun, so BTC weekend signals (19% of BTC
+# entries in the backtest, and BTC_H4PDH2_Short is the book's largest single risk)
+# could NEVER fire live. Now any gate symbol's new H1 close triggers evaluation;
+# evaluate_and_act() skips per-symbol stale bars so closed markets can't re-fire
+# Friday's signals.
+GATE_SYMBOLS = ["EURUSD.a", "BTCUSD.a"]
+
 
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
@@ -56,8 +64,18 @@ class LivePortfolioEngine:
         self.h1_bars, self.d1_bars, self.h4_bars = h1_bars, d1_bars, h4_bars
         self.send_orders = (mode == "demo")
         self.last_bar = None
-        self._peak_eq = None        # equity high-water mark for drawdown alerts
         self._dd_band = 0           # highest 10%-drawdown band already alerted
+        self._tracked = None        # {ticket: snapshot} of open positions, for SL/TP-close detection
+        self._rogue_alerted = set() # tickets already alarmed as NOT-ours (zombie EA / manual)
+        self._last_acted = {}       # symbol -> last H1 bar acted on (stale-bar dedupe, weekends)
+        self._hb_path = config.PROJECT_ROOT / "logs" / "engine_heartbeat.txt"
+        self._peak_path = config.PROJECT_ROOT / "logs" / "equity_peak.txt"
+        # Equity high-water mark for drawdown alerts — PERSISTED across restarts
+        # (audit LOW: a restart used to reset the peak and silence DD-band alerts).
+        try:
+            self._peak_eq = float(self._peak_path.read_text().strip())
+        except (OSError, ValueError):
+            self._peak_eq = None
         self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode)
 
     # ── helpers ───────────────────────────────────────────────────────────────────
@@ -86,6 +104,37 @@ class LivePortfolioEngine:
             self.log.info("   open %s %s vol=%s magic=%s module=%s",
                           p.symbol, "BUY" if p.type == 0 else "SELL", p.volume,
                           p.magic, MAGIC_MODULE.get(p.magic, "?"))
+        self._check_rogue()
+
+    def _beat(self):
+        """Touch the heartbeat file every cycle. The external watchdog
+        (tools/watchdog.py, Windows Scheduled Task) alerts + relaunches when this
+        goes stale — the engine has died silently before with positions open
+        (audit CRITICAL-4)."""
+        try:
+            self._hb_path.write_text(str(int(time.time())))
+        except OSError:
+            self.log.debug("heartbeat write failed", exc_info=True)
+
+    def _check_rogue(self):
+        """Alarm on ANY open position this engine does not own (audit HIGH-4: a
+        deprecated EA, magic 26062033, traded unnoticed on 2026-07-02 while the
+        engine was down). One Telegram per ticket."""
+        try:
+            allpos = self.c.mt5.positions_get() or ()
+        except Exception:
+            return
+        for p in allpos:
+            if p.magic in OUR_MAGICS or p.ticket in self._rogue_alerted:
+                continue
+            self._rogue_alerted.add(p.ticket)
+            side = "BUY" if p.type == 0 else "SELL"
+            self.log.error("ROGUE POSITION: %s %s vol=%s magic=%s ticket=%s -- NOT this engine's",
+                           p.symbol, side, p.volume, p.magic, p.ticket)
+            alerts.info(f"ROGUE POSITION DETECTED: {p.symbol} {side} vol={p.volume} "
+                        f"magic={p.magic} (ticket {p.ticket}). Not opened by the Python "
+                        f"engine — a leftover EA or manual trade is live. Close it and "
+                        f"remove any EA still attached to a chart.")
 
     # ── management ────────────────────────────────────────────────────────────────
     def manage_timeouts(self):
@@ -106,6 +155,55 @@ class LivePortfolioEngine:
                 if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
                     alerts.closed(self.mode, p.symbol, module, reason=f"timeout {held_h:.0f}h")
 
+    # ── SL / TP win-loss alerts ───────────────────────────────────────────────────────
+    @staticmethod
+    def _snap(p):
+        return {"symbol": p.symbol, "module": MAGIC_MODULE.get(p.magic, "?"),
+                "entry": float(p.price_open), "sl": float(p.sl), "tp": float(p.tp),
+                "side": "long" if p.type == 0 else "short"}
+
+    def _detect_closes(self):
+        """Notice positions the BROKER closed (SL / TP / margin stop-out) between polls
+        and fire a win/loss alert. Engine-initiated closes (timeout / sleeve / manual)
+        carry reason CLIENT/EXPERT and are skipped here -- their own paths already alert,
+        so there is no double-ping."""
+        try:
+            cur = {p.ticket: p for p in self.c.our_positions(OUR_MAGICS)}
+        except Exception:
+            return
+        if self._tracked is None:                    # first cycle -> seed, never alert pre-existing
+            self._tracked = {t: self._snap(p) for t, p in cur.items()}
+            return
+        mt5 = self.c.mt5
+        R_SL = getattr(mt5, "DEAL_REASON_SL", 4)
+        R_TP = getattr(mt5, "DEAL_REASON_TP", 5)
+        R_SO = getattr(mt5, "DEAL_REASON_SO", 6)
+        OUT = getattr(mt5, "DEAL_ENTRY_OUT", 1)
+        for t in [t for t in self._tracked if t not in cur]:
+            snap = self._tracked[t]
+            try:
+                deals = mt5.history_deals_get(position=t) or ()
+                out = [d for d in deals if d.entry == OUT]
+                if not out:
+                    continue
+                reason = getattr(out[-1], "reason", None)
+                kind = ("sl" if reason == R_SL else "tp" if reason == R_TP
+                        else "so" if reason == R_SO else None)
+                if kind is None:                     # timeout/sleeve/manual -> not a broker SL/TP
+                    continue
+                close_px = float(out[-1].price)
+                pnl = sum(float(d.profit) + float(d.swap) + float(d.commission) for d in out)
+                risk = abs(snap["entry"] - snap["sl"])
+                r = (((close_px - snap["entry"]) if snap["side"] == "long"
+                      else (snap["entry"] - close_px)) / risk) if risk else 0.0
+                alerts.sltp_hit(self.mode, snap["symbol"], snap["module"], kind,
+                                pnl_usd=pnl, r_mult=r, entry=snap["entry"], close=close_px, ticket=t)
+                self.log.info("CLOSE_DETECTED %s %s kind=%s r=%.2f pnl=%.2f ticket=%s",
+                              snap["module"], snap["symbol"], kind, r, pnl, t)
+            except Exception:
+                self.log.debug("close-detect failed for ticket %s", t, exc_info=True)
+        self._tracked = {t: self._snap(p) for t, p in cur.items()}
+
     # ── signals -> orders ────────────────────────────────────────────────────────────
     def evaluate_and_act(self):
         signals = portfolio_live.evaluate(LIVE_DIR)
@@ -113,8 +211,26 @@ class LivePortfolioEngine:
         gates = market_gates.gate_summary(LIVE_DIR)
         if gates:
             self.log.info(gates)
+        # STALE-BAR DEDUPE (audit HIGH-1): the loop now wakes on ANY gate symbol's
+        # new bar (incl. BTC on weekends), so a closed market re-presents its last
+        # Friday signal on every weekend evaluation. Act only when the signal
+        # symbol's OWN latest closed H1 has advanced since we last acted on it —
+        # all signals for a symbol share one bar, so skip/record per symbol.
+        by_sym = {}
         for s in signals:
-            self.try_order(s)
+            by_sym.setdefault(s["symbol"], []).append(s)
+        for sym, sigs in by_sym.items():
+            try:
+                cur = self.c.closed_bars(sym, self.c.tf_h1(), 1)["dt"].iloc[-1]
+            except Exception:
+                cur = None
+            if cur is not None and self._last_acted.get(sym) == cur:
+                self.log.info("SKIP_STALE %s: bar %s already acted on", sym, cur)
+                continue
+            for s in sigs:
+                self.try_order(s)
+            if cur is not None:
+                self._last_acted[sym] = cur
 
     def try_order(self, s):
         module = s["module"]
@@ -188,6 +304,10 @@ class LivePortfolioEngine:
             return
         if self._peak_eq is None or eq > self._peak_eq:
             self._peak_eq = eq
+            try:                                  # persist across restarts (audit LOW)
+                self._peak_path.write_text(f"{eq:.2f}")
+            except OSError:
+                pass
             return
         dd = (self._peak_eq - eq) / self._peak_eq * 100.0
         band = int(dd // 10) * 10
@@ -199,9 +319,11 @@ class LivePortfolioEngine:
     def run_once(self):
         self.reconcile()
         self._startup_ping()
+        self._beat()
+        self._detect_closes()       # seed tracked positions (no alert on first pass)
         self.manage_timeouts()
-        self.last_bar = self.latest_closed_h1()
-        self.log.info("evaluating current bar %s", self.last_bar)
+        self.last_bar = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
+        self.log.info("evaluating current bars %s", self.last_bar)
         self.refresh()
         self.evaluate_and_act()
         self.sleeves.run()
@@ -213,16 +335,21 @@ class LivePortfolioEngine:
                       "open positions are left intact.", self.poll, self.mode)
         while True:
             try:
+                self._beat()                # dead-man heartbeat for the external watchdog
+                self._detect_closes()       # broker SL/TP -> win/loss alert (before we mutate positions)
+                self._check_rogue()         # zombie-EA / manual-position alarm
                 self.manage_timeouts()
                 self._check_drawdown()
-                t = self.latest_closed_h1()
+                t = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
                 if self.last_bar is None:
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
-                    self.log.info("baseline bar %s set; waiting for the next close to act", t)
+                    self.log.info("baseline bars set %s; waiting for the next close to act", t)
                 elif t != self.last_bar:
+                    changed = [g for g in GATE_SYMBOLS if t.get(g) != self.last_bar.get(g)]
                     self.last_bar = t
-                    self.log.info("new H1 bar closed: %s", t)
+                    self.log.info("new H1 bar closed: %s",
+                                  {g: str(t[g]) for g in changed})
                     self.refresh()
                     self.evaluate_and_act()
                     self.sleeves.run()

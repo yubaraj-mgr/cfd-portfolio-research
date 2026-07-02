@@ -53,32 +53,46 @@ def families(df):
 
 
 def fast_sim(o, h, l, c, atr, sig, dt, side, k, target_r, max_hold, symbol, module):
-    """numpy pbf.sim for allow_overlap=False/one_per_day=False. PARITY-VALIDATED."""
+    """numpy pbf.sim for allow_overlap=False/one_per_day=False. PARITY-VALIDATED.
+    2026-07-02 HONEST-EXIT PORT (audit fixes, see docs/FABLE5_DESK_AUDIT.md): the
+    same entry-bar exit check + gap-aware fills that landed in pbf.sim() were
+    ported here so this reference engine stays in parity with the live path."""
     n = len(c); trades = []; i = 1; pos = None
+
+    def _exit(pos, i, bars_held, allow_timeout=True):
+        hi, lo, op = h[i], l[i], o[i]
+        if side == 1:
+            gap_sl, gap_tp = op <= pos["sl"], op >= pos["tp"]
+            hit_sl, hit_tp = lo <= pos["sl"], hi >= pos["tp"]
+        else:
+            gap_sl, gap_tp = op >= pos["sl"], op <= pos["tp"]
+            hit_sl, hit_tp = hi >= pos["sl"], lo <= pos["tp"]
+        if gap_sl:                       # opened through the stop -> fill at open
+            return float(op), (float(op) - pos["entry_px"]) / pos["stop_dist"] * side, "SL"
+        if gap_tp:                       # opened through the target -> fill at open
+            return float(op), (float(op) - pos["entry_px"]) / pos["stop_dist"] * side, "TP"
+        if hit_sl:                       # both-hit intrabar = SL-first (conservative)
+            return pos["sl"], -1.0, "SL"
+        if hit_tp:
+            return pos["tp"], float(target_r), "TP"
+        if allow_timeout and (max_hold > 0) and (bars_held >= max_hold):
+            return float(c[i]), (float(c[i]) - pos["entry_px"]) / pos["stop_dist"] * side, "TIMEOUT"
+        return None
+
+    def _record(pos, i, expx, r, reason, bars_held):
+        trades.append(dict(symbol=symbol, module=module,
+                           side="long" if side == 1 else "short",
+                           entry_dt=pos["entry_dt"], exit_dt=dt[i],
+                           entry_px=pos["entry_px"], exit_px=expx,
+                           stop_dist=pos["stop_dist"], r=r, reason=reason, hold_h=bars_held))
+
     while i < n:
         if pos is not None:
-            hi = h[i]; lo = l[i]
-            if side == 1:
-                hit_sl = lo <= pos["sl"]; hit_tp = hi >= pos["tp"]
-            else:
-                hit_sl = hi >= pos["sl"]; hit_tp = lo <= pos["tp"]
             bars_held = i - pos["entry_i"]
-            timeout = (max_hold > 0) and (bars_held >= max_hold)
-            exited = True
-            if hit_sl:
-                r = -1.0; expx = pos["sl"]; reason = "SL"
-            elif hit_tp:
-                r = float(target_r); expx = pos["tp"]; reason = "TP"
-            elif timeout:
-                expx = float(c[i]); r = (expx - pos["entry_px"]) / pos["stop_dist"] * side; reason = "TIMEOUT"
-            else:
-                exited = False
-            if exited:
-                trades.append(dict(symbol=symbol, module=module,
-                                   side="long" if side == 1 else "short",
-                                   entry_dt=pos["entry_dt"], exit_dt=dt[i],
-                                   entry_px=pos["entry_px"], exit_px=expx,
-                                   stop_dist=pos["stop_dist"], r=r, reason=reason, hold_h=bars_held))
+            ex = _exit(pos, i, bars_held)
+            if ex is not None:
+                expx, r, reason = ex
+                _record(pos, i, expx, r, reason, bars_held)
                 pos = None
         if pos is None and sig[i - 1]:
             sd = k * atr[i - 1]
@@ -86,6 +100,11 @@ def fast_sim(o, h, l, c, atr, sig, dt, side, k, target_r, max_hold, symbol, modu
                 epx = float(o[i])
                 pos = dict(entry_i=i, entry_dt=dt[i], entry_px=epx, stop_dist=sd,
                            sl=epx - side * sd, tp=epx + side * sd * target_r)
+                ex = _exit(pos, i, 0, allow_timeout=False)   # entry-bar check (hold 0)
+                if ex is not None:
+                    expx, r, reason = ex
+                    _record(pos, i, expx, r, reason, 0)
+                    pos = None
         i += 1
     if pos is not None:
         expx = float(c[n - 1]); r = (expx - pos["entry_px"]) / pos["stop_dist"] * side

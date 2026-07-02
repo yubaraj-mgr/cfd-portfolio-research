@@ -180,6 +180,16 @@ _CALIBRATED_RISK_PCT = {
 # calibrated map everywhere. The rebalance already removed the structural death-risk
 # (drought -81% -> -56%) AND raised returns; the user accepts the -56% deep-history
 # drought drawdown in exchange for max growth. Live MODULE_RISK_PCT == _CALIBRATED map.
+#
+# 2026-07-02 RE-DECISION (post honesty re-cost, user delegated): RISK_SCALE STAYS 1.0
+# **FOR DEMO ONLY**. Rationale: demo's job is signal/plumbing validation and a
+# comparable track record, not survival — trimming demo risk mid-stream buys nothing
+# real and breaks baseline comparability. BUT the honest numbers (root maxDD -38.5%,
+# drought NET NEGATIVE -136wR at today's swap, ~9.8yrs underwater — memory
+# honesty-recost-audit) mean the OLD "accept -56%" basis no longer exists.
+# HARD GATE: going LIVE at 1.0 is NOT approved. The go-live RISK_SCALE must be
+# re-derived from the honest ledger + the gap-tail study (docs/GAP_TAIL_STUDY.md)
+# + broker NBP status before any real deposit; expect materially below 1.0.
 RISK_SCALE = 1.0
 MODULE_RISK_PCT = {m: round(r * RISK_SCALE, 4) for m, r in _CALIBRATED_RISK_PCT.items()}
 

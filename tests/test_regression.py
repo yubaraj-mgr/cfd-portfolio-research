@@ -32,20 +32,29 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-07-01 (6) — GOLD SPREAD RE-COST: SPREAD_PRICE["XAUUSD.a"] 0.09 -> 0.19.
-# The old 0.09 was a 7-day liquid-hours sample; measured against 429k BlackBull M5 bars the
-# real gold spread median is $0.19. This moves ALL THREE artifacts (gold cost_r/r_net change,
-# so trades.csv itself moves this time, plus equity + report). H1 gold edge is robust to it
-# (Reclaim avgR 0.62->0.60); only tight-stop/lower-TF gold dies. See gold_spread_sensitivity.py.
-# History: 2026-06-29(5) RISK-TUNE re-weight; (4) realistic-ceiling block; (3) RISK_SCALE=1.0;
-# (2) 0.80 trim; (1) drought rebalance; 06-27 ORB.
+# RE-BASELINED 2026-07-02 (8) — THE HONESTY RE-COST, final (external audit,
+# docs/FABLE5_DESK_AUDIT.md). Three sim/cost fixes: (a) ENTRY-BAR exit checks (10.3% of
+# trades touched SL in the entry hour; old sim exit-checked a bar late); (b) GAP-AWARE
+# fills (a bar opening beyond the stop fills at the OPEN — 1,608 historical SL exits
+# gapped through); (c) overnight SWAP modeled SCALE-FREE (SWAP_FRAC_NIGHT: fraction of
+# the trade's own price per calendar night, BlackBull 2026-07-02 rates; two earlier swap
+# implementations were killed by review — a 7/5 weekend double-count, then fixed price
+# units that overcharged low-price history ~9x).
+# HONEST HEADLINE (root 2018+): SumR 4,881.6R, maxDD -38.5% (was -22.0%), PF 1.41.
+# Return ~unchanged vs the optimistic model; the RISK was what was understated.
+# All live modules survive (USTEC_D1EMA50_Reclaim +269R TRADE after the swap-bug fix).
+# DEEP 26yr honest: +4,274R (was +7,259R), PF 1.19, drought 2013-17 NET NEGATIVE
+# (-136wR, was +54.5wR) at today's swap rates, ~9.8yrs max underwater. Plan on these.
+# History: (7) same fixes w/ swap bugs (superseded same day); 2026-07-01(6) gold spread
+# 0.09->0.19; 06-29(5) RISK-TUNE; (4) realistic ceiling; (3) RISK_SCALE=1.0; (2) 0.80
+# trim; (1) drought rebalance; 06-27 ORB.
 BASELINE = {
-    "portfolio_trades.csv": "407D649234E759088E8B87D26703B42B4B2B865796D19B0A2A87B1B4AD34E12B",
-    "portfolio_equity.csv": "6AF39F57DCBF74F91183D423F7DF398CC8842247EA55B277920FCC3E23C906AE",
+    "portfolio_trades.csv": "4DB7D09D5C6568C4F2CEF3ADAD9FE1C0ABD042FBAE6FFB7AAFBA8B322CFE313E",
+    "portfolio_equity.csv": "AF399681FD58C6FBFBDCC2E96F1ADA571F95A866DD6BD654711C869F91F9EE01",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "6682D89E9051FAC619ABDDF358156FB92DED4F14C432B3BF0982C50B550591A2"
+REPORT_NO_TS_BASELINE = "8EBA85AD196149B21935D3348B6EF11F9495A3A74233F3D21A459D714AFDBC08"
 
 
 def _sha256_bytes(path):

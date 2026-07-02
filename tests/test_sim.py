@@ -41,9 +41,11 @@ def signal_at(n, *indices):
 
 def test_entry_on_next_open_and_tp():
     # Signal fires on closed bar 5 -> entry on bar 6's OPEN. TP hit on bar 7.
+    # (Entry bar 6 low is 99.5 > SL 99.0: the HONEST sim exit-checks the entry
+    # bar too, so it must not touch the stop for this scenario. Audit 2026-07-02.)
     o = [100, 100, 100, 100, 100, 100, 100, 101, 101]
     h = [101, 101, 101, 101, 101, 101, 101, 103, 101]
-    l = [99, 99, 99, 99, 99, 99, 99, 100, 99]
+    l = [99, 99, 99, 99, 99, 99, 99.5, 100, 99]
     c = [100, 100, 100, 100, 100, 100, 100, 101, 100]
     hh = make_h1(o, h, l, c)
     sig = signal_at(len(hh), 5)
@@ -66,9 +68,10 @@ def test_entry_on_next_open_and_tp():
 
 def test_cost_model_applied_to_r():
     # r_gross == r, r_net == r - cost (ROADMAP cost-model sanity, additive).
+    # (Entry bar 6 low 99.5 > SL 99.0 so the honest entry-bar check passes.)
     o = [100, 100, 100, 100, 100, 100, 100, 101, 101]
     h = [101, 101, 101, 101, 101, 101, 101, 103, 101]
-    l = [99, 99, 99, 99, 99, 99, 99, 100, 99]
+    l = [99, 99, 99, 99, 99, 99, 99.5, 100, 99]
     c = [100, 100, 100, 100, 100, 100, 100, 101, 100]
     hh = make_h1(o, h, l, c)
     sig = signal_at(len(hh), 5)
@@ -78,6 +81,72 @@ def test_cost_model_applied_to_r():
     assert abs(t["r_gross"] - 2.0) < EPS
     assert abs(t["cost_r"] - 0.1) < EPS
     assert abs(t["r_net"] - 1.9) < EPS
+
+
+# ── HONEST-SIM SEMANTICS (audit fixes 2026-07-02, docs/FABLE5_DESK_AUDIT.md) ──
+
+def test_entry_bar_sl_exit():
+    # The ENTRY bar's own low touches the stop -> the trade dies in its entry
+    # hour at -1R with hold_h == 0 (old sim only exit-checked from the next bar).
+    o = [100, 100, 100, 100, 100, 100, 100, 101, 101]
+    h = [101, 101, 101, 101, 101, 101, 101, 103, 101]
+    l = [99, 99, 99, 99, 99, 99, 98.9, 100, 99]     # bar 6 low 98.9 <= SL 99.0
+    c = [100, 100, 100, 100, 100, 100, 100, 101, 100]
+    hh = make_h1(o, h, l, c)
+    sig = signal_at(len(hh), 5)
+    trades = pbf.sim(hh, sig, 1, lambda r: 1.0, 2.0, 0, "TEST.a", "M")
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["reason"] == "SL" and t["hold_h"] == 0
+    assert abs(t["r"] - (-1.0)) < EPS
+    assert abs(t["exit_px"] - 99.0) < EPS
+
+
+def test_gap_through_stop_fills_at_open():
+    # Bar 7 OPENS below the stop (weekend/news gap) -> fill at the OPEN, r < -1
+    # (old sim filled at the stop price and booked exactly -1R).
+    o = [100, 100, 100, 100, 100, 100, 100, 97, 97]
+    h = [101, 101, 101, 101, 101, 101, 101, 97.5, 98]
+    l = [99, 99, 99, 99, 99, 99, 99.5, 96.5, 97]
+    c = [100, 100, 100, 100, 100, 100, 100, 97, 97.5]
+    hh = make_h1(o, h, l, c)
+    sig = signal_at(len(hh), 5)
+    trades = pbf.sim(hh, sig, 1, lambda r: 1.0, 2.0, 0, "TEST.a", "M")
+    assert len(trades) == 1
+    t = trades[0]
+    assert t["reason"] == "SL"
+    assert abs(t["exit_px"] - 97.0) < EPS          # the gap open, NOT the 99.0 stop
+    assert abs(t["r"] - (-3.0)) < EPS              # (97-100)/1.0
+
+
+def test_swap_cost_charged_on_overnight_holds():
+    # A 2-night gold long pays nights * SWAP_FRAC_NIGHT * entry_px / stop_dist on
+    # top of the spread cost (swap was never modeled before the audit). SCALE-FREE:
+    # the charge is a fraction of the trade's own price level, so 2005 gold ($400)
+    # and 2026 gold ($4,000) both pay ~5.7%/yr — a fixed price-units convention
+    # overcharged old-gold ~9x (caught by falsification). No extra weekly factor:
+    # calendar nights x nightly frac is already unbiased (7 broker swap-units per
+    # 7 calendar nights — a 7/5 double-count was caught by review the same day).
+    import pandas as pd
+    t = [dict(symbol="XAUUSD.a", side="long", stop_dist=10.0, entry_px=2000.0,
+              r=2.0, entry_dt=pd.Timestamp("2024-01-01 10:00"),
+              exit_dt=pd.Timestamp("2024-01-03 10:00"))]
+    pbf.apply_costs(t)
+    spread_r = pbf.SPREAD_PRICE["XAUUSD.a"] / 10.0
+    swap_r = -(2 * pbf.SWAP_FRAC_NIGHT["XAUUSD.a"][0] * 2000.0) / 10.0
+    assert swap_r > 0                               # gold longs PAY swap
+    assert abs(t[0]["cost_r"] - (spread_r + swap_r)) < EPS
+    # intraday trade: no swap
+    t2 = [dict(symbol="XAUUSD.a", side="long", stop_dist=10.0, entry_px=2000.0,
+               r=1.0, entry_dt=pd.Timestamp("2024-01-01 10:00"),
+               exit_dt=pd.Timestamp("2024-01-01 15:00"))]
+    pbf.apply_costs(t2)
+    assert abs(t2[0]["cost_r"] - spread_r) < EPS
+    # NaT exit_dt must not crash (research scripts feed partial ledgers)
+    t3 = [dict(symbol="XAUUSD.a", side="long", stop_dist=10.0, entry_px=2000.0,
+               r=None, entry_dt=pd.Timestamp("2024-01-01 10:00"), exit_dt=pd.NaT)]
+    pbf.apply_costs(t3)
+    assert abs(t3[0]["cost_r"] - spread_r) < EPS
 
 
 def test_same_bar_sl_and_tp_sl_wins():

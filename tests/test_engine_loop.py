@@ -1,0 +1,274 @@
+"""
+Tests for the live engine LOOP mechanics (audit MEDIUM-3: the loop had zero tests).
+
+Covers the 2026-07-02 audit fixes, all with fakes (no MT5, no network):
+  1. Weekend gate (HIGH-1): EURUSD frozen + BTC advancing -> the multi-symbol bar
+     gate fires, and evaluate_and_act() acts ONLY on the BTC symbol while the
+     stale FX symbol is skipped (per-symbol stale-bar dedupe).
+  2. Stale-bar dedupe: the same symbol bar presented twice acts once; multiple
+     signals on the same symbol/bar are ALL taken exactly once.
+  3. _check_rogue: a foreign-magic position alerts exactly once per ticket;
+     OUR_MAGICS positions never alert.
+  4. _beat: writes a parseable epoch heartbeat for the external watchdog.
+  5. _check_drawdown: persists new equity peaks to the peak file (and __init__
+     restores the persisted peak; garbage in the file falls back to None).
+  6. SleeveManager.carry(): a position whose pair was DE-LISTED from
+     CARRY["pairs"] is closed with 'carry_delisted_pair'; listed legs are kept.
+"""
+import logging
+import time
+import types
+
+import pandas as pd
+
+import config
+from src.execution import alerts
+from src.execution import sleeve_manager as sm_mod
+from src.execution.portfolio_engine import LivePortfolioEngine, GATE_SYMBOLS
+from src.execution.sleeve_manager import SleeveManager
+from src.strategy import portfolio_live, market_gates
+from src.strategy.module_meta import MODULE_MAGIC, OUR_MAGICS
+from src.strategy.sleeves_live import CARRY
+
+H1 = pd.Timedelta(hours=1)
+
+
+# -- fakes -----------------------------------------------------------------------
+def _pos(ticket, symbol, magic, ptype=0, volume=0.1):
+    return types.SimpleNamespace(ticket=ticket, symbol=symbol, magic=magic,
+                                 type=ptype, volume=volume, price_open=1.0,
+                                 sl=0.0, tp=0.0, time=0)
+
+
+class FakeClient:
+    """Minimal MT5 client fake: closed_bars/tick/symbol_info/equity/positions +
+    a .mt5 namespace with positions_get (mirrors tests/test_sltp_alerts.py)."""
+
+    def __init__(self, bars=None, all_positions=(), pos_by_symbol=None, equity=12000.0):
+        self._bars = dict(bars or {})            # symbol -> latest closed H1 Timestamp
+        self._all = list(all_positions)          # every open position on the account
+        self._by_sym = dict(pos_by_symbol or {}) # symbol -> [positions] (ours)
+        self._equity = equity
+        self.mt5 = types.SimpleNamespace(
+            positions_get=lambda: tuple(self._all),
+            TRADE_RETCODE_DONE=10009,
+        )
+
+    def tf_h1(self):
+        return "H1"
+
+    def tf_d1(self):
+        return "D1"
+
+    def closed_bars(self, symbol, tf, n):
+        dt = self._bars[symbol]
+        return pd.DataFrame({"dt": [dt - H1, dt], "open": [1.0, 1.0],
+                             "high": [2.0, 2.0], "low": [0.5, 0.5],
+                             "close": [1.5, 1.5]})
+
+    def our_positions(self, magics):
+        return [p for p in self._all if p.magic in magics]
+
+    def positions(self, symbol, magic):
+        return [p for p in self._by_sym.get(symbol, []) if p.magic == magic]
+
+    def equity(self):
+        return self._equity
+
+    def tick(self, symbol):
+        return types.SimpleNamespace(time=int(time.time()), ask=1.0, bid=1.0)
+
+    def symbol_info(self, symbol):
+        return types.SimpleNamespace(digits=5, trade_tick_size=1e-5,
+                                     trade_tick_value=1.0, volume_min=0.01,
+                                     volume_step=0.01, volume_max=100.0,
+                                     swap_long=1.0)
+
+
+def _engine(client):
+    e = LivePortfolioEngine.__new__(LivePortfolioEngine)  # skip __init__ (no real MT5)
+    e.c = client
+    e.log = logging.getLogger("engine-loop-test")
+    e.mode = "demo"
+    e.send_orders = False
+    e.last_bar = None
+    e._tracked = None
+    e._dd_band = 0
+    e._peak_eq = None
+    e._rogue_alerted = set()
+    e._last_acted = {}
+    return e
+
+
+def _sig(module, symbol, side="long"):
+    return {"module": module, "symbol": symbol, "side": side,
+            "stop_dist": 1.0, "sl_offset": -1.0, "tp_offset": 5.0}
+
+
+def _wire_eval(monkeypatch, eng, signals):
+    """Canned portfolio_live.evaluate + muted gate summary + try_order recorder."""
+    taken = []
+    monkeypatch.setattr(portfolio_live, "evaluate", lambda d: list(signals))
+    monkeypatch.setattr(market_gates, "gate_summary", lambda d: "")
+    monkeypatch.setattr(eng, "try_order", lambda s: taken.append(s))
+    return taken
+
+
+# -- 1. weekend: BTC gate fires, stale FX skipped ----------------------------------
+def test_gate_symbols_include_btc_for_weekends():
+    # the whole point of the HIGH-1 fix: EURUSD alone can never wake the loop Sat/Sun
+    assert "BTCUSD.a" in GATE_SYMBOLS and "EURUSD.a" in GATE_SYMBOLS
+
+
+def test_weekend_btc_advances_only_btc_acts(monkeypatch):
+    fri = pd.Timestamp("2026-07-03 21:00:00")   # Friday's last FX H1 close
+    sat = pd.Timestamp("2026-07-04 10:00:00")   # Saturday: BTC keeps closing bars
+    client = FakeClient(bars={"EURUSD.a": fri, "BTCUSD.a": sat})
+    eng = _engine(client)
+
+    # run()-loop gate: EURUSD frozen, BTC advanced -> the gate MUST fire on BTC alone
+    eng.last_bar = {"EURUSD.a": fri, "BTCUSD.a": sat - H1}
+    t = {g: eng.latest_closed_h1(g) for g in GATE_SYMBOLS}
+    assert t != eng.last_bar, "a BTC-only bar advance must trigger evaluation"
+    changed = [g for g in GATE_SYMBOLS if t.get(g) != eng.last_bar.get(g)]
+    assert changed == ["BTCUSD.a"]
+
+    # we already acted on Friday's EURUSD bar; the weekend re-presents its signal
+    eng._last_acted = {"EURUSD.a": fri, "BTCUSD.a": sat - H1}
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("BTC_H4PDH2_Short", "BTCUSD.a", side="short"),
+        _sig("EURUSD_MR_DipFade_Long", "EURUSD.a"),
+    ])
+    eng.evaluate_and_act()
+
+    assert [s["module"] for s in taken] == ["BTC_H4PDH2_Short"], \
+        "only the advancing BTC symbol may act; the frozen FX symbol is stale"
+    assert eng._last_acted["BTCUSD.a"] == sat
+    assert eng._last_acted["EURUSD.a"] == fri     # untouched -> Monday's new bar will act
+
+
+# -- 2. stale-bar dedupe -----------------------------------------------------------
+def test_same_bar_twice_acts_once_and_all_signals_taken(monkeypatch):
+    bar = pd.Timestamp("2026-07-01 14:00:00")
+    client = FakeClient(bars={"XAUUSD.a": bar})
+    eng = _engine(client)
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("XAUUSD_InsideBreakout", "XAUUSD.a"),      # two modules, SAME symbol+bar
+        _sig("XAUUSD_EMA20_Reclaim", "XAUUSD.a"),
+    ])
+
+    eng.evaluate_and_act()                              # first presentation of the bar
+    assert [s["module"] for s in taken] == \
+        ["XAUUSD_InsideBreakout", "XAUUSD_EMA20_Reclaim"], \
+        "ALL signals for a fresh symbol bar must be taken (overlap stacking)"
+
+    eng.evaluate_and_act()                              # same bar re-presented
+    assert len(taken) == 2, "second pass on the same bar must be skipped entirely"
+
+    client._bars["XAUUSD.a"] = bar + H1                 # a genuinely new bar closes
+    eng.evaluate_and_act()
+    assert len(taken) == 4, "a new bar must act again"
+
+
+# -- 3. rogue-position alarm --------------------------------------------------------
+def test_check_rogue_alerts_once_per_foreign_ticket(monkeypatch):
+    FOREIGN = 26062033                                  # the deprecated-EA magic from the audit
+    assert FOREIGN not in OUR_MAGICS
+    ours = _pos(1, "XAUUSD", MODULE_MAGIC["XAUUSD_EMA20_Reclaim"])
+    rogue = _pos(666, "GBPJPY", FOREIGN, ptype=1)
+    client = FakeClient(all_positions=[ours, rogue])
+    eng = _engine(client)
+
+    infos = []
+    monkeypatch.setattr(alerts, "info", lambda text: infos.append(text))
+
+    eng._check_rogue()
+    eng._check_rogue()                                  # same rogue seen again next cycle
+    assert len(infos) == 1, "one alert per rogue ticket, ever"
+    assert "666" in infos[0] and str(FOREIGN) in infos[0]
+    assert all("ticket 1)" not in t for t in infos), "our own magic must never alarm"
+
+    client._all.append(_pos(777, "US500", FOREIGN))     # a SECOND rogue appears later
+    eng._check_rogue()
+    assert len(infos) == 2 and "777" in infos[1]
+
+
+# -- 4. heartbeat --------------------------------------------------------------------
+def test_beat_writes_parseable_epoch(tmp_path):
+    eng = _engine(FakeClient())
+    eng._hb_path = tmp_path / "engine_heartbeat.txt"
+    before = int(time.time())
+    eng._beat()
+    stamp = int(eng._hb_path.read_text().strip())       # must parse as a plain int epoch
+    assert before <= stamp <= int(time.time()) + 1, "heartbeat must be a current epoch"
+
+
+# -- 5. drawdown peak persistence ----------------------------------------------------
+def test_check_drawdown_persists_peak_and_alerts_bands(monkeypatch, tmp_path):
+    client = FakeClient(equity=12000.0)
+    eng = _engine(client)
+    eng._peak_path = tmp_path / "equity_peak.txt"
+    dd_calls = []
+    monkeypatch.setattr(alerts, "drawdown", lambda *a: dd_calls.append(a))
+
+    eng._check_drawdown()                               # first sight -> becomes the peak
+    assert eng._peak_path.read_text() == "12000.00"
+    assert dd_calls == []
+
+    client._equity = 13000.0                            # new high -> peak file updated
+    eng._check_drawdown()
+    assert eng._peak_path.read_text() == "13000.00"
+
+    client._equity = 10400.0                            # -20% from peak -> band alert
+    eng._check_drawdown()
+    assert len(dd_calls) == 1
+    assert dd_calls[0][1] == 13000.0 and dd_calls[0][3] == 20   # (eq, peak, dd, band)
+    assert eng._peak_path.read_text() == "13000.00", "a drawdown must NOT move the peak"
+
+    eng._check_drawdown()                               # same band again -> no re-ping
+    assert len(dd_calls) == 1
+
+    client._equity = 9000.0                             # -30.8% -> next band fires once
+    eng._check_drawdown()
+    assert len(dd_calls) == 2 and dd_calls[1][3] == 30
+
+
+def test_init_restores_persisted_peak(monkeypatch, tmp_path):
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "equity_peak.txt").write_text("11500.00")
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    eng = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
+    assert eng._peak_eq == 11500.0, "restart must restore the persisted equity peak"
+
+    (tmp_path / "logs" / "equity_peak.txt").write_text("not-a-number")
+    eng2 = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
+    assert eng2._peak_eq is None, "garbage in the peak file must fall back to None"
+
+
+# -- 6. carry de-listed cleanup -------------------------------------------------------
+def test_carry_closes_delisted_pair_only(monkeypatch):
+    magic = MODULE_MAGIC[CARRY["module"]]
+    listed = CARRY["pairs"]
+    assert len(listed) >= 2 and "NZDJPY.a" not in listed   # NZDJPY was de-listed 2026-07-02
+
+    p_a = _pos(11, listed[0], magic)                    # listed leg -> keep
+    p_b = _pos(22, listed[1], magic)                    # listed leg -> keep
+    p_del = _pos(99, "NZDJPY.a", magic)                 # de-listed leg -> close
+    bars = {pair: pd.Timestamp("2026-07-01") for pair in listed}
+    client = FakeClient(bars=bars,
+                        all_positions=[p_a, p_b, p_del],
+                        pos_by_symbol={listed[0]: [p_a], listed[1]: [p_b]})
+
+    mgr = SleeveManager(client, logging.getLogger("sleeve-test"), send_orders=False)
+    closes, opens = [], []
+    monkeypatch.setattr(mgr, "_carry_calm", lambda: True)
+    monkeypatch.setattr(mgr, "_close", lambda p, comment: closes.append((p.ticket, comment)))
+    monkeypatch.setattr(mgr, "_open", lambda *a, **k: opens.append(a))
+    monkeypatch.setattr(mgr, "_size_atr", lambda sym, rk, stop: (0.0, "lot<min"))
+    monkeypatch.setattr(sm_mod, "atr14_last", lambda df: 1.0)   # bars are fake; atr not under test
+
+    mgr.carry()
+
+    assert closes == [(99, "carry_delisted_pair")], \
+        "exactly the de-listed ticket is closed, listed legs stay"
+    assert opens == [], "sizing was rejected -> no new carry legs may open"
