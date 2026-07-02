@@ -1,0 +1,139 @@
+{
+  "config": {
+    "version": "B",
+    "cost": "CM2",
+    "risk_pct": 0.25,
+    "symbols": [
+      "XAUUSD",
+      "BTCUSD",
+      "NAS100",
+      "US500",
+      "USOIL",
+      "USDJPY",
+      "GBPJPY",
+      "EURUSD"
+    ],
+    "start": "2020-06-17",
+    "end": "2026-12-31",
+    "window_matched_to_m15": true,
+    "params": {
+      "range_len": 20,
+      "stop_mult": 1.8,
+      "buffer": 0.2,
+      "comp_mult": 3.0,
+      "time_stop": 8,
+      "be_r": 1.5,
+      "partial_r": 3.0,
+      "trail_mult": 2.5,
+      "fail_lookback": 48,
+      "pause_losers": 3,
+      "pause_bars": 20
+    }
+  },
+  "n_signals": 4026,
+  "n_trades": 1298,
+  "skips_minlot": 42,
+  "skips_m15": 2535,
+  "skips_caps": 151,
+  "period_traded": [
+    "2020-06-19 09:00:00",
+    "2026-06-25 14:00:00"
+  ],
+  "r_gross": {
+    "n": 1298,
+    "sum_r": 46.5,
+    "avg_r": 0.0358,
+    "win_rate": 0.2388,
+    "avg_win_r": 1.935,
+    "avg_loss_r": -0.56,
+    "pf": 1.084,
+    "maxdd_r": -35.1
+  },
+  "r_cm1": {
+    "n": 1298,
+    "sum_r": -8.22,
+    "avg_r": -0.0063,
+    "win_rate": 0.2373,
+    "avg_win_r": 1.895,
+    "avg_loss_r": -0.598,
+    "pf": 0.986,
+    "maxdd_r": -51.14
+  },
+  "r_cm1_noswap": {
+    "n": 1298,
+    "sum_r": 0.61,
+    "avg_r": 0.0005,
+    "win_rate": 0.2311,
+    "avg_win_r": 1.964,
+    "avg_loss_r": -0.59,
+    "pf": 1.001,
+    "maxdd_r": -46.34
+  },
+  "r_cm2": {
+    "n": 1298,
+    "sum_r": -63.7,
+    "avg_r": -0.0491,
+    "win_rate": 0.2304,
+    "avg_win_r": 1.907,
+    "avg_loss_r": -0.634,
+    "pf": 0.899,
+    "maxdd_r": -84.3
+  },
+  "r_cm3": {
+    "n": 1298,
+    "sum_r": -149.82,
+    "avg_r": -0.1154,
+    "win_rate": 0.2203,
+    "avg_win_r": 1.923,
+    "avg_loss_r": -0.692,
+    "pf": 0.786,
+    "maxdd_r": -155.24
+  },
+  "equity": {
+    "model": "CM2",
+    "risk_pct": 0.25,
+    "start": 12000.0,
+    "final": 10152.86,
+    "return_pct": -15.39,
+    "maxdd_pct_trade_granularity": -19.85
+  },
+  "exit_reasons": {
+    "fakeout_exit": 470,
+    "stop": 306,
+    "runner_trail": 187,
+    "be_stop": 176,
+    "time_stop": 158,
+    "partial+runner": 1
+  },
+  "by_side": {
+    "long": {
+      "n": 909,
+      "sum_r": -21.35,
+      "avg_r": -0.0235,
+      "win_rate": 0.2387,
+      "avg_win_r": 1.862,
+      "avg_loss_r": -0.615,
+      "pf": 0.95,
+      "maxdd_r": -50.38
+    },
+    "short": {
+      "n": 389,
+      "sum_r": -42.34,
+      "avg_r": -0.1089,
+      "win_rate": 0.2108,
+      "avg_win_r": 2.025,
+      "avg_loss_r": -0.679,
+      "pf": 0.797,
+      "maxdd_r": -50.49
+    }
+  },
+  "yearly_r_r_cm2": {
+    "2020": 3.64,
+    "2021": -4.25,
+    "2022": -17.63,
+    "2023": -4.38,
+    "2024": -18.83,
+    "2025": -16.88,
+    "2026": -5.38
+  }
+}

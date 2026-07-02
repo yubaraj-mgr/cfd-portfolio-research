@@ -67,7 +67,7 @@ it can be picked up fast in any future session.
   Plus you won't forget the VPS deploy / monthly parity check.
 
 ## 6. Telegram alerts — live notifications (`notify.py`)
-- Bot **"My Trading Alerts"** (`@ub_trading_alerts_bot`); creds in `.env` (gitignored); chat id `5958137781`.
+- Bot **"My Trading Alerts"**; bot username, token AND chat id all live in `.env` (gitignored — see TELEGRAM_* keys there; redacted from this doc per the 2026-07-02 secrets scan).
 - **Why it helps:** the live engine can ping your phone on trades / drawdown — you stop having to
   watch MT5. Bridges toward the (deferred) Gmail live-fill reconciliation.
 - **Use (from the live engine or CLI):**

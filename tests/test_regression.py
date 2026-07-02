@@ -32,7 +32,17 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-07-02 (8) — THE HONESTY RE-COST, final (external audit,
+# RE-BASELINED 2026-07-03 (9) — GATE-AUDIT COST REBALANCE (docs/GATE_CALIBRATION_AUDIT.md):
+# (a) BlackBull FX costs rebalanced to measured bar-median spreads with commission
+# zeroed (plain symbols are spread-only; AUDJPY was ~1.7x under-costed, others ~neutral
+# composition swaps); (b) WTI added to SPREAD_PRICE at 0.12 (was SILENTLY ZERO — root
+# book unaffected, WTI is live/deep-only); (c) BTC swap to broker spec (1.7x more
+# negative on longs); (d) SHORT stop-outs pay one extra median spread (ask-side
+# trigger — both live short SLs fired at 3.8x/4.7x spread spikes, unseen by bid bars).
+# HONEST HEADLINE (root 2018+): SumR 4,726.2R (was 4,881.6), PF 1.39 (was 1.41),
+# maxDD -39.9% (was -38.5%). All modules still TRADE except USDCHF_MR -> MARGINAL.
+# History: (8/8b) THE HONESTY RE-COST, below.
+# 2026-07-02 (8) — THE HONESTY RE-COST, final (external audit,
 # docs/FABLE5_DESK_AUDIT.md). Three sim/cost fixes: (a) ENTRY-BAR exit checks (10.3% of
 # trades touched SL in the entry hour; old sim exit-checked a bar late); (b) GAP-AWARE
 # fills (a bar opening beyond the stop fills at the OPEN — 1,608 historical SL exits
@@ -51,8 +61,8 @@ import config  # noqa: E402
 # 0.09->0.19; 06-29(5) RISK-TUNE; (4) realistic ceiling; (3) RISK_SCALE=1.0; (2) 0.80
 # trim; (1) drought rebalance; 06-27 ORB.
 BASELINE = {
-    "portfolio_trades.csv": "4DB7D09D5C6568C4F2CEF3ADAD9FE1C0ABD042FBAE6FFB7AAFBA8B322CFE313E",
-    "portfolio_equity.csv": "AF399681FD58C6FBFBDCC2E96F1ADA571F95A866DD6BD654711C869F91F9EE01",
+    "portfolio_trades.csv": "56DBDDF7E46179063B138051816E86235A01D46B4F0B10961FD016E446F03ADA",
+    "portfolio_equity.csv": "EF7F0E34FB402BD4FEFF8586A0A3BBBFE2F22E3FE2FAEA652394E8DDC0C26B13",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
@@ -60,7 +70,8 @@ BASELINE = {
 # "Risk: per-strategy fixed (0.06-2.00%/trade)" line reads the MODULE_RISK_PCT min, which the
 # killed RV modules (0.0) changed to "0.00-2.00%". Trades/equity hashes UNCHANGED (RV was never
 # in the pbf book) — the backtest itself is byte-identical to baseline 8.
-REPORT_NO_TS_BASELINE = "1EEADB15FD1D7B3A0B65D657D605BE485C700F501323B0BFC83B3432B533F0DB"
+# 9 (2026-07-03): all three re-baselined for the gate-audit cost rebalance (see above).
+REPORT_NO_TS_BASELINE = "2163F1930BBB11C30D6C9E0E0DBADAE27FDD2DB50C2D6A486DCFEB0F6355AAEC"
 
 
 def _sha256_bytes(path):

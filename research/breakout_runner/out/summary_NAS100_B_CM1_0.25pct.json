@@ -1,0 +1,145 @@
+{
+  "config": {
+    "version": "B",
+    "cost": "CM1",
+    "risk_pct": 0.25,
+    "start": "2018-01-01",
+    "end": "2026-12-31",
+    "params": {
+      "range_len": 20,
+      "stop_mult": 1.8,
+      "buffer": 0.2,
+      "comp_mult": 3.0,
+      "time_stop": 8,
+      "be_r": 1.5,
+      "partial_r": 3.0,
+      "trail_mult": 2.5,
+      "fail_lookback": 48,
+      "pause_losers": 3,
+      "pause_bars": 20
+    },
+    "equity0": 12000.0,
+    "data": {
+      "NAS100": {
+        "bars": 69399,
+        "data_range": [
+          "2013-05-02 16:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": "trimmed 2791 leading non-hourly bars (2011-09-18 23:00:00 .. 2013-05-02 15:00:00)",
+        "m15_range": [
+          "2015-01-02 02:00:00",
+          "2026-06-26 23:00:00"
+        ]
+      }
+    },
+    "symbol": "NAS100"
+  },
+  "n_signals": 799,
+  "n_trades": 337,
+  "skips_minlot": 2,
+  "skips_m15": 460,
+  "period_traded": [
+    "2018-01-03 17:00:00",
+    "2026-06-22 13:00:00"
+  ],
+  "r_gross": {
+    "n": 337,
+    "sum_r": 12.2,
+    "avg_r": 0.0362,
+    "win_rate": 0.2344,
+    "avg_win_r": 2.058,
+    "avg_loss_r": -0.583,
+    "pf": 1.081,
+    "maxdd_r": -17.34
+  },
+  "r_cm1": {
+    "n": 337,
+    "sum_r": -2.29,
+    "avg_r": -0.0068,
+    "win_rate": 0.2344,
+    "avg_win_r": 1.984,
+    "avg_loss_r": -0.616,
+    "pf": 0.986,
+    "maxdd_r": -23.23
+  },
+  "r_cm1_noswap": {
+    "n": 337,
+    "sum_r": 5.55,
+    "avg_r": 0.0165,
+    "win_rate": 0.2285,
+    "avg_win_r": 2.093,
+    "avg_loss_r": -0.598,
+    "pf": 1.036,
+    "maxdd_r": -20.56
+  },
+  "r_cm2": {
+    "n": 337,
+    "sum_r": -16.21,
+    "avg_r": -0.0481,
+    "win_rate": 0.2285,
+    "avg_win_r": 1.996,
+    "avg_loss_r": -0.653,
+    "pf": 0.905,
+    "maxdd_r": -29.98
+  },
+  "r_cm3": {
+    "n": 337,
+    "sum_r": -36.78,
+    "avg_r": -0.1091,
+    "win_rate": 0.2226,
+    "avg_win_r": 1.992,
+    "avg_loss_r": -0.711,
+    "pf": 0.802,
+    "maxdd_r": -49.05
+  },
+  "equity": {
+    "model": "CM1",
+    "risk_pct": 0.25,
+    "start": 12000.0,
+    "final": 11909.62,
+    "return_pct": -0.75,
+    "maxdd_pct_trade_granularity": -5.61
+  },
+  "exit_reasons": {
+    "fakeout_exit": 104,
+    "stop": 93,
+    "runner_trail": 49,
+    "be_stop": 49,
+    "time_stop": 41,
+    "partial+runner": 1
+  },
+  "by_side": {
+    "long": {
+      "n": 267,
+      "sum_r": 13.01,
+      "avg_r": 0.0487,
+      "win_rate": 0.2509,
+      "avg_win_r": 1.989,
+      "avg_loss_r": -0.601,
+      "pf": 1.108,
+      "maxdd_r": -20.39
+    },
+    "short": {
+      "n": 70,
+      "sum_r": -15.3,
+      "avg_r": -0.2186,
+      "win_rate": 0.1714,
+      "avg_win_r": 1.955,
+      "avg_loss_r": -0.668,
+      "pf": 0.605,
+      "maxdd_r": -18.45
+    }
+  },
+  "yearly_r_r_cm1": {
+    "2018": -1.48,
+    "2019": -10.72,
+    "2020": 5.39,
+    "2021": 6.68,
+    "2022": 0.16,
+    "2023": -1.99,
+    "2024": 1.62,
+    "2025": -5.48,
+    "2026": 3.52
+  }
+}

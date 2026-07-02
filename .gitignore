@@ -14,6 +14,12 @@ venv/
 
 # Local data cache (large; reproducible from source)
 data/databento/
+# Broker candle caches + deployed-EA backups — CLAUDE.md never-commit rule, now git-enforced
+# (the global *.csv/*.ex5 rules missed the _manifest.json and .ex5.deployed files).
+data/mt5_broker_blackbull/
+data/mt5_broker/
+VPS_Migration_Package/_deployed_backup_*/
+*.deployed
 
 # ─────────────── Large / regenerable DATA (738 MB) ───────────────
 # Scan outputs + candle exports. Regenerable from the scripts, or backed up

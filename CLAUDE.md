@@ -30,9 +30,20 @@ This book has killed ~15 edges that passed naive tests. Before touching ANY new 
    the gold short, squeeze, cross-asset MR, min-lot flooring, sweep, NR7-short vol filter) — do NOT
    re-run it. Cite the file and stop. Re-testing a settled null is the most common way to waste a
    session.
-2. **Run the full gauntlet** via the `edge-research` skill: no-lookahead, net-of-real-cost, 3-block
-   forward holdout, deep-data (Dukascopy 2011-2026), real-spread cost gate. It must help in EVERY
-   block, not just in-sample.
+2. **Run the full gauntlet** via the `edge-research` skill: no-lookahead, net-of-real-cost, forward
+   holdout, deep-data (Dukascopy 2011-2026), real-spread cost gate, and — MANDATORY since the RV
+   artifact — the **money-accounting verify**: multi-leg/managed P&L must be re-booked on the
+   POSITION (entry-frozen hedge/lots), never on a drifting indicator; parity must verify MONEY,
+   not just signals. GATE CALIBRATION (2026-07-03 audit, `docs/GATE_CALIBRATION_AUDIT.md` — the
+   stack was empirically trialed; don't re-litigate): (a) a holdout block fails a candidate only
+   on a MATERIAL loss (sum < -5R or avg < -0.02R), not any red — long-train geometry, never
+   equal-length mini-blocks; (b) a regime window may VETO only if it spans >= 5 years or >= 100
+   trades — shorter windows PARK, not kill; (c) DSR >= 0.95 is retired as a kill line (nothing
+   ever passed it) — screen at >= 0.50, use DSR as a within-grid rank; any sub-0.95 acceptance
+   (waiver) requires a pre-registered economic why + real-spread tester + money-accounting verify
+   + realized-cost reconcile within weeks of going live; (d) failing 2x cost stress ALONE = PARK
+   + re-measure live spread, not kill (2x stays in the stack; pin it to spread, swap at 1x).
+   Every kill ships its kill script under `research/` — scratchpad-only kills are banned.
 3. **Name the trap before you believe a winner.** Almost every dead edge died one of these ways;
    assume the new one did too until proven otherwise:
    - **Delete-a-regime:** the "gain" is just dropping 2020-COVID or 2025-gold in-sample.
@@ -57,8 +68,10 @@ This book has killed ~15 edges that passed naive tests. Before touching ANY new 
 ## Know the true numbers
 - **HONESTY RE-COST 2026-07-02** (external audit + fixes; `docs/FABLE5_DESK_AUDIT.md`): the sim
   now exit-checks the ENTRY bar, fills gapped stops at the OPEN, and charges scale-free SWAP.
-  Return barely moved (root SumR ~4.9k, PF 1.41) — **the RISK was what was understated**: root
-  maxDD is **-38.5%, not -22%**. Deep 26yr honest: +4,263R (was +7,259R), PF 1.18, **the 2013-17
+  **Baseline 9 (2026-07-03, gate-audit cost rebalance — measured BB spreads, FX commission
+  folded into spread, WTI 0.12 added, BTC swap to spec, short-SL ask surcharge): root SumR
+  4,726.2R, PF 1.39, maxDD -39.9%.** Return barely moved through both re-costs — **the RISK was
+  what was understated** (maxDD -22% -> -38.5% -> -39.9%). Deep 26yr honest: +4,263R (was +7,259R), PF 1.18, **the 2013-17
   drought is NET NEGATIVE (-136wR, was +54.5wR) at today's swap rates**, drought DD -160wR
   (was -74wR), **~9.8 years max underwater** (was 4.3). The old %-anchors (~56% drought / ~72%
   full, WTI trimming toward ~48%) came from the optimistic ledger — treat them as FLOORS; honest

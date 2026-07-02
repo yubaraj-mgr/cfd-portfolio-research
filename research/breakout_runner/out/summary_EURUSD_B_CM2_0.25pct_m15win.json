@@ -1,0 +1,128 @@
+{
+  "config": {
+    "version": "B",
+    "cost": "CM2",
+    "risk_pct": 0.25,
+    "symbol": "EURUSD",
+    "start": "2020-06-17",
+    "end": "2026-12-31",
+    "window_matched_to_m15": true,
+    "params": {
+      "range_len": 20,
+      "stop_mult": 1.8,
+      "buffer": 0.2,
+      "comp_mult": 3.0,
+      "time_stop": 8,
+      "be_r": 1.5,
+      "partial_r": 3.0,
+      "trail_mult": 2.5,
+      "fail_lookback": 48,
+      "pause_losers": 3,
+      "pause_bars": 20
+    }
+  },
+  "n_signals": 514,
+  "n_trades": 226,
+  "skips_minlot": 0,
+  "skips_m15": 288,
+  "period_traded": [
+    "2020-06-19 15:00:00",
+    "2026-06-24 19:00:00"
+  ],
+  "r_gross": {
+    "n": 226,
+    "sum_r": 11.34,
+    "avg_r": 0.0502,
+    "win_rate": 0.2212,
+    "avg_win_r": 2.156,
+    "avg_loss_r": -0.548,
+    "pf": 1.118,
+    "maxdd_r": -17.26
+  },
+  "r_cm1": {
+    "n": 226,
+    "sum_r": -2.82,
+    "avg_r": -0.0125,
+    "win_rate": 0.2168,
+    "avg_win_r": 2.128,
+    "avg_loss_r": -0.605,
+    "pf": 0.974,
+    "maxdd_r": -23.24
+  },
+  "r_cm1_noswap": {
+    "n": 226,
+    "sum_r": -1.13,
+    "avg_r": -0.005,
+    "win_rate": 0.2168,
+    "avg_win_r": 2.147,
+    "avg_loss_r": -0.601,
+    "pf": 0.989,
+    "maxdd_r": -22.76
+  },
+  "r_cm2": {
+    "n": 226,
+    "sum_r": -4.69,
+    "avg_r": -0.0208,
+    "win_rate": 0.2168,
+    "avg_win_r": 2.12,
+    "avg_loss_r": -0.613,
+    "pf": 0.957,
+    "maxdd_r": -24.06
+  },
+  "r_cm3": {
+    "n": 226,
+    "sum_r": -10.31,
+    "avg_r": -0.0456,
+    "win_rate": 0.2124,
+    "avg_win_r": 2.14,
+    "avg_loss_r": -0.635,
+    "pf": 0.909,
+    "maxdd_r": -27.84
+  },
+  "equity": {
+    "model": "CM2",
+    "risk_pct": 0.25,
+    "start": 12000.0,
+    "final": 11845.93,
+    "return_pct": -1.28,
+    "maxdd_pct_trade_granularity": -5.84
+  },
+  "exit_reasons": {
+    "fakeout_exit": 96,
+    "stop": 46,
+    "runner_trail": 37,
+    "be_stop": 32,
+    "time_stop": 15
+  },
+  "by_side": {
+    "long": {
+      "n": 128,
+      "sum_r": -2.72,
+      "avg_r": -0.0213,
+      "win_rate": 0.2422,
+      "avg_win_r": 1.831,
+      "avg_loss_r": -0.613,
+      "pf": 0.954,
+      "maxdd_r": -20.88
+    },
+    "short": {
+      "n": 98,
+      "sum_r": -1.97,
+      "avg_r": -0.0201,
+      "win_rate": 0.1837,
+      "avg_win_r": 2.617,
+      "avg_loss_r": -0.613,
+      "pf": 0.96,
+      "maxdd_r": -11.9
+    }
+  },
+  "yearly_r_r_cm2": {
+    "2020": 0.32,
+    "2021": -10.9,
+    "2022": 7.66,
+    "2023": -0.63,
+    "2024": -14.51,
+    "2025": 9.97,
+    "2026": 3.41
+  }
+}

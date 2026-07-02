@@ -58,10 +58,19 @@ budget; memory `live-risk-allocation.md`). Gold 0.10→0.20% buff REJECTED (leve
 never per-module fiddling). Near-miss TP pain confirmed as a structural property of a fat-tailed
 18%-win book — not a rules violation.
 
-**IN FLIGHT (background agents, results pending as of 2026-07-02 ~19:50):** (a) gap-tail study →
-`docs/GAP_TAIL_STUDY.md` (feeds gate #2 above); (b) repo secrets scan; (c) fact-check + code-review
-workflow on `FABLE5_AUDIT_REPORT.html` (w6a38uoe4). Process their results when they land; fix any
-confirmed HTML-report errors.
+**LANDED (all three former in-flight items, 2026-07-02 late):** (a) **GAP-TAIL STUDY DONE**
+(`docs/GAP_TAIL_STUDY.md` + research/gap_tail/): NO exposure cap (caps don't defend the tail;
+re-confirms the caps null). Worst-ever stacked gap = Brexit 2016 -45.7% (partly 11h-feed-closure
+artifact); worst live-realistic weekend -17.3% (2019 tariff Sunday; ~-23% w/ Friday sleeve);
+-5% weekend ~1/6.6yr, -10% ~1/13yr; weekend risk net PAID +15.3pts/26yr — the tail is the price
+of the ORB edge ("flatten before close" falsified: closure-spanning ORB trades carry ALL its
+profit). Tail scales 1:1 with RISK_SCALE -> live sizing should be materially below 1.0; real tail
+defense = NBP + minimal broker float (sweep profits monthly). Optional 40x gross cap = margin
+hygiene (0.9% return cost, guarantees 1:200 fit). (b) **SECRETS SCAN CLEAN** (`docs/SECRETS_SCAN.md`):
+no credential ever tracked/pushed (all 91 commits exact-value searched); LOW = Telegram chat id in
+a doc (REDACTED same day); .gitignore hardened (broker caches, VPS backups, *.deployed) — both
+remediations local, riding the next commit. (c) HTML-report fact-check/code-review: all fixes
+applied (see the honesty section above).
 
 ## 🎯 2026-07-02 (late) — DROUGHT EDGE HUNT 2: 8 NEW-POND FAMILIES = ALL NULL + ❌ THE RV EDGE WAS AN ACCOUNTING ARTIFACT ⭐⭐⭐
 User mandate: "full freedom, find the drought edge." Ran an ultracode workflow: 8 caged hunters
@@ -97,6 +106,49 @@ flat-to-negative 2011-26 — reconcile vs REALIZED swap on live demo tickets bef
 (b) EQ_Friday_Long's USTEC leg can never size at $12K (0.25% x 3xATR vs 0.1 min lot = $253) — silently
 skips every signal (same class as WTI/GBPJPY floors); (c) durable cost facts: BB softs spreads/swaps
 untradeable multi-week, NG short swap ~14%/yr, copper swap kills any multi-day copper leg.
+
+## ❌ 2026-07-02/03 — "H1 COMPRESSION BREAKOUT RUNNER v1.0" (user spec) BACKTESTED + REJECTED
+User supplied a full 30-section spec (research/breakout_runner/SPEC.md, verbatim) — tested EXACTLY
+as written via workflow: engine build -> 2-lens adversarial engine review (PASSED: independent
+re-implementation reproduced all 540 gold trades bit-exact; 60-bar truncation lookahead test = 0
+mismatches) -> run fleet -> 2 independent verifiers (0 discrepancies) -> report
+`docs/BREAKOUT_RUNNER_BACKTEST.md`. RESULT: gross +366R (3,870 trades, +0.09R/trade = thin momentum
+beta) but DIES on costs: CM1 +97R PF 1.06 (inside estimation error), CM2 conservative portfolio
+**-131R PF 0.92** ($12K->$8,460, DD -32.9%, 8.1yrs underwater), CM3 -469R. M15 refinement (Version
+B) separately rejected (-80R vs matched A; skips the immediate runners -> re-confirms the pullback
+null). Robustness = spike-not-plateau (opposite per-symbol gradients = noise). USOIL negative in
+ALL 15 cells; US500 14/15. Repeats 4 settled desk nulls internally + the real-spread failure mode
+that killed the gold short/NR7. **REJECT — settled; no re-tests/tweak-retries** (memory
+`breakout-runner-rejected.md`). Reusable: the honest H1 multi-TF engine (research/breakout_runner/
+engine.py) + the spec-frozen->build->adversarial-review->verify campaign shape.
+
+## ⚖️ 2026-07-03 — GATE CALIBRATION AUDIT (user's "too strict" challenge, 9-agent trial) ⭐⭐
+Verdict: **MIXED, leaning NOT-too-tight** — full report `docs/GATE_CALIBRATION_AUDIT.md`, evidence
+`research/gate_audit/`, memory `gate-calibration-audit.md`. Stack-as-practiced is right (pseudo-
+history: passers OOS t=+4.1 vs multi-failers t=-19; 0/~40 rejections ever contradicted vs 2/9
+acceptances FALSE; zero false kills — all 6 re-derived kills reproduced, 2 got STRONGER; every
+one-notch loosening admits ~145 marginals with 0 held-out winners; dollar asymmetry 15-110x favors
+tightness). USER WAS RIGHT on 4 WRITTEN rules (recalibrate): every-block strict-positivity (~60%
+false-reject on our OWN modules — use long-train geometry + materiality), short-window regime veto
+(cost +2,669R OOS in pseudo-history — floor: >=5yr/>=100 trades to veto, else park), DSR>=0.95
+kill line (never passed anything ever — two-tier: screen >=0.50, rank in-grid), 2x-stress as LONE
+kill (9/9 solo-failers OOS-positive — solo fail -> park + re-measure). SCARIER, TOO-LOOSE finds
+(fix FIRST): **pbf costs WTI at ZERO spread (missing SPREAD_PRICE key; live feed 0.12)**; BTC swap
+1.7x + AUDJPY spread ~1.5x under-costed; **short-side SL exits unmodeled at ask** (both live short
+stop-outs fired at 3.8x/4.7x spread spikes); the undocumented DSR waiver zone produced BOTH false
+passes; grandfathered incumbents flagged lifetime-negative (list needs CUT_MODULES cross-check).
+11-item recalibration list + a pre-registered 12-month paper track (ready to switch on).
+**EXECUTED 2026-07-03 (user: "go and fix everything and commit and push"):** (a) pbf cost
+rebalance — measured BB bar-median FX spreads w/ commission zeroed (AUDJPY was ~1.7x under),
+WTI added to SPREAD_PRICE at 0.12 (was silently ZERO; root book unaffected — WTI is live/deep
+only), BTC swap to spec, SHORT stop-outs pay one extra median spread (ask-side trigger; new unit
+test pins it) => **golden master BASELINE 9: root SumR 4,726.2R (was 4,881.6), PF 1.39 (was
+1.41), maxDD -39.9% (was -38.5%), USDCHF_MR -> MARGINAL, all else TRADE**; (b) CLAUDE.md gauntlet
+rules recalibrated (money-accounting gate mandatory; block-materiality; regime-window floor;
+DSR two-tier + waiver protocol; 2x-solo -> park; kill-scripts-on-disk); (c) edge-research
+SKILL.md updated to match (secs 3, 3b, 4.5-6). Deep 26yr ledger regen under the new costs
+in flight. Still open from the list: retro money-verify of live acceptances (Friday swap first),
+incumbents portfolio-impact review, paper-track switch-on, annual backwards-gauntlet cron.
 
 ## 🏛️ ARCHITECTURE LAW (2026-06-29) — PYTHON IS THE BRAIN, MT5 IS ONLY THE HANDS
 **User's binding decision:** ALL strategy/signal/portfolio/risk/filter/regime/sizing/selection/analytics logic stays in

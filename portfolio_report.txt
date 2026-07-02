@@ -1,6 +1,6 @@
 ========================================================================
 PORTFOLIO BACKTEST — INSTITUTIONAL AUDIT
-Generated : 2026-07-02 21:32:02
+Generated : 2026-07-03 05:22:48
 Capital   : $3,000  |  Risk: per-strategy fixed (0.00-2.00%/trade)  |  Leverage: 1:500
 ========================================================================
 
@@ -8,76 +8,76 @@ Capital   : $3,000  |  Risk: per-strategy fixed (0.00-2.00%/trade)  |  Leverage:
   Period           : 2018-01-02 → 2026-06-19
   Total trades     : 15,456
   Win rate         : 26.5%
-  Profit factor    : 1.41
-  Sum R (net)      : 4881.59R
-  Average R (net)  : 0.3158R
-  Median R (net)   : -1.0263R
-  Max closed DD    : -38.5%
+  Profit factor    : 1.39
+  Sum R (net)      : 4726.22R
+  Average R (net)  : 0.3058R
+  Median R (net)   : -1.0299R
+  Max closed DD    : -39.9%
   Worst loss streak: 70 consecutive
-  Final equity     : $4,357,107,010
-  Net profit       : $4,357,104,010
-  Total return     : 145236800.3%
-  CAGR             : 435.3%  (8.5 yrs)
+  Final equity     : $2,415,155,339
+  Net profit       : $2,415,152,339
+  Total return     : 80505078.0%
+  CAGR             : 399.2%  (8.5 yrs)
 
 ── REALISTIC CEILING (broker max-lot cap) ───────────────────────────
   The 'Final equity' above is fixed-fractional with NO size cap (the
   textbook fantasy — lots scale with equity forever). A real broker caps
   lots per order (IC vol_max), so past a point your size — and dollar
   growth — stops scaling and turns LINEAR. With IC's REAL max-lot applied:
-    Realistic final equity : $98,943,739
-    Realistic CAGR         : 242.2%  (8.5 yrs)
-    Realistic max DD       : -38.5%
-    Realism starts to bite : 2022-07-28  (capped curve >10% below fantasy)
-    (uncapped 'fantasy'    : $4,357,107,010)
+    Realistic final equity : $83,168,679
+    Realistic CAGR         : 235.2%  (8.5 yrs)
+    Realistic max DD       : -39.9%
+    Realism starts to bite : 2022-08-10  (capped curve >10% below fantasy)
+    (uncapped 'fantasy'    : $2,415,155,339)
   NOTE: broker HARD limit; real slippage bites earlier/lower. From $3,000 start — the capped number does NOT scale linearly with deposit.
 
 ── PER-STRATEGY RANKING (sorted by SumR) ────────────────────────────
-                     Module   Symbol    N  WR%  AvgR   SumR   PF  MaxDD_R Verdict
-       XAUUSD_EMA20_Reclaim XAUUSD.a 3952 16.1 0.450 1779.2 1.49  -275.52   TRADE
-      XAUUSD_InsideBreakout XAUUSD.a  484 28.7 1.052  509.0 2.30   -49.14   TRADE
-            USTEC_NR7_Short  USTEC.a  959 17.3 0.374  358.6 1.44  -141.40   TRADE
-            US500_NR7_Short  US500.a 1073 22.6 0.312  335.1 1.39  -146.24   TRADE
-                USDJPY_Long USDJPY.a  666 45.8 0.440  293.2 1.87   -33.79   TRADE
-      USTEC_D1EMA50_Reclaim  USTEC.a 2248 17.5 0.120  268.7 1.13  -105.17   TRADE
-                AUDJPY_Long AUDJPY.a  684 28.8 0.327  223.8 1.42   -52.27   TRADE
-                GBPJPY_Long GBPJPY.a  306 20.3 0.580  177.4 1.69   -33.02   TRADE
-     USDJPY_MR_DipFade_Long USDJPY.a  480 44.4 0.349  167.6 1.63   -21.89   TRADE
-             US500_ORB_Long  US500.a 1309 36.1 0.121  158.9 1.18   -35.32   TRADE
-             USTEC_ORB_Long  USTEC.a 1246 37.2 0.087  108.1 1.14   -34.56   TRADE
-     EURUSD_FailedNR7_Short EURUSD.a  263 33.8 0.304   80.1 1.43   -21.18   TRADE
-               AUDJPY_Short AUDJPY.a  280 25.0 0.253   71.0 1.31   -35.82   TRADE
-            US500_PDL_Sweep  US500.a  161 31.1 0.406   65.3 1.55   -15.93   TRADE
-             BTC_EMA50_Long BTCUSD.a  287 41.8 0.203   58.2 1.34    -9.27   TRADE
-     EURUSD_MR_DipFade_Long EURUSD.a  301 47.8 0.167   50.2 1.31   -29.10   TRADE
-               USDJPY_Short USDJPY.a   81 44.4 0.558   45.2 1.94    -9.40   TRADE
-           BTC_D1Bear_Short BTCUSD.a   66 47.0 0.633   41.8 2.36    -5.34   TRADE
-          BTC_Momentum_Long BTCUSD.a   62 40.3 0.556   34.5 1.89    -5.24   TRADE
-USDCHF_MR_StretchFade_Short USDCHF.a  356 52.2 0.094   33.6 1.29   -18.71   TRADE
-         BTC_PDL_Sweep_Long BTCUSD.a  192 29.7 0.116   22.2 1.16   -19.63   TRADE
+                     Module   Symbol    N  WR%  AvgR   SumR   PF  MaxDD_R  Verdict
+       XAUUSD_EMA20_Reclaim XAUUSD.a 3952 16.1 0.450 1779.2 1.49  -275.52    TRADE
+      XAUUSD_InsideBreakout XAUUSD.a  484 28.7 1.052  509.0 2.30   -49.14    TRADE
+            USTEC_NR7_Short  USTEC.a  959 17.3 0.355  340.1 1.41  -148.83    TRADE
+            US500_NR7_Short  US500.a 1073 22.6 0.281  301.1 1.33  -158.26    TRADE
+                USDJPY_Long USDJPY.a  666 45.8 0.441  293.5 1.88   -33.77    TRADE
+      USTEC_D1EMA50_Reclaim  USTEC.a 2248 17.5 0.120  268.7 1.13  -105.17    TRADE
+                AUDJPY_Long AUDJPY.a  684 28.5 0.273  186.8 1.34   -57.31    TRADE
+                GBPJPY_Long GBPJPY.a  306 20.3 0.577  176.5 1.68   -33.08    TRADE
+     USDJPY_MR_DipFade_Long USDJPY.a  480 44.4 0.350  168.0 1.63   -21.85    TRADE
+             US500_ORB_Long  US500.a 1309 36.1 0.121  158.9 1.18   -35.32    TRADE
+             USTEC_ORB_Long  USTEC.a 1246 37.2 0.087  108.1 1.14   -34.56    TRADE
+     EURUSD_FailedNR7_Short EURUSD.a  263 33.8 0.262   68.9 1.35   -22.59    TRADE
+            US500_PDL_Sweep  US500.a  161 31.1 0.406   65.3 1.55   -15.93    TRADE
+             BTC_EMA50_Long BTCUSD.a  287 41.8 0.199   57.2 1.33    -9.27    TRADE
+     EURUSD_MR_DipFade_Long EURUSD.a  301 47.8 0.167   50.2 1.31   -29.10    TRADE
+               USDJPY_Short USDJPY.a   81 44.4 0.503   40.7 1.77   -10.48    TRADE
+           BTC_D1Bear_Short BTCUSD.a   66 47.0 0.614   40.5 2.27    -5.67    TRADE
+          BTC_Momentum_Long BTCUSD.a   62 40.3 0.523   32.4 1.82    -5.39    TRADE
+               AUDJPY_Short AUDJPY.a  280 25.0 0.113   31.6 1.12   -46.09    TRADE
+USDCHF_MR_StretchFade_Short USDCHF.a  356 52.2 0.079   28.0 1.23   -20.30 MARGINAL
+         BTC_PDL_Sweep_Long BTCUSD.a  192 29.7 0.111   21.4 1.15   -19.69    TRADE
 
 ── PER-SYMBOL RESULTS ───────────────────────────────────────────────
   Symbol    N  WR%  AvgR   SumR   PF
 XAUUSD.a 4436 17.5 0.516 2288.2 1.57
- USTEC.a 4453 23.0 0.165  735.5 1.20
- US500.a 2543 30.0 0.220  559.3 1.30
-USDJPY.a 1227 45.2 0.412  505.9 1.78
-AUDJPY.a  964 27.7 0.306  294.8 1.39
-GBPJPY.a  306 20.3 0.580  177.4 1.69
-BTCUSD.a  607 38.4 0.258  156.7 1.41
-EURUSD.a  564 41.3 0.231  130.3 1.38
-USDCHF.a  356 52.2 0.094   33.6 1.29
+ USTEC.a 4453 23.0 0.161  717.0 1.20
+ US500.a 2543 30.0 0.207  525.3 1.28
+USDJPY.a 1227 45.2 0.409  502.1 1.77
+AUDJPY.a  964 27.5 0.227  218.4 1.27
+GBPJPY.a  306 20.3 0.577  176.5 1.68
+BTCUSD.a  607 38.4 0.250  151.5 1.40
+EURUSD.a  564 41.3 0.211  119.2 1.33
+USDCHF.a  356 52.2 0.079   28.0 1.23
 
 ── YEAR-BY-YEAR BREAKDOWN ───────────────────────────────────────────
  Year    N  WR%   SumR   PF
- 2018  969 28.6  249.8 1.34
- 2019 1938 22.1  137.0 1.08
- 2020 2017 22.3  376.1 1.23
- 2021 1791 27.6  177.9 1.13
- 2022 1413 32.9  840.9 1.86
- 2023 2001 25.3  466.8 1.30
- 2024 2238 26.5  862.7 1.50
- 2025 2186 29.0 1551.5 1.96
- 2026  903 27.5  218.9 1.32
+ 2018  969 28.6  233.3 1.32
+ 2019 1938 22.1  106.6 1.06
+ 2020 2017 22.2  358.3 1.21
+ 2021 1791 27.6  155.2 1.11
+ 2022 1413 32.9  826.3 1.84
+ 2023 2001 25.3  450.6 1.28
+ 2024 2238 26.5  845.6 1.48
+ 2025 2186 29.0 1536.4 1.95
+ 2026  903 27.5  214.1 1.31
 
 ── COST / RISK STRESS TEST ($3,000 base) ────────────────────────────
  CostR  Risk%                FinalEq  WR%   PF MaxDD%  CAGR%
@@ -114,15 +114,15 @@ USDCHF.a  356 52.2 0.094   33.6 1.29
   >48h   : 9.5%
 
 ── COST BREAKDOWN ───────────────────────────────────────────────────
-  Avg all-in cost : 0.0813R per trade
-    AUDJPY.a       : 0.0798R
-    BTCUSD.a       : 0.0388R
-    EURUSD.a       : 0.0743R
-    GBPJPY.a       : 0.0404R
-    US500.a        : 0.0538R
-    USDCHF.a       : 0.1249R
-    USDJPY.a       : 0.0311R
-    USTEC.a        : 0.0623R
+  Avg all-in cost : 0.0914R per trade
+    AUDJPY.a       : 0.1591R
+    BTCUSD.a       : 0.0473R
+    EURUSD.a       : 0.0940R
+    GBPJPY.a       : 0.0433R
+    US500.a        : 0.0672R
+    USDCHF.a       : 0.1406R
+    USDJPY.a       : 0.0341R
+    USTEC.a        : 0.0665R
     XAUUSD.a       : 0.1364R
 
 ========================================================================

@@ -1,0 +1,38 @@
+# GATE AUDIT — INVENTORY AGENT FINDINGS (key: gate_inventory)
+Date: 2026-07-03. Deliverables: `research/gate_audit/INVENTORY.md` (master inventory) + `research/gate_audit/inventory.json` (machine-readable: 14 gates, 39 rejections, 3 parks, 9 acceptances).
+
+## Question audited
+Are the gates TOO TIGHT — rejecting real, tradeable edges? (Owner suspects yes; gate-builder suspects no. I follow the data.)
+
+## The decisive asymmetry (the single most important fact in the inventory)
+- **Rejections later contradicted by new data: 0 of ~40.** One rejection was explicitly *vindicated* forward: "skip October" was rejected as a 5-observation illusion and Oct-2025 then became the best October ever (+61R) — the rejection saved money.
+- **Acceptances later proven false: 2 of 9 post-gauntlet acceptances (22%)** — the RV pair (USTEC-US500 deployed at 1.5% risk, XAU-WTI validated) passed 3-block + decay + DSR 0.61 (campaign best) + cost gates + signal-parity, and the entire booked edge (+67.0R / +35.5R) was a drifting-beta accounting artifact (real fixed-lot: -1.3R / +2.4R). A third acceptance (Friday-long) is now questioned under pessimistic swap.
+- A too-tight gate stack produces regretted rejections and few false passes. This desk's record is the exact opposite: **zero regretted rejections, a 22% false-pass rate among gated acceptances.** If anything, the historical error has been on the LOOSE side.
+
+## Per-gate verdicts
+1. **Net-of-real-cost (spread+swap): was TOO LOOSE, now right.** It has been recalibrated UP twice, both times vindicated: gold spread 0.09→0.19 (2026-07-01; only -76R/-1.2% on the book but fatal to tight-stop gold — exactly the class the old number falsely spared) and the honesty re-cost (2026-07-02: entry-bar exits, gap fills, swap) which left return ~unchanged (root ~4.9kR, PF 1.41) but revealed maxDD -38.5% not -22% and a NET-NEGATIVE drought (-136wR). Every kill this gate made (gold short PF 0.96 real-tester, NR7, TOM-on-carry, breakout-runner CM2 -131R) was corroborated by an independent lens.
+2. **2x cost stress: correctly calibrated, never the false-binding gate.** No candidate on record died at 2x while being otherwise deployable. The NR7 filter PASSED 2x/3x and still died at the regime gate; NatGas survives 3x and was parked on scale, not cost. Zero evidence of over-rejection.
+3. **3-block "help in EVERY block": correctly calibrated.** Its solo kills (London breakout train -0.17/fwd +0.26; pullback-entry failing all 3 blocks at any realistic window) are textbook recency mirages. Pre-FOMC drift passed all 3 blocks and was still honored as real (parked on scale) — the gate does let true positives through.
+4. **Deep-data regime gate: correctly calibrated and high-value.** It caught the NR7 vol filter AFTER it passed cost stress (benefit was ~all 2013-17; skipped trades WIN in 2011-12 +0.93 and 2023-26 +0.17), and the drought data reversed the crude verdict (null on 2018+ data, WTI insurance on deep data) — i.e., the gate has rescued an edge as well as killed fakes. Not a pure rejector.
+5. **DSR / multiple-testing: right threshold, INCONSISTENTLY APPLIED (documentation gap, not calibration).** Hard kill for mined grids (squeeze: 80/216 passed the naive holdout, DSR≈0 all; crude: ~8,577 configs, 0 at DSR>=0.95) but knowingly waived for structural theses (WTI deployed at DSR=0; Friday at 0.16; ORB with no DSR headline). The waivers have not (yet) produced a false pass — WTI/ORB behave as validated — but the rule "hard for scanned grids, advisory for pre-registered single hypotheses" exists only in practice, not in writing.
+6. **Portfolio-impact gate: correctly calibrated, arguably the best-earning gate.** It flipped two would-be passes into correct decisions (squeeze corr +0.245 worsens MaxDD -30.2→-38.4% at size; Friday re-classified return-not-hedge, drought DD -56→-62%) and justified ORB (MaxDD improves) — sign-discriminating in both directions.
+7. **Adversarial verify (new, "default to refuted"): correctly calibrated on the evidence so far; positive ROI on day one.** It killed a 7-gate survivor (BRENT-WTI +68.1R booked → -24.5R fixed-lot) AND exposed the deployed RV artifact — the only mechanism that ever caught the desk's worst false pass. Crucially, there is no evidence of over-refuting: the same adversarial machinery reviewed the breakout-runner engine and reported ZERO discrepancies (bit-exact independent re-implementation, 0-mismatch truncation test) — refuters confirm when confirmation is due. Note the null it "cost": none — no refuted candidate has been shown genuine.
+8. **Drought G2+G3 pair: correctly calibrated FOR ITS PURPOSE (drought insurance), but it is a purpose-specific gate.** In hunt2 every G2/G3 kill was multiply-determined (USDX also dies at 2x and is 2015-only; JPN225 also fails cost and the $12K floor). The one candidate shaped like a real return edge that G2 stopped (NatGas winter-build: all blocks positive, 3x-immune, drought-flat) was correctly PARKED, not falsified — the park register is the right relief valve for this gate, and it worked.
+
+## Where the owner's suspicion has a grain of truth
+The gates are not statistically too tight, but the PIPELINE does discard real (honest, forward-surviving) structure for non-statistical reasons — capital floors and scale: NatGas winter-build (+24R/26yr gross, 3x-immune), pre-FOMC drift (t~2.0-2.3, all blocks, both symbols), JPN225 drought behavior (undeployable at $12K/venue cost), gold-short drought value (+64R net at harsh cost, uncollectable without an underway bear). These are physics ($12K equity, BlackBull min-lots/swaps), not gate calibration — loosening any statistical gate would not recover them; more capital or a cheaper venue would. The only recorded false REJECT ever reversed (USDCHF stretch-fade, killed by 3x of a wrong 4.5bps cost input, revived at real 0.8-2bps) was a cost-MEASUREMENT error, and it argues for measured inputs, not looser gates.
+
+## Recalibration proposals (concrete)
+1. **Codify the money-accounting verify as a formal gate** in `.claude/skills/edge-research/SKILL.md`: any multi-leg / any candidate must have its P&L re-booked at POSITION level (entry-frozen hedge, fixed lots) before the cost gate runs — it is the one gate that would have prevented both actual false deployments, and today it lives only in PROJECT_STATE.md + refute scripts.
+2. **Write down DSR's two-tier role** (hard >=0.95 kill for scanned grids; advisory + economic-story requirement for pre-registered single hypotheses like WTI/carry) so the waivers stop looking like inconsistency.
+3. **Keep the park register** (hunt2's G6/G5 "VALIDATED-UNDEPLOYABLE" convention) as a first-class output with re-open conditions — it is the correct answer to "too tight?": real-but-unharvestable edges are parked with numbers, not deleted.
+4. **No gate should be loosened.** Specifically do NOT relax 2x-stress, every-block, or the refuter default: the desk's own hunt-1 experience (6 gates passing 32.6% of a mined grid, flagged "too loose" in `research/dukascopy/DROUGHT_HUNT_FINDINGS.md`) shows what the loose side costs.
+
+## Load-bearing numbers
+- 448 (hunt1 grid) with 146 passing the old 6-gate stack = 32.6% ("too loose", desk's own words).
+- 296 hunt2 trials → 1 hunter-pass survivor (0.34%) → 0 after verify; 2 parks.
+- 216 squeeze configs → 80 (37%) pass naive 3-block → 0 pass DSR+impact.
+- ~8,577 crude configs → 0 at DSR>=0.95 (best 0.58).
+- 9 post-gauntlet acceptances → 2 false passes (22%) + 1 questioned.
+- ~40 rejections/parks → 0 contradicted; 1 vindicated forward (skip-October, Oct-2025 +61R).
+- RV false pass magnitude: booked +67.0R/82% win → real -1.3R/50%; live damage $0 only because the sleeve never fired.

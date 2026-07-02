@@ -34,16 +34,25 @@ from config import PROJECT_ROOT as OUT_DIR
 # to the real median 0.19. The H1 gold edge is robust to it (Reclaim avgR 0.62->0.60,
 # PF 1.70; Breakout untouched); the higher cost only kills tight-stop / lower-TF gold.
 # See scratchpad gold_spread_sensitivity.py.
+# GATE-AUDIT COST REBALANCE 2026-07-03 (docs/GATE_CALIBRATION_AUDIT.md, cost-calibration
+# agent vs live BlackBull fills + bar-median SPREAD columns): BlackBull plain symbols are
+# SPREAD-ONLY (no FX commission) — the old model charged a $7/lot commission ON TOP of
+# raw-ECN spreads. Rebalanced to measured BAR-MEDIAN spreads with commission zeroed; net
+# effect ~neutral for EURUSD/GBPJPY/USDJPY/USDCHF (composition swap), AUDJPY was genuinely
+# ~1.7x under-costed. WTI was SILENTLY COSTED AT ZERO (missing key) while the June-2026
+# live feed pins at 0.12 (2018-26 median 0.056) — charged at today's 0.12 per the
+# forward-planning convention (same doctrine as gold at 0.19).
 SPREAD_PRICE = {
     "BTCUSD.a": 12.05,
-    "USDJPY.a":  0.002,
-    "AUDJPY.a":  0.004,
-    "GBPJPY.a":  0.009,
+    "USDJPY.a":  0.012,
+    "AUDJPY.a":  0.024,
+    "GBPJPY.a":  0.020,
     "US500.a":   0.41,
     "USTEC.a":   0.97,
     "XAUUSD.a":  0.19,
-    "EURUSD.a":  0.00003,   # 0.3 pip in price units (1 pip = 0.0001)
-    "USDCHF.a":  0.00005,   # ~0.5 pip active-session raw spread
+    "EURUSD.a":  0.00010,
+    "USDCHF.a":  0.00012,
+    "WTI":       0.12,
 }
 # AUDIT FIX 2026-07-02 (HIGH-2): overnight SWAP was never modeled — at current rates
 # it eats a large share of gold-long P&L (winners avg 12 nights held). Modeled as a
@@ -70,7 +79,9 @@ SWAP_FRAC_NIGHT = {
     "XAUUSD.a": (-1.572e-04, +6.074e-05),
     "US500.a":  (-8.243e-06, +1.574e-06),
     "USTEC.a":  (-2.080e-04, +3.971e-05),
-    "BTCUSD.a": (-2.515e-04, -1.078e-04),
+    # BTC updated 2026-07-03 (gate audit): live broker SPEC implies -15.4%/yr long — the
+    # 2026-07-02 snapshot was 1.7x optimistic (-9.2%/yr). Set to spec.
+    "BTCUSD.a": (-4.280e-04, -1.830e-04),
     "WTI":      (-3.581e-05, -7.073e-05),
 }
 TICK_SIZE = {
@@ -91,9 +102,11 @@ TICK_VALUE_USD = {
     "USDCHF.a": 1.10,  # 1 lot = 100k USD, 1 tick (0.00001)=1 CHF ≈ $1.10 at USDCHF~0.91
 }
 COMMISSION_PER_LOT = {
-    "BTCUSD.a": 0.0, "USDJPY.a": 7.0, "AUDJPY.a": 7.0,
-    "GBPJPY.a": 7.0, "US500.a": 0.0, "USTEC.a": 0.0, "XAUUSD.a": 0.0,
-    "EURUSD.a": 7.0, "USDCHF.a": 7.0,
+    # FX commissions zeroed 2026-07-03 (gate audit): BlackBull plain symbols are
+    # spread-only; the commission is now inside the measured bar-median spreads above.
+    "BTCUSD.a": 0.0, "USDJPY.a": 0.0, "AUDJPY.a": 0.0,
+    "GBPJPY.a": 0.0, "US500.a": 0.0, "USTEC.a": 0.0, "XAUUSD.a": 0.0,
+    "EURUSD.a": 0.0, "USDCHF.a": 0.0,
 }
 
 # ─────────────────────────── DATA LOADING ─────────────────────────────────────
@@ -915,6 +928,13 @@ def apply_costs(trades: list[dict], cost_r_override: float | None = None) -> lis
                 if nights > 0:
                     frac = sw[0] if t["side"] == "long" else sw[1]
                     c += -(nights * frac * float(t["entry_px"])) / float(t["stop_dist"])
+            # GATE-AUDIT FIX 2026-07-03: SHORT stop-outs trigger on the ASK, which the
+            # bid-based OHLC never shows — both live short SL exits to date fired at
+            # 3.8x/4.7x-median spread spikes. Modeled as trigger-at-ask at median
+            # spread: one extra spread on top of the round-turn, shorts + reason SL
+            # only. (Longs stop on the bid = already exact in bid bars.)
+            if t.get("side") == "short" and t.get("reason") == "SL" and t["stop_dist"] > 0:
+                c += SPREAD_PRICE.get(t["symbol"], 0.0) / float(t["stop_dist"])
         t["cost_r"]  = c
         t["r_net"]   = (t["r"] - c) if t["r"] is not None else None
         t["r_gross"] = t["r"]

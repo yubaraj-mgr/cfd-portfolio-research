@@ -1,0 +1,207 @@
+{
+  "config": {
+    "version": "A",
+    "cost": "CM2",
+    "risk_pct": 0.25,
+    "start": "2018-01-01",
+    "end": "2026-12-31",
+    "params": {
+      "range_len": 20,
+      "stop_mult": 1.8,
+      "buffer": 0.2,
+      "comp_mult": 3.0,
+      "time_stop": 8,
+      "be_r": 1.5,
+      "partial_r": 3.0,
+      "trail_mult": 2.5,
+      "fail_lookback": 48,
+      "pause_losers": 3,
+      "pause_bars": 20
+    },
+    "equity0": 12000.0,
+    "data": {
+      "XAUUSD": {
+        "bars": 128282,
+        "data_range": [
+          "2004-06-11 07:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": ""
+      },
+      "BTCUSD": {
+        "bars": 26692,
+        "data_range": [
+          "2023-05-19 00:00:00",
+          "2026-06-27 19:00:00"
+        ],
+        "trim_note": "trimmed 728 leading non-hourly bars (2021-05-18 00:00:00 .. 2023-05-18 00:00:00)"
+      },
+      "NAS100": {
+        "bars": 69399,
+        "data_range": [
+          "2013-05-02 16:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": "trimmed 2791 leading non-hourly bars (2011-09-18 23:00:00 .. 2013-05-02 15:00:00)"
+      },
+      "US500": {
+        "bars": 70805,
+        "data_range": [
+          "2013-05-03 12:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": "trimmed 3275 leading non-hourly bars (2011-09-18 23:00:00 .. 2013-05-03 11:00:00)"
+      },
+      "USOIL": {
+        "bars": 85655,
+        "data_range": [
+          "2011-09-23 09:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": ""
+      },
+      "USDJPY": {
+        "bars": 22549,
+        "data_range": [
+          "2022-10-21 00:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": "trimmed 1229 leading non-hourly bars (2018-01-24 00:00:00 .. 2022-10-20 00:00:00)"
+      },
+      "GBPJPY": {
+        "bars": 158204,
+        "data_range": [
+          "2000-01-03 00:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": ""
+      },
+      "EURUSD": {
+        "bars": 145858,
+        "data_range": [
+          "2000-01-03 00:00:00",
+          "2026-06-26 23:00:00"
+        ],
+        "trim_note": ""
+      }
+    },
+    "symbols": [
+      "XAUUSD",
+      "BTCUSD",
+      "NAS100",
+      "US500",
+      "USOIL",
+      "USDJPY",
+      "GBPJPY",
+      "EURUSD"
+    ]
+  },
+  "n_signals": 4405,
+  "n_trades": 3278,
+  "skips_minlot": 95,
+  "skips_m15": 0,
+  "skips_caps": 1032,
+  "period_traded": [
+    "2018-01-02 09:00:00",
+    "2026-06-25 16:00:00"
+  ],
+  "r_gross": {
+    "n": 3278,
+    "sum_r": 267.2,
+    "avg_r": 0.0815,
+    "win_rate": 0.2303,
+    "avg_win_r": 2.227,
+    "avg_loss_r": -0.561,
+    "pf": 1.189,
+    "maxdd_r": -47.95
+  },
+  "r_cm1": {
+    "n": 3278,
+    "sum_r": 97.12,
+    "avg_r": 0.0296,
+    "win_rate": 0.2279,
+    "avg_win_r": 2.189,
+    "avg_loss_r": -0.608,
+    "pf": 1.063,
+    "maxdd_r": -71.07
+  },
+  "r_cm1_noswap": {
+    "n": 3278,
+    "sum_r": 121.55,
+    "avg_r": 0.0371,
+    "win_rate": 0.2261,
+    "avg_win_r": 2.226,
+    "avg_loss_r": -0.602,
+    "pf": 1.08,
+    "maxdd_r": -66.4
+  },
+  "r_cm2": {
+    "n": 3278,
+    "sum_r": -131.09,
+    "avg_r": -0.04,
+    "win_rate": 0.2245,
+    "avg_win_r": 2.155,
+    "avg_loss_r": -0.676,
+    "pf": 0.924,
+    "maxdd_r": -153.61
+  },
+  "r_cm3": {
+    "n": 3278,
+    "sum_r": -469.48,
+    "avg_r": -0.1432,
+    "win_rate": 0.2172,
+    "avg_win_r": 2.129,
+    "avg_loss_r": -0.774,
+    "pf": 0.764,
+    "maxdd_r": -475.08
+  },
+  "equity": {
+    "model": "CM2",
+    "risk_pct": 0.25,
+    "start": 12000.0,
+    "final": 8460.07,
+    "return_pct": -29.5,
+    "maxdd_pct_trade_granularity": -32.93
+  },
+  "exit_reasons": {
+    "fakeout_exit": 1133,
+    "stop": 833,
+    "runner_trail": 526,
+    "be_stop": 450,
+    "time_stop": 328,
+    "partial+runner": 8
+  },
+  "by_side": {
+    "long": {
+      "n": 2140,
+      "sum_r": -74.13,
+      "avg_r": -0.0346,
+      "win_rate": 0.2341,
+      "avg_win_r": 2.083,
+      "avg_loss_r": -0.682,
+      "pf": 0.934,
+      "maxdd_r": -112.05
+    },
+    "short": {
+      "n": 1138,
+      "sum_r": -56.95,
+      "avg_r": -0.05,
+      "win_rate": 0.2065,
+      "avg_win_r": 2.31,
+      "avg_loss_r": -0.664,
+      "pf": 0.905,
+      "maxdd_r": -71.76
+    }
+  },
+  "yearly_r_r_cm2": {
+    "2018": -22.89,
+    "2019": -81.51,
+    "2020": 19.29,
+    "2021": 7.0,
+    "2022": -13.77,
+    "2023": -3.9,
+    "2024": -19.04,
+    "2025": 0.13,
+    "2026": -16.4
+  }
+}

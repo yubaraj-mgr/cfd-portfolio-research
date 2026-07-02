@@ -149,6 +149,28 @@ def test_swap_cost_charged_on_overnight_holds():
     assert abs(t3[0]["cost_r"] - spread_r) < EPS
 
 
+def test_short_sl_pays_ask_surcharge():
+    # GATE-AUDIT FIX 2026-07-03: a SHORT stop-out triggers on the ASK, which
+    # bid-based OHLC never shows (both live short SL exits fired at 3.8x/4.7x
+    # median spread spikes). Modeled as ONE extra median spread on short+SL
+    # exits only. Longs stop on the bid (exact in bid bars) -> no surcharge;
+    # short TP/TIMEOUT exits are market/limit-style -> no surcharge.
+    import pandas as pd
+    spread_r = pbf.SPREAD_PRICE["XAUUSD.a"] / 10.0
+    base = dict(symbol="XAUUSD.a", stop_dist=10.0, entry_px=2000.0, r=-1.0,
+                entry_dt=pd.Timestamp("2024-01-01 10:00"),
+                exit_dt=pd.Timestamp("2024-01-01 15:00"))
+    short_sl = [dict(base, side="short", reason="SL")]
+    long_sl = [dict(base, side="long", reason="SL")]
+    short_tp = [dict(base, side="short", reason="TP", r=2.0)]
+    pbf.apply_costs(short_sl)
+    pbf.apply_costs(long_sl)
+    pbf.apply_costs(short_tp)
+    assert abs(short_sl[0]["cost_r"] - 2 * spread_r) < EPS   # round-turn + surcharge
+    assert abs(long_sl[0]["cost_r"] - spread_r) < EPS        # longs unchanged
+    assert abs(short_tp[0]["cost_r"] - spread_r) < EPS       # short TP unchanged
+
+
 def test_same_bar_sl_and_tp_sl_wins():
     # Bar 7 hits both SL (low<=99) and TP (high>=102) -> SL wins, r = -1.
     o = [100, 100, 100, 100, 100, 100, 100, 100, 100]
