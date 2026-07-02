@@ -232,6 +232,10 @@ class SleeveManager:
     # ── RV spreads ────────────────────────────────────────────────────────────────
     def rv_all(self):
         for spec in RV_SPECS:
+            # risk 0 = sleeve KILLED (RV drifting-beta artifact 2026-07-02; verified flat at
+            # kill time). Skip entirely — no signals, no orders, no logs per cycle.
+            if risk_pct(spec["module"]) <= 0:
+                continue
             try:
                 self.rv(spec)
             except Exception as e:  # noqa: BLE001

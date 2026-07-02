@@ -1,0 +1,582 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>THE HONESTY AUDIT — Full Desk Report · 2026-07-02</title>
+<style>
+  :root{
+    --bg:#07090f; --panel:#0d1120; --panel2:#111631; --ink:#e8ecf8; --dim:#8b93b0;
+    --gold:#f5c453; --red:#ff5470; --green:#3ddc97; --blue:#5aa9ff; --purple:#a78bfa;
+    --line:rgba(255,255,255,.07);
+  }
+  *{margin:0;padding:0;box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{background:var(--bg);color:var(--ink);font-family:'Segoe UI',system-ui,sans-serif;overflow-x:hidden}
+  #stars{position:fixed;inset:0;z-index:0;pointer-events:none}
+  .wrap{position:relative;z-index:1;max-width:1150px;margin:0 auto;padding:0 24px}
+
+  /* HERO */
+  .hero{min-height:92vh;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;perspective:900px}
+  .hero .kicker{letter-spacing:.5em;color:var(--gold);font-size:13px;text-transform:uppercase;margin-bottom:18px}
+  .hero h1{font-size:clamp(42px,7vw,88px);font-weight:900;line-height:1.02;
+    background:linear-gradient(120deg,#fff 10%,var(--gold) 45%,#ff8c66 70%,var(--red));
+    -webkit-background-clip:text;background-clip:text;color:transparent;
+    transform:rotateX(12deg);animation:heroFloat 7s ease-in-out infinite}
+  @keyframes heroFloat{0%,100%{transform:rotateX(12deg) translateY(0)}50%{transform:rotateX(8deg) translateY(-12px)}}
+  .hero p.sub{margin-top:22px;color:var(--dim);font-size:18px;max-width:720px}
+  .verdict{margin-top:34px;display:inline-block;padding:14px 34px;border-radius:999px;font-weight:800;font-size:17px;
+    color:#0a0c14;background:linear-gradient(90deg,var(--gold),#ffdf8e);box-shadow:0 0 42px rgba(245,196,83,.35);animation:pulse 2.6s infinite}
+  @keyframes pulse{0%,100%{box-shadow:0 0 26px rgba(245,196,83,.25)}50%{box-shadow:0 0 60px rgba(245,196,83,.55)}}
+  .scrolldown{margin-top:56px;color:var(--dim);font-size:13px;animation:bob 1.8s infinite}
+  @keyframes bob{0%,100%{transform:translateY(0)}50%{transform:translateY(8px)}}
+
+  /* SECTIONS */
+  section{padding:88px 0}
+  h2{font-size:clamp(28px,4vw,44px);font-weight:900;margin-bottom:8px}
+  h2 .accent{color:var(--gold)}
+  .lead{color:var(--dim);font-size:17px;max-width:820px;margin-bottom:40px;line-height:1.65}
+  .lead b{color:var(--ink)}
+
+  /* CARD GRID + 3D TILT */
+  .grid{display:grid;gap:20px}
+  .g3{grid-template-columns:repeat(auto-fit,minmax(280px,1fr))}
+  .g4{grid-template-columns:repeat(auto-fit,minmax(230px,1fr))}
+  .card{background:linear-gradient(160deg,var(--panel),var(--panel2));border:1px solid var(--line);
+    border-radius:20px;padding:26px;transition:transform .15s ease-out, box-shadow .3s;transform-style:preserve-3d;will-change:transform}
+  .card:hover{box-shadow:0 24px 60px rgba(0,0,0,.5)}
+  .card .big{font-size:44px;font-weight:900;line-height:1}
+  .card .lbl{color:var(--dim);font-size:13px;text-transform:uppercase;letter-spacing:.15em;margin-bottom:12px}
+  .card p{color:var(--dim);font-size:14.5px;line-height:1.6;margin-top:10px}
+  .card p b{color:var(--ink)}
+  .red{color:var(--red)} .green{color:var(--green)} .goldc{color:var(--gold)} .bluec{color:var(--blue)}
+
+  /* LIE PANELS */
+  .lie{display:grid;grid-template-columns:1fr 1fr;gap:36px;align-items:center;margin-bottom:70px}
+  .lie:nth-child(even) .viz{order:-1}
+  @media(max-width:820px){.lie{grid-template-columns:1fr}.lie .viz{order:0}.viz{min-height:0 !important}}
+  .lie h3{font-size:26px;margin-bottom:14px}
+  .lie .tag{display:inline-block;padding:5px 14px;border-radius:999px;font-size:12px;font-weight:700;letter-spacing:.1em;margin-bottom:16px}
+  .tag.r{background:rgba(255,84,112,.15);color:var(--red);border:1px solid rgba(255,84,112,.4)}
+  .lie p{color:var(--dim);line-height:1.7;font-size:15.5px}
+  .lie p b{color:var(--ink)}
+  .viz{background:var(--panel);border:1px solid var(--line);border-radius:20px;padding:18px;min-height:280px;display:flex;align-items:center;justify-content:center}
+
+  canvas.chart{width:100%;height:auto;display:block}
+
+  /* BIG NUMBER STRIP */
+  .strip{display:flex;flex-wrap:wrap;gap:16px;justify-content:center;margin:30px 0}
+  .pill{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:20px 30px;text-align:center;min-width:170px}
+  .pill .v{font-size:34px;font-weight:900}
+  .pill .k{color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase;margin-top:6px}
+
+  /* TABLE */
+  table{width:100%;border-collapse:collapse;background:var(--panel);border-radius:16px;overflow:hidden;font-size:15px}
+  th,td{padding:14px 18px;text-align:left;border-bottom:1px solid var(--line)}
+  th{background:var(--panel2);color:var(--dim);font-size:12px;letter-spacing:.12em;text-transform:uppercase}
+  td.old{color:var(--dim);text-decoration:line-through}
+  td.new{font-weight:800}
+
+  /* GRADES */
+  .gradeRow{display:flex;flex-wrap:wrap;gap:14px;justify-content:center}
+  .grade{width:130px;text-align:center;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px 10px}
+  .grade .g{font-size:38px;font-weight:900}
+  .grade .t{color:var(--dim);font-size:12px;margin-top:6px;line-height:1.4}
+
+  /* TIMELINE */
+  .tl{position:relative;margin-left:14px;padding-left:34px;border-left:2px solid var(--line)}
+  .tl .ev{position:relative;margin-bottom:34px}
+  .tl .ev::before{content:'';position:absolute;left:-43px;top:4px;width:16px;height:16px;border-radius:50%;background:var(--gold);box-shadow:0 0 16px var(--gold)}
+  .tl .ev.redp::before{background:var(--red);box-shadow:0 0 16px var(--red)}
+  .tl .ev.greenp::before{background:var(--green);box-shadow:0 0 16px var(--green)}
+  .tl .t{font-weight:800;font-size:17px}
+  .tl .d{color:var(--dim);font-size:14.5px;line-height:1.6;margin-top:4px;max-width:760px}
+  .tl .d b{color:var(--ink)}
+
+  /* FIX GRID */
+  .fix{display:flex;gap:14px;align-items:flex-start;background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:18px}
+  .fix .ic{font-size:26px;line-height:1}
+  .fix .t{font-weight:800;font-size:15.5px}
+  .fix .d{color:var(--dim);font-size:13.5px;line-height:1.55;margin-top:4px}
+
+  /* GATES */
+  .gates{display:grid;grid-template-columns:repeat(auto-fit,minmax(250px,1fr));gap:20px;counter-reset:gate}
+  .gate{background:linear-gradient(160deg,var(--panel),var(--panel2));border:1px solid var(--line);border-radius:20px;padding:26px;position:relative}
+  .gate::before{counter-increment:gate;content:counter(gate);position:absolute;top:-18px;left:22px;width:38px;height:38px;border-radius:50%;
+    background:var(--gold);color:#0a0c14;font-weight:900;display:flex;align-items:center;justify-content:center;font-size:18px}
+  .gate h4{margin:10px 0 8px;font-size:18px}
+  .gate p{color:var(--dim);font-size:14px;line-height:1.6}
+
+  footer{padding:60px 0 80px;text-align:center;color:var(--dim);font-size:13.5px;line-height:2}
+  .mono{font-family:Consolas,monospace;color:var(--gold)}
+  .reveal{opacity:0;transform:translateY(34px);transition:opacity .7s,transform .7s}
+  .reveal.on{opacity:1;transform:none}
+  .divider{height:1px;background:linear-gradient(90deg,transparent,var(--gold),transparent);opacity:.35;margin:0 auto;max-width:600px}
+</style>
+</head>
+<body>
+<canvas id="stars"></canvas>
+<div class="wrap">
+
+  <!-- ================= HERO ================= -->
+  <div class="hero">
+    <div class="kicker">External Adversarial Desk Audit · 2026-07-02</div>
+    <h1>THE HONESTY<br>AUDIT</h1>
+    <p class="sub">The most capable AI model available was hired to attack this trading desk like a fund's due-diligence team —
+      and told that <b style="color:var(--ink)">praise is worthless, only confirmed blind spots count</b>.
+      This is everything it found, everything that broke, and everything that got fixed. In one day.</p>
+    <div class="verdict">VERDICT: The edge is real. The risk was half-hidden. Both are now honest.</div>
+    <div class="scrolldown">▼ scroll the story</div>
+  </div>
+
+  <!-- ================= TLDR ================= -->
+  <section class="reveal">
+    <h2>The 30-second version</h2>
+    <p class="lead">The backtest — the machine that decides how this desk bets money — was lying in <b>3 small ways that added up</b>.
+      None of them made the profit fake. All of them made the <b>pain look half as deep as it really is</b>.
+      On top of that, the audit found robots dying silently, a zombie robot trading on its own, and a guard dog that had never actually barked.</p>
+    <div class="grid g4">
+      <div class="card tilt"><div class="lbl">Lies found in the backtest</div><div class="big red" data-count="3">0</div><p>Entry-hour blind spot · gap-through stops · missing overnight fees</p></div>
+      <div class="card tilt"><div class="lbl">Real max drawdown</div><div class="big red">−38.5%</div><p>The old model said <b>−22%</b>. The profit was real — the <b>risk was understated</b>.</p></div>
+      <div class="card tilt"><div class="lbl">Fixes shipped same day</div><div class="big green" data-count="12">0</div><p>Sim honesty, watchdog, rogue alarm, weekend gate, 18 new tests, and more.</p></div>
+      <div class="card tilt"><div class="lbl">Tests protecting it all</div><div class="big goldc" data-count="138">0</div><p>Up from 120. Every one green on the final push (<span class="mono">dee0dfe</span>).</p></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= THE THREE LIES ================= -->
+  <section class="reveal">
+    <h2>The <span class="accent">three lies</span> the backtest told</h2>
+    <p class="lead">A backtest replays history to guess how strategies would have done. Three tiny mechanical shortcuts
+      made every replay slightly rosier than real life. Small per trade — <b>huge over 26,000 trades</b>.</p>
+
+    <div class="lie">
+      <div>
+        <span class="tag r">LIE #1 · THE ENTRY-HOUR BLIND SPOT</span>
+        <h3>It never checked the first hour of a trade</h3>
+        <p>When the bot enters a trade, real markets can hit the stop-loss <b>within that very first hour</b>.
+          The old simulator only started watching from the <i>next</i> hour — so those instant deaths were invisible.<br><br>
+          <b>Reality check on 26 years of data: 10.3% of all trades (2,684) touched their stop inside the entry hour.</b>
+          Counted honestly, that's about <b class="red">−1,010R of phantom profit</b> removed.</p>
+      </div>
+      <div class="viz"><canvas id="lie1" class="chart" width="520" height="300"></canvas></div>
+    </div>
+
+    <div class="lie">
+      <div>
+        <span class="tag r">LIE #2 · THE GAP THAT NEVER HURT</span>
+        <h3>Stops always filled at the perfect price</h3>
+        <p>Markets jump. Over a weekend or a news spike, price can <b>leap right over your stop</b> —
+          and you get filled at the far side, not at your number. The old simulator always filled exactly at the stop.<br><br>
+          It happened <b>1,608 times</b> in history. Worst case: a trade booked as a polite <b>−1R</b> was really about
+          <b class="red">−23R</b> — an extra <b class="red">−22.4R</b> of hidden damage on one trade. Total hidden damage: about <b class="red">−1,199R</b>.</p>
+      </div>
+      <div class="viz"><canvas id="lie2" class="chart" width="520" height="300"></canvas></div>
+    </div>
+
+    <div class="lie">
+      <div>
+        <span class="tag r">LIE #3 · THE INVISIBLE HOTEL BILL</span>
+        <h3>Holding gold overnight was free (it isn't)</h3>
+        <p>Brokers charge interest ("swap") for every night you hold a position. Gold longs — this desk's #1 earner —
+          pay about <b class="red">5.7% a year</b> at today's rates, and the winning gold trades sit for <b>12 nights on average</b>.
+          The old model charged <b>zero</b>.<br><br>
+          Getting this one right took three tries: the first fix double-counted weekends (1.4×), the second overcharged
+          2005-era gold ~9× — <b>both caught by the desk's own falsification process before anyone believed a number</b>.</p>
+      </div>
+      <div class="viz"><canvas id="lie3" class="chart" width="520" height="300"></canvas></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= ICEBERG ================= -->
+  <section class="reveal">
+    <h2>The <span class="accent">iceberg</span>: what risk really looked like</h2>
+    <p class="lead">Same strategies. Same signals. Same profit engine. The only thing that changed is <b>honesty about the downside</b>.
+      The old model showed you the tip. The audit showed you the whole iceberg.</p>
+    <div class="viz" style="min-height:420px"><canvas id="iceberg" class="chart" width="1060" height="420"></canvas></div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= BEFORE / AFTER ================= -->
+  <section class="reveal">
+    <h2>Fantasy vs <span class="accent">Honest</span> — the numbers</h2>
+    <p class="lead">Recent era (2018–2026) and the deep 26-year history, side by side. Strike-through = what the desk used to believe.</p>
+    <div style="overflow-x:auto">
+    <table>
+      <tr><th>Metric</th><th>Old belief (optimistic)</th><th>Honest (audited)</th><th>What it means</th></tr>
+      <tr><td>Profit, recent era (Sum R)</td><td class="old">~4,900R</td><td class="new green">4,881.6R</td><td>The profit engine was <b>never fake</b></td></tr>
+      <tr><td>Profit factor, recent era</td><td class="old">~1.4</td><td class="new green">1.41</td><td>Edge intact after honest costs</td></tr>
+      <tr><td>Max drawdown, recent era</td><td class="old">−22.0%</td><td class="new red">−38.5%</td><td><b>The pain is ~2× deeper than believed</b></td></tr>
+      <tr><td>Deep 26-year profit</td><td class="old">+7,259R</td><td class="new goldc">+4,263R</td><td>−41% haircut — still clearly positive (PF 1.18)</td></tr>
+      <tr><td>2013–17 drought result</td><td class="old">+54.5 wR (profitable)</td><td class="new red">−136 wR (LOSING)</td><td>At today's rates, a drought repeat <b>loses money for years</b></td></tr>
+      <tr><td>Drought drawdown</td><td class="old">−74 wR</td><td class="new red">−160 wR</td><td>More than 2× deeper</td></tr>
+      <tr><td>Longest time underwater</td><td class="old">4.3 years</td><td class="new red">~9.8 years</td><td>The patience the book truly demands</td></tr>
+      <tr><td>Gold modules, 26yr</td><td class="old">+4,801R</td><td class="new goldc">+3,003R</td><td>Still the engine — now net of its hotel bill</td></tr>
+    </table>
+    </div>
+    <div class="viz" style="margin-top:26px;min-height:380px"><canvas id="bars" class="chart" width="1060" height="380"></canvas></div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= THE SAVED MODULE ================= -->
+  <section class="reveal">
+    <h2>The strategy that <span class="accent">almost got executed</span> by mistake</h2>
+    <p class="lead">Mid-campaign, one live strategy (<b>USTEC_D1EMA50_Reclaim</b>) suddenly showed as a loser and was marked for cutting.
+      The adversarial reviewers caught it in time: the "loss" was one of the swap bugs, not the strategy.
+      A perfect live demo of the desk's #1 rule — <b>never act on one un-reviewed number</b>.</p>
+    <div class="strip">
+      <div class="pill"><div class="v red">−57R</div><div class="k">With my swap bug · "REJECT"</div></div>
+      <div class="pill" style="font-size:30px">→</div>
+      <div class="pill"><div class="v green">+269R</div><div class="k">Honest numbers · "TRADE"</div></div>
+    </div>
+    <p class="lead" style="text-align:center;margin:0 auto"><b>Every live strategy survived the honest re-cost. Nobody got cut.</b></p>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= OPS HORROR ================= -->
+  <section class="reveal">
+    <h2>The <span class="accent">ops horror stories</span> (all true, all same-day)</h2>
+    <p class="lead">The audit's scariest findings weren't in the math — they were in the machinery running real (demo) money.</p>
+    <div class="tl">
+      <div class="ev redp"><div class="t">🧟 A zombie robot traded — and lost $242 — silently</div>
+        <div class="d">A forgotten, deprecated robot (magic <span class="mono">26062033</span>) was still attached to a chart. At 02:00 it opened a BTC short
+        on its own; by midday it had lost <b>−$242.32</b>. Nobody knew until the audit found it. <b>Fix: a rogue-position alarm now screams on Telegram
+        within 30 seconds if ANY position appears that the engine didn't open.</b></div></div>
+      <div class="ev redp"><div class="t">💀 The engine died silently for 3.5 hours — with 6 positions open</div>
+        <div class="d">No alert exists for "the engine is dead" — a dead process can't send one. <b>Fix: the engine now writes a heartbeat every 30 seconds,
+        and an external watchdog checks it every 5 minutes — Telegram + automatic restart if it goes quiet.</b></div></div>
+      <div class="ev redp"><div class="t">🐕 The first guard dog never barked — not even once</div>
+        <div class="d">The reviewers checked the watchdog's own scheduled task: Windows had registered it with "don't run on battery" and "interactive only"
+        defaults — <b>it had never fired</b>. Re-registered battery-proof with catch-up runs, then <b>test-fired through the real scheduler: exit code 0, verified.</b></div></div>
+      <div class="ev redp"><div class="t">📵 The bot was blind to Bitcoin every weekend</div>
+        <div class="d">The engine only woke up on EURUSD bar closes — and FX is closed on weekends. <b>19% of all BTC signals (36 of 190)</b> could never fire live,
+        on the book's single biggest bet (2.0% risk). <b>Fix: the engine now also wakes on BTC bars, with a stale-signal guard so closed markets can't double-fire.</b></div></div>
+      <div class="ev greenp"><div class="t">🛡️ Plus the quiet ones</div>
+        <div class="d">Magic numbers frozen by test (a reordered list would have mislabeled every live position) · carry sleeve now cleans up de-listed pairs and
+        warns when its regime flag goes stale · the flag writer is finally on a real schedule · drawdown alerts survive restarts · and no test can ever ping your phone again.</div></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= WHERE PHANTOM PL WENT ================= -->
+  <section class="reveal">
+    <h2>Where the <span class="accent">phantom profit</span> lived</h2>
+    <p class="lead">Deep-history impact of each lie, in R (the desk's risk unit). Together they explain the −2,996R
+      gap between the old belief (+7,259R) and the final honest number (+4,263R) — <b>the audit's estimates triangulated the final re-run within ~1%</b>.</p>
+    <div class="viz" style="min-height:400px"><canvas id="donut" class="chart" width="1060" height="400"></canvas></div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= SCORECARD ================= -->
+  <section class="reveal">
+    <h2>The auditor's <span class="accent">scorecard</span></h2>
+    <p class="lead">Graded like a fund's due-diligence team would. These are the <i>pre-fix</i> grades — the honest starting point this campaign attacked.</p>
+    <div class="gradeRow">
+      <div class="grade"><div class="g goldc">C+</div><div class="t">Research integrity</div></div>
+      <div class="grade"><div class="g bluec">B−</div><div class="t">Live engine</div></div>
+      <div class="grade"><div class="g goldc">C</div><div class="t">Risk</div></div>
+      <div class="grade"><div class="g red">D</div><div class="t">Operations</div></div>
+      <div class="grade"><div class="g bluec">B−</div><div class="t">Test suite</div></div>
+      <div class="grade"><div class="g goldc">C+</div><div class="t">Go-live plan</div></div>
+      <div class="grade"><div class="g green">B</div><div class="t">Culture / meta</div></div>
+    </div>
+    <p class="lead" style="text-align:center;margin:26px auto 0">The audit's closing words: <b>"the falsification machine was pointed at signals.
+      Point the same machine at fills, weekends, and uptime."</b> This campaign did exactly that.</p>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= THE FIXES ================= -->
+  <section class="reveal">
+    <h2>Everything that <span class="accent">shipped</span> (one day)</h2>
+    <p class="lead">All committed and pushed as <span class="mono">dee0dfe</span>, certified by <b>138 green tests</b>. Adversarially reviewed by independent agents —
+      whose findings (including two bugs in the fixes themselves) were fixed and re-verified before anything was frozen.</p>
+    <div class="grid g3">
+      <div class="fix"><div class="ic">🕐</div><div><div class="t">Entry-hour honesty</div><div class="d">The sim now exit-checks the entry bar. 10.3% blind spot closed.</div></div></div>
+      <div class="fix"><div class="ic">⚡</div><div><div class="t">Gap-aware stop fills</div><div class="d">Gapped stops fill at the open — matching how brokers actually fill you.</div></div></div>
+      <div class="fix"><div class="ic">🏨</div><div><div class="t">Overnight swap, scale-free</div><div class="d">Charged as a fraction of each trade's own price — correct in 2005 and 2026 alike.</div></div></div>
+      <div class="fix"><div class="ic">❤️</div><div><div class="t">Heartbeat + watchdog</div><div class="d">Engine pulse every 30s; battery-proof scheduled watchdog alerts + auto-restarts. Test-fired.</div></div></div>
+      <div class="fix"><div class="ic">🚨</div><div><div class="t">Rogue-position alarm</div><div class="d">Any position the engine didn't open → Telegram within 30 seconds.</div></div></div>
+      <div class="fix"><div class="ic">🌐</div><div><div class="t">BTC weekend gate</div><div class="d">Engine wakes on BTC bars too; stale-bar guard prevents double-fires.</div></div></div>
+      <div class="fix"><div class="ic">🔒</div><div><div class="t">Magic numbers frozen</div><div class="d">A regression test pins every live position label. Reordering can never mislabel the book.</div></div></div>
+      <div class="fix"><div class="ic">🧹</div><div><div class="t">Carry auto-cleanup</div><div class="d">De-listed pairs close themselves; stale regime flag = Telegram warning; writer scheduled daily.</div></div></div>
+      <div class="fix"><div class="ic">🧪</div><div><div class="t">18 new tests (120 → 138)</div><div class="d">Engine loop, weekends, rogue alarm, honest-sim semantics, alert plumbing — all guarded.</div></div></div>
+      <div class="fix"><div class="ic">🎯</div><div><div class="t">Win/loss Telegram alerts</div><div class="d">Every SL/TP hit now pings your phone with R, dollars, emojis and a GIF.</div></div></div>
+      <div class="fix"><div class="ic">📉</div><div><div class="t">Drawdown memory</div><div class="d">The equity peak survives restarts, so drawdown alerts can't under-report.</div></div></div>
+      <div class="fix"><div class="ic">📖</div><div><div class="t">Playbook + memory updated</div><div class="d">CLAUDE.md and the desk's memory now carry ONLY the honest numbers.</div></div></div>
+    </div>
+  </section>
+
+  <div class="divider"></div>
+
+  <!-- ================= ROAD TO REAL MONEY ================= -->
+  <section class="reveal">
+    <h2>The road to <span class="accent">real money</span> — three gates</h2>
+    <p class="lead">The audit's verdict: <b>not ready for a real deposit today — but the gap is closable</b>, and it's not the strategies.
+      Risk scale stays 1.0 on demo; going live at 1.0 is formally <b>not approved</b> until these three gates are passed.</p>
+    <div class="gates" style="margin-top:34px">
+      <div class="gate"><h4>Broker protection, in writing</h4><p>One question to BlackBull: <i>"if a gap blows my account below zero, do I owe you money?"</i>
+        (Negative Balance Protection). At 82.5× peak exposure, a 1.2% adverse gap = the whole account — this answer decides how much cash ever sits at the broker.</p></div>
+      <div class="gate"><h4>Price the catastrophe</h4><p>The gap-tail study: how often the book is dangerously stacked, what historical gaps would have done to it,
+        and whether a catastrophe-only exposure cap is worth its cost. Insurance decision, made with eyes open.</p></div>
+      <div class="gate"><h4>Micro-money pilot</h4><p>A small real deposit at minimum sizes for 2–4 weeks — measuring <b>real</b> fills, spreads and swaps against the model.
+        Demo fills are polite; real fills vote. Then — and only then — size up. Small deposit → test a withdrawal → scale.</p></div>
+    </div>
+  </section>
+
+  <footer>
+    <div class="divider" style="margin-bottom:36px"></div>
+    <b style="color:var(--ink)">THE HONESTY AUDIT · 2026-07-02</b><br>
+    Auditor: Claude Fable 5 (adversarial mandate) · Fix campaign: same day, multi-agent verified<br>
+    Golden master baseline #8 · commit <span class="mono">dee0dfe</span> · 138/138 tests green · full findings: <span class="mono">docs/FABLE5_DESK_AUDIT.md</span><br><br>
+    <span style="opacity:.7">"The edge was never fake. The pain was half-hidden. Now both are honest — and the machines watch each other."</span>
+  </footer>
+</div>
+
+<script>
+/* ============ STARFIELD (3D parallax) ============ */
+(function(){
+  const cv = document.getElementById('stars'), cx = cv.getContext('2d');
+  let W,H,stars=[];
+  function reset(){W=cv.width=innerWidth;H=cv.height=innerHeight;
+    stars=Array.from({length:190},()=>({x:Math.random()*W,y:Math.random()*H,z:Math.random()*1+0.2,tw:Math.random()*6.28}));}
+  reset();addEventListener('resize',reset);
+  let sy=0;addEventListener('scroll',()=>sy=scrollY,{passive:true});
+  (function draw(t){
+    cx.clearRect(0,0,W,H);
+    for(const s of stars){
+      const y=(s.y - sy*s.z*0.25)%H, yy=y<0?y+H:y;
+      const a=0.25+0.5*Math.abs(Math.sin(t/1400+s.tw));
+      cx.fillStyle=`rgba(${s.z>0.8?'245,196,83':'160,180,255'},${a*s.z})`;
+      cx.beginPath();cx.arc(s.x,yy,s.z*1.5,0,6.28);cx.fill();
+    }
+    requestAnimationFrame(draw);
+  })(0);
+})();
+
+/* ============ 3D TILT CARDS ============ */
+document.querySelectorAll('.card').forEach(c=>{
+  c.addEventListener('mousemove',e=>{
+    const r=c.getBoundingClientRect(),x=(e.clientX-r.left)/r.width-.5,y=(e.clientY-r.top)/r.height-.5;
+    c.style.transform=`perspective(700px) rotateY(${x*10}deg) rotateX(${-y*10}deg) translateZ(8px)`;
+  });
+  c.addEventListener('mouseleave',()=>c.style.transform='');
+});
+
+/* ============ SCROLL REVEAL + COUNTERS ============ */
+const io=new IntersectionObserver(es=>es.forEach(e=>{
+  if(!e.isIntersecting)return;
+  e.target.classList.add('on');
+  e.target.querySelectorAll('[data-count]').forEach(el=>{
+    if(el._done)return;el._done=1;
+    const end=+el.dataset.count,t0=performance.now();
+    (function step(t){const p=Math.min((t-t0)/1200,1);el.textContent=Math.round(end*(1-Math.pow(1-p,3)));if(p<1)requestAnimationFrame(step);})(t0);
+  });
+  if(e.target.querySelector('#lie1'))drawLie1();
+  if(e.target.querySelector('#iceberg'))drawIceberg();
+  if(e.target.querySelector('#bars'))drawBars();
+  if(e.target.querySelector('#donut'))drawDonut();
+},{threshold:0,rootMargin:'0px 0px -80px 0px'}));
+document.querySelectorAll('.reveal').forEach(el=>io.observe(el));
+
+/* helpers */
+function ctx2(id){const c=document.getElementById(id);return [c.getContext('2d'),c.width,c.height];}
+function candle(cx,x,o,h,l,c,w,up){
+  cx.strokeStyle=up?'#3ddc97':'#ff5470';cx.fillStyle=up?'#3ddc97':'#ff5470';
+  cx.beginPath();cx.moveTo(x,h);cx.lineTo(x,l);cx.stroke();
+  const top=Math.min(o,c),hh=Math.max(Math.abs(c-o),2);
+  cx.fillRect(x-w/2,top,w,hh);
+}
+
+/* ============ LIE 1: entry-bar stop touch ============ */
+function drawLie1(){
+  const[c,W,H]=ctx2('lie1');c.clearRect(0,0,W,H);
+  c.font='12px Segoe UI';
+  // stop line
+  const stopY=232;
+  c.strokeStyle='rgba(255,84,112,.8)';c.setLineDash([6,5]);
+  c.beginPath();c.moveTo(30,stopY);c.lineTo(W-20,stopY);c.stroke();c.setLineDash([]);
+  c.fillStyle='#ff5470';c.fillText('STOP-LOSS',W-100,stopY-8);
+  // prior candles
+  candle(c,70,150,120,180,140,18,true);
+  candle(c,120,140,115,175,155,18,false);
+  candle(c,170,155,125,170,135,18,true);
+  // signal candle
+  candle(c,220,135,110,160,120,18,true);
+  c.fillStyle='#8b93b0';c.fillText('signal',203,95);
+  // ENTRY candle: enters at open 120, wick stabs to 245 (below stop), closes 130
+  candle(c,290,120,105,246,130,22,false);
+  c.fillStyle='#f5c453';c.fillText('ENTRY HOUR',258,88);
+  // arrow at wick touching stop
+  c.strokeStyle='#f5c453';c.beginPath();c.moveTo(290,246);c.lineTo(290,262);c.stroke();
+  c.fillStyle='#f5c453';c.fillText('wick hits the stop', 244, 280);
+  c.fillText('IN the first hour', 250, 294);
+  // old vs new labels (wrapped to fit the 160px right column)
+  c.fillStyle='#8b93b0';c.fillText('OLD SIM: "didn\'t see it"', 360, 128);
+  c.fillText('-> trade sails on ->', 360, 144);
+  c.fillStyle='#3ddc97';c.fillText('often booked a WIN', 360, 162);
+  c.fillStyle='#8b93b0';c.fillText('HONEST SIM: stopped', 360, 192);
+  c.fillText('out at -1R, hold: 0h', 360, 208);
+  c.fillStyle='#ff5470';c.font='bold 13px Segoe UI';
+  c.fillText('2,684 trades = 10.3%', 360, 240);
+  c.fillText('of the book', 360, 258);
+}
+
+/* ============ LIE 2: gap through stop ============ */
+(function(){window.drawLie2=function(){
+  const[c,W,H]=ctx2('lie2');c.clearRect(0,0,W,H);
+  c.font='12px Segoe UI';
+  const stopY=150;
+  c.strokeStyle='rgba(255,84,112,.8)';c.setLineDash([6,5]);
+  c.beginPath();c.moveTo(30,stopY);c.lineTo(W-20,stopY);c.stroke();c.setLineDash([]);
+  c.fillStyle='#ff5470';c.fillText('your stop (-1R)',36,stopY-8);
+  candle(c,90,90,70,120,100,18,true);
+  candle(c,140,100,80,125,95,18,true);
+  candle(c,190,95,78,118,110,18,false);
+  c.fillStyle='#8b93b0';c.fillText('Friday close',160,60);
+  // weekend gap zone
+  c.fillStyle='rgba(90,169,255,.08)';c.fillRect(225,40,110,H-90);
+  c.fillStyle='#5aa9ff';c.fillText('weekend',252,58);
+  // Monday opens far below stop
+  candle(c,370,238,225,268,255,22,false);
+  c.fillStyle='#f5c453';c.fillText('Monday OPEN',336,210);
+  // real fill arrow
+  c.strokeStyle='#f5c453';c.beginPath();c.moveTo(370,238);c.lineTo(370,160);c.stroke();
+  c.fillStyle='#8b93b0';c.fillText('OLD SIM: filled you',400,142);
+  c.fillText('HERE at -1R',400,158);
+  c.fillStyle='#ff5470';c.font='bold 13px Segoe UI';
+  c.fillText('REALITY: filled',400,222);
+  c.fillText('at the open',400,240);
+  c.fillText('worst: booked -1R,',400,264);
+  c.fillText('really ~-23R',400,282);
+}})();
+
+/* ============ LIE 3: swap bleed bars ============ */
+(function(){window.drawLie3=function(){
+  const[c,W,H]=ctx2('lie3');c.clearRect(0,0,W,H);
+  c.font='12px Segoe UI';
+  const nights=12, x0=60, w=30, base=218;
+  c.fillStyle='#8b93b0';c.fillText('a typical WINNING gold trade: ~12 nights held',x0,40);
+  for(let i=0;i<nights;i++){
+    const hgt=10+i*7;
+    c.fillStyle=`rgba(255,84,112,${0.35+i*0.05})`;
+    c.fillRect(x0+i*w, base-hgt, w-8, hgt);
+  }
+  c.fillStyle='#ff5470';c.font='bold 13px Segoe UI';
+  c.fillText('the hotel bill grows every night: ~5.7%/yr on the notional',x0,base+28);
+  c.fillStyle='#f5c453';
+  c.fillText('~0.5R shaved off a 9R winner - on the book\'s #1 earner',x0,base+50);
+  c.fillStyle='#8b93b0';c.font='12px Segoe UI';
+  c.fillText('old model: $0. honest model: per night, scaled to the trade\'s own price.',40,base+72);
+}})();
+/* chain lie2+lie3 to lie1 reveal */
+const _l1=drawLie1;drawLie1=function(){_l1();drawLie2();drawLie3();};
+
+/* ============ ICEBERG ============ */
+function drawIceberg(){
+  const[c,W,H]=ctx2('iceberg');c.clearRect(0,0,W,H);
+  const waterY=120;
+  // sky + water
+  const sky=c.createLinearGradient(0,0,0,waterY);sky.addColorStop(0,'#0b1024');sky.addColorStop(1,'#12172e');
+  c.fillStyle=sky;c.fillRect(0,0,W,waterY);
+  const sea=c.createLinearGradient(0,waterY,0,H);sea.addColorStop(0,'rgba(90,169,255,.25)');sea.addColorStop(1,'rgba(20,30,70,.9)');
+  c.fillStyle=sea;c.fillRect(0,waterY,W,H-waterY);
+  c.strokeStyle='rgba(160,200,255,.7)';c.beginPath();c.moveTo(0,waterY);c.lineTo(W,waterY);c.stroke();
+  function berg(cx0,tipH,depth,colTop,colBot,lblTop,lblBot,pct){
+    // above water
+    c.fillStyle=colTop;
+    c.beginPath();c.moveTo(cx0-70,waterY);c.lineTo(cx0,waterY-tipH);c.lineTo(cx0+70,waterY);c.closePath();c.fill();
+    // below water
+    c.fillStyle=colBot;
+    c.beginPath();c.moveTo(cx0-95,waterY);c.lineTo(cx0-40,waterY+depth*0.7);c.lineTo(cx0,waterY+depth);
+    c.lineTo(cx0+55,waterY+depth*0.6);c.lineTo(cx0+95,waterY);c.closePath();c.fill();
+    c.fillStyle='#e8ecf8';c.font='bold 15px Segoe UI';c.textAlign='center';
+    c.fillText(lblTop,cx0,waterY-tipH-14);
+    c.font='bold 22px Segoe UI';c.fillStyle=pct==='−22%'?'#8b93b0':'#ff5470';
+    c.fillText(pct,cx0,waterY+depth+30);
+    c.font='12px Segoe UI';c.fillStyle='#8b93b0';c.fillText(lblBot,cx0,waterY+depth+50);
+    c.textAlign='left';
+  }
+  berg(W*0.28,70,95,'rgba(139,147,176,.9)','rgba(139,147,176,.35)','WHAT THE OLD MODEL SHOWED','recent-era max drawdown (believed)','−22%');
+  berg(W*0.72,70,225,'rgba(245,196,83,.95)','rgba(255,84,112,.45)','WHAT IS ACTUALLY DOWN THERE','honest max drawdown, same era','−38.5%');
+  c.fillStyle='#8b93b0';c.font='13px Segoe UI';
+  c.fillText('deep-history honest drought: −136 wR net (max drawdown −160 wR), ~9.8 yrs underwater at worst',W*0.5-290,H-14);
+}
+
+/* ============ BARS: old vs new ============ */
+function drawBars(){
+  const[c,W,H]=ctx2('bars');c.clearRect(0,0,W,H);
+  const data=[
+    {k:'Deep profit (R)',o:7259,n:4263,inv:false},
+    {k:'Drought result (wR)',o:54.5,n:-136,inv:false},
+    {k:'Drought DD (wR)',o:-74,n:-160,inv:true},
+    {k:'Years underwater',o:4.3,n:9.8,inv:true},
+  ];
+  const bw=64,gap=140,x0=90,base=H-70,scaleH=190;
+  c.font='13px Segoe UI';
+  data.forEach((d,i)=>{
+    const x=x0+i*(bw*2+gap);
+    const mx=Math.max(Math.abs(d.o),Math.abs(d.n));
+    const ho=Math.abs(d.o)/mx*scaleH, hn=Math.abs(d.n)/mx*scaleH;
+    // old
+    c.fillStyle='rgba(139,147,176,.5)';
+    c.fillRect(x,base-ho,bw,ho);
+    c.fillStyle='#8b93b0';c.textAlign='center';
+    c.fillText(String(d.o),x+bw/2,base-ho-10);
+    c.fillText('old',x+bw/2,base+20);
+    // new
+    const bad=d.inv? Math.abs(d.n)>Math.abs(d.o) : d.n<d.o;
+    c.fillStyle=bad?'rgba(255,84,112,.85)':'rgba(61,220,151,.85)';
+    c.fillRect(x+bw+18,base-hn,bw,hn);
+    c.fillStyle=bad?'#ff5470':'#3ddc97';c.font='bold 14px Segoe UI';
+    c.fillText(String(d.n),x+bw+18+bw/2,base-hn-10);
+    c.font='13px Segoe UI';c.fillStyle='#8b93b0';
+    c.fillText('honest',x+bw+18+bw/2,base+20);
+    c.fillStyle='#e8ecf8';c.font='bold 13px Segoe UI';
+    c.fillText(d.k,x+bw+9,base+44);
+    c.font='13px Segoe UI';c.textAlign='left';
+  });
+}
+
+/* ============ DONUT: phantom P&L ============ */
+function drawDonut(){
+  const[c,W,H]=ctx2('donut');c.clearRect(0,0,W,H);
+  const cx0=W*0.32,cy0=H/2,R=130,r=76;
+  const parts=[
+    {v:1010,col:'#ff5470',lbl:'Entry-hour blind spot  -1,010R'},
+    {v:1199,col:'#f5c453',lbl:'Gap-through stops  -1,199R'},
+    {v:787,col:'#a78bfa',lbl:'Swap + knock-on effects  ~-787R'},
+  ];
+  const tot=parts.reduce((a,p)=>a+p.v,0);
+  let a0=-Math.PI/2;
+  parts.forEach(p=>{
+    const a1=a0+p.v/tot*Math.PI*2;
+    c.beginPath();c.moveTo(cx0,cy0);c.arc(cx0,cy0,R,a0,a1);c.closePath();
+    c.fillStyle=p.col;c.fill();a0=a1;
+  });
+  c.beginPath();c.arc(cx0,cy0,r,0,6.29);c.fillStyle='#0d1120';c.fill();
+  c.fillStyle='#e8ecf8';c.font='bold 26px Segoe UI';c.textAlign='center';
+  c.fillText('−2,996R',cx0,cy0-2);
+  c.font='12px Segoe UI';c.fillStyle='#8b93b0';c.fillText('phantom profit, 26 yrs',cx0,cy0+20);
+  c.textAlign='left';
+  // legend
+  let ly=H/2-60;
+  parts.forEach(p=>{
+    c.fillStyle=p.col;c.fillRect(W*0.58,ly-11,14,14);
+    c.fillStyle='#e8ecf8';c.font='14px Segoe UI';c.fillText(p.lbl,W*0.58+24,ly+1);
+    ly+=42;
+  });
+  c.fillStyle='#8b93b0';c.font='12px Segoe UI';
+  c.fillText('predicted ~−3,000R before the re-run · final −2,996R · within ~1%',W*0.58,ly+8);
+}
+</script>
+</body>
+</html>

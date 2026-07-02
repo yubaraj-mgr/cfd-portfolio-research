@@ -43,8 +43,10 @@ import config  # noqa: E402
 # HONEST HEADLINE (root 2018+): SumR 4,881.6R, maxDD -38.5% (was -22.0%), PF 1.41.
 # Return ~unchanged vs the optimistic model; the RISK was what was understated.
 # All live modules survive (USTEC_D1EMA50_Reclaim +269R TRADE after the swap-bug fix).
-# DEEP 26yr honest: +4,274R (was +7,259R), PF 1.19, drought 2013-17 NET NEGATIVE
+# DEEP 26yr honest: +4,263R (was +7,259R), PF 1.18, drought 2013-17 NET NEGATIVE
 # (-136wR, was +54.5wR) at today's swap rates, ~9.8yrs max underwater. Plan on these.
+# (An intermediate regen read +4,274R/PF 1.19 before the review fixes, e.g. the NaT
+# swap guard, landed; final artifact 2026-07-02 19:09 = 4,262.82R — quote 4,263R.)
 # History: (7) same fixes w/ swap bugs (superseded same day); 2026-07-01(6) gold spread
 # 0.09->0.19; 06-29(5) RISK-TUNE; (4) realistic ceiling; (3) RISK_SCALE=1.0; (2) 0.80
 # trim; (1) drought rebalance; 06-27 ORB.

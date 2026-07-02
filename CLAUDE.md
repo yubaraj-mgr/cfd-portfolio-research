@@ -58,7 +58,7 @@ This book has killed ~15 edges that passed naive tests. Before touching ANY new 
 - **HONESTY RE-COST 2026-07-02** (external audit + fixes; `docs/FABLE5_DESK_AUDIT.md`): the sim
   now exit-checks the ENTRY bar, fills gapped stops at the OPEN, and charges scale-free SWAP.
   Return barely moved (root SumR ~4.9k, PF 1.41) — **the RISK was what was understated**: root
-  maxDD is **-38.5%, not -22%**. Deep 26yr honest: +4,274R (was +7,259R), PF 1.19, **the 2013-17
+  maxDD is **-38.5%, not -22%**. Deep 26yr honest: +4,263R (was +7,259R), PF 1.18, **the 2013-17
   drought is NET NEGATIVE (-136wR, was +54.5wR) at today's swap rates**, drought DD -160wR
   (was -74wR), **~9.8 years max underwater** (was 4.3). The old %-anchors (~56% drought / ~72%
   full, WTI trimming toward ~48%) came from the optimistic ledger — treat them as FLOORS; honest

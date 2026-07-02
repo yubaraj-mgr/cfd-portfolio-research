@@ -1,5 +1,103 @@
 # PROJECT STATE
 
+## 🔥 2026-07-02 — THE HONESTY RE-COST + FABLE 5 FULL DESK AUDIT (baseline 8) ⭐⭐⭐
+**The most important update in this file — SUPERSEDES every older R / drawdown number below.**
+Full detail: `docs/FABLE5_DESK_AUDIT.md` (the audit) + `FABLE5_AUDIT_REPORT.html` (plain-English visual
+report, repo root, uncommitted) + memory `honesty-recost-audit.md`. Shipped as commit **dee0dfe**
+(18 files, +1,431/−279, tests 120→138 green, pre-push parity + golden-master OK, pushed).
+
+**The 3 sim lies (all FIXED in `pbf.sim` + `fast_sim`, golden master re-baselined = baseline 8):**
+1. **No entry-bar exit check** — positions were only exit-checked from the bar AFTER entry; 10.3% of
+   trades touched their SL within the entry hour (~−1,010R of phantom profit).
+2. **Gapped stops filled at the stop price, not the open** — 1,608 deep-history SL exits gapped
+   through (−1,199R; worst single −22.4R booked as −1R). Now: bar opens beyond stop → fill at OPEN
+   (TP gaps symmetric). Matches live broker-side stop behavior.
+3. **Swap never modeled** — now `SWAP_FRAC_NIGHT` (scale-free fraction-of-price per calendar night
+   × entry_px / stop_dist). Two wrong implementations died first (remember the traps): calendar-nights
+   × 7/5 = 1.4× weekend double-count; fixed price-units calibrated at today's prices overcharged 2005
+   gold (~$400) ~9×. Swap is interest on notional → must scale with the trade's own price.
+
+**HONEST NUMBERS (plan on these):** root 2018+ SumR **4,881.6R / PF 1.41 / maxDD −38.5%** (was −22.0%
+— the return was never fake, the RISK was). Deep 26yr **+4,263R** (was +7,259R), PF 1.18, full DD
+~−212wR, **2013-17 drought NET NEGATIVE −136wR** (was +54.5wR), drought DD −160wR, **~9.8yrs max
+underwater** (was 4.3). (Reconciled 2026-07-02 evening: an intermediate regen read +4,274R/PF 1.19
+and briefly lived in the commit-era comments; the FINAL artifact after the reviewer fixes —
+`research/dukascopy/output/portfolio_report.txt`, generated 19:09 — reads 4,262.82R/PF 1.18/27,527
+trades; all sources now quote 4,263R.) — at TODAY'S swap rates (harsh as history, right for planning). Every live
+module SURVIVES honest costs (USTEC_D1EMA50_Reclaim's brief "REJECT" was the 7/5 swap bug — unbiased
+it's +269R, TRADE; never cut a module on one un-reviewed number).
+
+**Ops failures found + fixed the same day:**
+- **Engine dead 3.5h with 6 open positions** (session compaction killed the tree) → heartbeat
+  `logs/engine_heartbeat.txt` + external watchdog `tools/watchdog.py` (Scheduled Task every 5 min,
+  alerts stale HB, auto-relaunches detached). **TRAP:** the first `schtasks.exe`-registered task
+  NEVER RAN (interactive-only + no-battery defaults; Last Result 267011) — must use PowerShell
+  `Register-ScheduledTask` with `-AllowStartIfOnBatteries -DontStopIfGoingOnBatteries
+  -StartWhenAvailable`, alert dedupe (1800s), and TEST-FIRE through the scheduler.
+- **ZOMBIE EA:** deprecated MQL5 EA (magic **26062033**) still attached to a chart opened+closed a
+  BTC short **−$242.32 silently**. → rogue-magic alarm: any position with a magic ∉ OUR_MAGICS
+  telegrams within ~30s (deduped/ticket). **USER still must detach that EA in MT5 by hand.**
+- **BTC weekends blind:** the bar gate ran on EURUSD only → weekends never evaluated; 19% of BTC
+  backtest entries were impossible live. → `GATE_SYMBOLS=['EURUSD.a','BTCUSD.a']` + per-symbol
+  stale-bar dedupe (`_last_acted`).
+- Also: DD-peak persistence (`logs/equity_peak.txt`), carry de-listed-pair cleanup + stale-flag
+  Telegram, magic-number pinning test, SL/TP Telegram alerts with emoji/GIFs (`alerts.sltp_hit` +
+  `notify.send_animation`), engine-loop test suite, conftest Telegram mute for tests.
+
+**RISK_SCALE RE-DECISION (user delegated): 1.0 stays FOR DEMO ONLY. Going LIVE at 1.0 is NOT
+approved.** 3 hard gates before any real deposit (memory `golive-gates.md`, module_meta comment):
+(1) BlackBull Negative Balance Protection **in writing**; (2) gap-tail study + exposure-cap decision
+— peak exposure 82.5× equity → a 1.2% adverse weekend gap = **−100% of the account**; (3) micro
+pilot (small deposit → test withdrawal → scale).
+
+**Also this day:** F6 **6-regime edge hunt = ALL 6 NULL** (agent per regime × 9 assets, shared
+no-lookahead labeler + full gauntlet; no unowned edge in any regime; don't re-run — memory
+`regime-edge-hunt-6null.md`). Drought defense shipped: RV scaled to k=2 (1.50%) + negative-swap
+carry pairs dropped (commit 147b466). Live risk map memorized (23 modules, ~16.3% total theoretical
+budget; memory `live-risk-allocation.md`). Gold 0.10→0.20% buff REJECTED (lever = global RISK_SCALE,
+never per-module fiddling). Near-miss TP pain confirmed as a structural property of a fat-tailed
+18%-win book — not a rules violation.
+
+**IN FLIGHT (background agents, results pending as of 2026-07-02 ~19:50):** (a) gap-tail study →
+`docs/GAP_TAIL_STUDY.md` (feeds gate #2 above); (b) repo secrets scan; (c) fact-check + code-review
+workflow on `FABLE5_AUDIT_REPORT.html` (w6a38uoe4). Process their results when they land; fix any
+confirmed HTML-report errors.
+
+## 🎯 2026-07-02 (late) — DROUGHT EDGE HUNT 2: 8 NEW-POND FAMILIES = ALL NULL + ❌ THE RV EDGE WAS AN ACCOUNTING ARTIFACT ⭐⭐⭐
+User mandate: "full freedom, find the drought edge." Ran an ultracode workflow: 8 caged hunters
+(CAGE.md = banned list + honest sim + real BB costs + gates G1-G7 + pre-registered WHYs), 3-lens
+adversarial verify per survivor, 296 logged trials, 12 agents. Report: `docs/DROUGHT_EDGE_HUNT_2.md`;
+per-family: `research/drought_hunt2/*_FINDINGS.md`; memory `drought-edge-hunt2-8null.md`.
+**RESULT: zero deployable drought payers.** Nulls: macro-trend (USDX = the 2014-15 rally in a costume;
+bonds drought-NEGATIVE + no BB CFD), metals-RV (gross 0.03R/trade < costs), intl-index momentum
+(JPN225 drought-positive but no modern edge + $12K-unfloorable), intl-index RV (4 pairs dead), commodity
+seasonality (curve prices the flow; BB softs costs untradeable), calendar equity (TOM dies on carry;
+quarter-end nothing), vol-structure (CLOSED FOREVER — BB VIX is spot-pegged, XIV profit was roll-down),
+commodity-RV (copper swap -299.74/night; BRENT-WTI killed in verify). PARKED (real but sub-scale):
+NatGas Sep-Nov winter-build long; pre-FOMC drift (t~2.0-2.3, +0.033R/trade — too small).
+
+**❌ THE BIG CATCH (bigger than the hunt): the RV spread family's edge was a DRIFTING-BETA ACCOUNTING
+ARTIFACT — VERIFIED BY HAND.** The research P&L (`relative_value_hunt.py` + everything parity-locked to
+it) books `sp_exit - sp_entry` on the time-varying-beta spread; a real fixed-lot 2-leg position (what
+SleeveManager/EAs hold — beta frozen at entry) earns `(A_i-A_ei) - beta_ei*(B_i-B_ei)`. The difference
+is an untradeable rebalancing-ghost the z-exit systematically banks. Diagnostic
+`research/drought_hunt2/check_deployed_rv_fixed_beta.py` (I re-ran it myself): replicates the published
++67.0R/82%-win EXACTLY, then re-books the SAME 68 trades fixed-lot -> **USTEC-US500 -1.3R / 50% win**;
+XAU-WTI +35.5R -> +2.4R; BRENT-WTI +68.1R -> -24.5R. All RV cost gates were gating a P&L that never
+existed; the k=2 scaling (147b466) was decided on the inflated ledger. **EXECUTED (user: "go do it
+and save it push"): MODULE_RISK_PCT RV_Spread_MR 1.50->0.0 + RV_Spread_XAUWTI 0.75->0.0 (KILLED),
+SleeveManager skips RV at risk<=0, deprecated RV EAs + regenerated templates in lockstep (guards
+green), engine restarted. RV was FLAT live at kill — $0 damage, the sleeve never traded.** An
+independent user-launched session CONFIRMED the artifact (same numbers) before the cut. Memory
+`relative-value-spread.md` updated to REJECTED. LESSON (binding): book multi-leg P&L on the POSITION
+(entry-frozen hedge), never on the drifting indicator spread — parity must verify MONEY, not signals.
+
+**Also from the hunt (desk follow-ups):** (a) Friday-long: under pessimistic percent-mode swap it looks
+flat-to-negative 2011-26 — reconcile vs REALIZED swap on live demo tickets before trusting either number;
+(b) EQ_Friday_Long's USTEC leg can never size at $12K (0.25% x 3xATR vs 0.1 min lot = $253) — silently
+skips every signal (same class as WTI/GBPJPY floors); (c) durable cost facts: BB softs spreads/swaps
+untradeable multi-week, NG short swap ~14%/yr, copper swap kills any multi-day copper leg.
+
 ## 🏛️ ARCHITECTURE LAW (2026-06-29) — PYTHON IS THE BRAIN, MT5 IS ONLY THE HANDS
 **User's binding decision:** ALL strategy/signal/portfolio/risk/filter/regime/sizing/selection/analytics logic stays in
 **Python**. MT5 does ONLY bridge work: receive commands from Python, send orders, modify SL/TP on command, close on

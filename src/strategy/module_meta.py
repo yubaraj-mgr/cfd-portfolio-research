@@ -163,8 +163,15 @@ _CALIBRATED_RISK_PCT = {
     "WTI_Donchian55_Short":        0.50,   # commodity-crash drought insurance (KEPT in prune)
     "EQ_Friday_Long":              0.50,   # RISK-TUNE: 0.25 -> 0.50 (double — low DD calendar edge)
     "Carry_Long":                  0.06,   # 5 pairs @0.06% = 0.30% total carry
-    "RV_Spread_MR":                1.50,   # DROUGHT-DEFENSE SCALE 2026-07-02: 0.75 -> 1.50 (k=2). BlackBull cost gate PASSED (99.5% retention); RV scaling study = drought DD -74->-49R, no other regime worse. Do NOT exceed k=3.
-    "RV_Spread_XAUWTI":            0.75,   # RISK-TUNE: 0.10 -> 0.75 (tamed from 2% — high PF ~3)
+    # RV spreads KILLED 2026-07-02 (drifting-beta accounting artifact): the research P&L banked an
+    # untradeable -(beta_i-beta_entry)*B_i rebalancing-ghost term a real fixed-lot 2-leg position
+    # never earns. Fixed-lot re-booking of the SAME trades: USTEC-US500 +67.0R/82%win -> -1.3R/50%;
+    # XAU-WTI +35.5R -> +2.4R. Verified twice independently (research/drought_hunt2/
+    # check_deployed_rv_fixed_beta.py + the user's separate re-verification session). $0 live damage
+    # (never traded live; flat at kill). Do NOT resurrect without a position-accounting (entry-frozen
+    # beta) backtest that passes the full gauntlet. See docs/DROUGHT_EDGE_HUNT_2.md.
+    "RV_Spread_MR":                0.0,    # KILLED 2026-07-02 (was 1.50; the k=2 scale-up was decided on the artifact ledger)
+    "RV_Spread_XAUWTI":            0.0,    # KILLED 2026-07-02 (was 0.75)
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a
