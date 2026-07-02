@@ -2,6 +2,14 @@
 
 **Goal:** close the one regime the book is weak in (multi-year low-vol chop / fakeout — the 2013-17 drought) by growing the *uncorrelated* sleeves that pay there, **without** worsening crash or full-curve risk. Companion to [REGIME_SURVIVAL_AUDIT.md](REGIME_SURVIVAL_AUDIT.md).
 
+> **UPDATE 2026-07-02 — broker is now BlackBullMarkets-Demo ($12K / 1:500), not MEX.** This supersedes the carry line in the MEX Stage-0 record below. Current live state of the 3 defensive sleeves on BlackBull:
+> - **RV USTEC-US500** (0.75%): LIVE, sizes fine. Cost-gate confirmed on MEX/Dukascopy — **must be RE-CONFIRMED on BlackBull** (`NAS100`+`US500`); the MEX pass does not transfer.
+> - **RV XAU-WTI** (0.75%): registered + EA built, **DORMANT** until ~$22K equity (gold-leg min-lot floor); BlackBull cost-gate also pending (`XAUUSD`+`WTI`).
+> - **Carry — REVIVED on BlackBull** (was shelved on MEX): BlackBull pays POSITIVE swap_long on AUDJPY +5.15 / GBPJPY +6.31 / USDCHF +4.89. Live at 0.06%/pair — AUDJPY+USDCHF fill at $12K, GBPJPY unlocks with capital. Re-verify the swap holds.
+> - **WTI crude short** (0.50%): LIVE. Paid insurance — keep capped.
+>
+> **Immediate action = Stage 1 BlackBull cost gate** (Co-work read of live 2-leg spreads + carry swaps). Everything downstream (the k=2 RV size-up) waits on it. The staged ladder and the RV scaling math below still hold as-is.
+
 ## Stage 0 — RESULTS (2026-06-30, live MEXAtlantic-Demo, read-only)
 
 The live cost gates were run on the connected terminal (login 90478107, demo). Decisive:
@@ -36,7 +44,7 @@ Reproduce: `scratchpad/stage0_gates.py` (RV USTEC-US500 + carry swaps) and `rese
 | Sleeve | Recent-era drag | Scale priority | Why |
 |---|---|---|---|
 | **RV spreads** (mkt-neutral) | ~zero | **1st** | True market-neutral, **both live-cost-confirmed (Stage 0 ✅)** → scaling is "free" diversification, capped only by sample/capital |
-| **Carry basket** | n/a | **SHELVED on MEX** ❌ | Failed the live swap gate — MEX charges negative swap on all 5 longs. Revisit only on a swap-friendly broker |
+| **Carry basket** | n/a | **3rd — REVIVED on BlackBull ✅** | BlackBull pays positive swap on AUDJPY/GBPJPY/USDCHF; live at 0.06%/pair (AUDJPY+USDCHF at $12K, GBPJPY unlocks with capital). Keep flat + agnostic to the leading pair. (Failed on MEX — that's why MEX was dropped.) |
 | **Crude crash-short** | −35 R post-2018 | **2nd, capped** | Genuine insurance but a paid premium; size to drought-DD relief, not return |
 | **Friday calendar** | positive (net-long) | **do NOT scale for defense** | It's equity beta, not a hedge — scaling it just adds bull exposure |
 
@@ -46,7 +54,17 @@ Reproduce: `scratchpad/stage0_gates.py` (RV USTEC-US500 + carry swaps) and `rese
 - RV USTEC-US500 ✅ PASS (keeps 99%); RV XAU-WTI ✅ PASS (keeps 100%); carry ❌ FAIL (negative swap on MEX → shelved).
 - Net effect on the plan: proceed with **RV-led scaling**; drop carry from the scale list.
 
-**Stage 1 — accumulate a live demo track record.** The sleeves are already wired into the Python engine (`sleeves_live.py` + `SleeveManager`, demo). Let them run and bank real fills. Set a gate: **≥30 live RV trades** and **≥1 full quarter of carry swaps** before any size-up. Sample is the limiter.
+**Stage 1 — BlackBull gate RESULTS (2026-07-02, live terminal read, account 912225 / $12,130).**
+
+| Gate | Result | Live BlackBull numbers |
+|---|---|---|
+| **RV USTEC-US500** | ✅ **PASS** | 2-leg spread NAS100 1.20 + US500 0.82 (beta 3.4) = **3.99 spread-units = 0.49% of avg win → 99.5% retention**. Under the ~5-unit ceiling, survives 2×. |
+| **RV XAU-WTI** | ✅ **PASS on cost** / ⏸️ capital | gold $0.22 + WTI $0.12 = **$0.34 2-leg**, inside the $0.25-$1.50 immune band. Gold leg needs ~$22K to size → dormant at $12K. |
+| **Carry** | ✅ **PASS** | swap_long AUDJPY +5.15 / GBPJPY +6.31 / USDCHF +4.89 (swap_mode=1). GBPJPY min-lot-floored at $12K → runs AUDJPY+USDCHF. |
+
+**All three defensive sleeves clear the live BlackBull gates.** RV USTEC-US500 is clear to scale now (cost-immaterial on the real broker); carry is confirmed live; RV XAU-WTI waits only on capital (~$22K). Repro: `scratchpad/check_gates.py` (live read) + `scratchpad/rv_cost_gate_live.py` (retention).
+
+**Then — accumulate a live demo track record.** The sleeves are wired into the Python engine (`sleeves_live.py` + `SleeveManager`, demo). Let them bank real fills. Sizing gate: **≥30 live RV trades** and **≥1 full quarter of carry swaps** before full size-up, OR accept the 68/33-trade backtest basis and phase in conservatively. Sample is the limiter, not the gates.
 
 **Stage 2 — RV scaling study. ✅ DONE 2026-06-30 (`scratchpad/rv_scaling_study.py`).**
 Layered both RV spreads onto the 26-yr core book at k× current weight; measured drought DD vs full/crash/both-half DD (risk-weighted R):

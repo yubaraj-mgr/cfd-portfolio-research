@@ -29,10 +29,14 @@ FRIDAY = {
     "hold_hours": 72,                       # entry Fri close -> exit Mon close (+3 days)
 }
 
-# Carry: five long pairs, each at the Carry_Long per-pair risk, held while calm.
+# Carry: long pairs at the Carry_Long per-pair risk, held while calm. BlackBull pays
+# POSITIVE swap_long ONLY on AUDJPY/GBPJPY/USDCHF (+5.15/+6.31/+4.89). NZDJPY (-0.56) and
+# CADJPY (-0.35) are NEGATIVE swap on BlackBull -> DROPPED 2026-07-02: holding them long is
+# anti-carry (you PAY swap for FX risk with no carry pay). GBPJPY still auto-skips <~$12K
+# (min-lot). Existing NZDJPY/CADJPY demo positions flatten on the next crude-stress event.
 CARRY = {
     "module": "Carry_Long",
-    "pairs":  ["AUDJPY.a", "GBPJPY.a", "NZDJPY.a", "CADJPY.a", "USDCHF.a"],
+    "pairs":  ["AUDJPY.a", "GBPJPY.a", "USDCHF.a"],
 }
 
 # RV spreads: a = the "rich/expensive when z high" leg, b = the hedge leg.

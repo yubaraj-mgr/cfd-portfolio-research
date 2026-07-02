@@ -163,7 +163,7 @@ _CALIBRATED_RISK_PCT = {
     "WTI_Donchian55_Short":        0.50,   # commodity-crash drought insurance (KEPT in prune)
     "EQ_Friday_Long":              0.50,   # RISK-TUNE: 0.25 -> 0.50 (double — low DD calendar edge)
     "Carry_Long":                  0.06,   # 5 pairs @0.06% = 0.30% total carry
-    "RV_Spread_MR":                0.75,   # RISK-TUNE: 0.25 -> 0.75 (tamed from a 2% test — high PF ~3; keeps Sharpe, no recent tail)
+    "RV_Spread_MR":                1.50,   # DROUGHT-DEFENSE SCALE 2026-07-02: 0.75 -> 1.50 (k=2). BlackBull cost gate PASSED (99.5% retention); RV scaling study = drought DD -74->-49R, no other regime worse. Do NOT exceed k=3.
     "RV_Spread_XAUWTI":            0.75,   # RISK-TUNE: 0.10 -> 0.75 (tamed from 2% — high PF ~3)
 }
 

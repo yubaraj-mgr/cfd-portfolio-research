@@ -46,7 +46,7 @@ CTrade trade;
 
 input ulong  MagicNumber      = 26270008;
 input string SymbolB          = "US500";    // Leg B = S&P500 cash (MEX). chart=Leg A=UT100. was US500.a (IC)
-input double RiskPercent      = 0.75;        // RISK-TUNE 2026-06-29: 0.25->0.75 (tamed); MODULE_RISK_PCT[RV_Spread_MR]
+input double RiskPercent      = 1.50;        // DROUGHT-DEFENSE 2026-07-02: 0.75->1.50 (k=2, gate-confirmed); MODULE_RISK_PCT[RV_Spread_MR]
 input int    Window           = 20;          // rolling window (days) for beta + z (validated 20)
 input double EntryZ           = 2.5;          // |z| entry threshold (validated 2.5)
 input double StopZ            = 3.5;          // |z| z-stop (decointegration cap)
