@@ -56,7 +56,11 @@ BASELINE = {
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
-REPORT_NO_TS_BASELINE = "8EBA85AD196149B21935D3348B6EF11F9495A3A74233F3D21A459D714AFDBC08"
+# 8b (2026-07-02): report hash ONLY re-baselined after the RV sleeve kill — the header's
+# "Risk: per-strategy fixed (0.06-2.00%/trade)" line reads the MODULE_RISK_PCT min, which the
+# killed RV modules (0.0) changed to "0.00-2.00%". Trades/equity hashes UNCHANGED (RV was never
+# in the pbf book) — the backtest itself is byte-identical to baseline 8.
+REPORT_NO_TS_BASELINE = "1EEADB15FD1D7B3A0B65D657D605BE485C700F501323B0BFC83B3432B533F0DB"
 
 
 def _sha256_bytes(path):

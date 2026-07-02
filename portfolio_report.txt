@@ -1,7 +1,7 @@
 ========================================================================
 PORTFOLIO BACKTEST — INSTITUTIONAL AUDIT
-Generated : 2026-07-02 19:27:57
-Capital   : $3,000  |  Risk: per-strategy fixed (0.06-2.00%/trade)  |  Leverage: 1:500
+Generated : 2026-07-02 21:32:02
+Capital   : $3,000  |  Risk: per-strategy fixed (0.00-2.00%/trade)  |  Leverage: 1:500
 ========================================================================
 
 ── HEADLINE METRICS ─────────────────────────────────────────────────
