@@ -116,7 +116,29 @@ MODULE_DESC = {
 # DISABLED in the deployment EAs (JPY EnableGBPJPY=false; BTC UseEMA50Module=false; BTC UseSweepModule=false;
 # USDJPY_MR has no deployed EA) and EXCLUDED from the portfolio curve (DROP in new_portfolio_dollar_curve.py).
 # Result: maxDD -71.8%->-65.1%, drought -42.4%->-38.3%, PF 1.33->1.35. WTI_Donchian55_Short is KEPT (hedge).
-CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "BTC_EMA50_Long"}
+#
+# CUT 2026-07-03 (grandfathered-incumbents review, user order): AUDJPY_Short (deep 26yr PF 0.94,
+# -48.8R) + US500_NR7_Short (deep -236R drought bleed, -75R COVID, portfolio-negative at every
+# dial). AS-TRADED leave-out: root DD -40.5% -> -38.2% (-509R tailwind return given up; the
+# first-quoted -31.4% was vs the full baseline incl. old cuts' phantom return — retracted),
+# deep sumR ~unchanged, drought -1,105.8R -> -808.4R, deep min equity $790 -> $5,368 at $12K.
+# Evidence: research/structure_edge_all/ + session leave-out 2026-07-03.
+#
+# CUT 2026-07-03 round 2 (mini-build flags, user order; research/incumbents_review/):
+# WTI_Donchian55_Short — PF-1.02 validation predates the honesty re-cost + the pbf WTI
+#   zero-spread bug; at today's 0.12 spread deep PF 0.83 (-166.4R), and even at the measured
+#   0.056 median it's PF 1.01 while LOSING the live era (-41.7R). Insurance that only pays
+#   at half of today's cost is not insurance. ~$0 live damage (2 days, no fills).
+# USTEC_D1EMA50_Reclaim — deep -12.7R with drought -211.3R (2nd-biggest drought bleeder);
+#   root +268.7R = pure tailwind. Leave-out: deep drought -808 -> -597R, minEq $5,368 -> $6,983.
+# USDCHF_MR_StretchFade_Short — deep PF 0.9, -19.9R, 15/25 red years (the "didn't travel"
+#   regime-luck module). Leave-out: deep DD -93.9 -> -89.0%, minEq $5,368 -> $9,831.
+# All three together: deep minEq -> $11,324, drought -> -560.0R/-66.4wR, deep sumR IMPROVES;
+# cost = -296.7R root tailwind, root DD -38.2 -> -39.2%. Golden master untouched (pbf.main()
+# does not read CUT_MODULES; WTI was never in it).
+CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "BTC_EMA50_Long",
+               "AUDJPY_Short", "US500_NR7_Short",
+               "WTI_Donchian55_Short", "USTEC_D1EMA50_Reclaim", "USDCHF_MR_StretchFade_Short"}
 
 # Per-module FIXED risk % of equity per trade (user-set 2026-06-26; DROUGHT
 # REBALANCE 2026-06-28). The live engine uses these VERBATIM and they OVERRIDE the
@@ -138,9 +160,9 @@ CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "B
 # test) to keep the Sharpe gain without the recent-era tail risk. WEIGHT BY DRAWDOWN, NOT RETURN.
 _CALIBRATED_RISK_PCT = {
     "XAUUSD_EMA20_Reclaim":        0.10,
-    "USTEC_D1EMA50_Reclaim":       0.10,   # re-added 2026-06-27 (Book C), small risk
+    "USTEC_D1EMA50_Reclaim":       0.10,   # CUT 2026-07-03 r2 (incumbents review) — value kept for EA validation
     "XAUUSD_InsideBreakout":       0.26,   # RISK-TUNE: 0.52 -> 0.26 (half — high standalone DD -55%)
-    "US500_NR7_Short":             0.17,   # RISK-TUNE: 0.085 -> 0.17 (double — low DD)
+    "US500_NR7_Short":             0.17,   # CUT 2026-07-03 (incumbents review) — value kept for EA validation
     "USTEC_ORB_Long":              1.00,   # RISK-TUNE: 0.50 -> 1.00 (double — best Ret/DD)
     "US500_ORB_Long":              1.00,   # RISK-TUNE: 0.50 -> 1.00 (double — best Ret/DD)
     "USTEC_NR7_Short":             0.10,   # RISK-TUNE: 0.05 -> 0.10 (double — low DD)
@@ -148,11 +170,11 @@ _CALIBRATED_RISK_PCT = {
     "AUDJPY_Long":                 0.35,   # RISK-TUNE: 0.70 -> 0.35 (half — high DD -52%)
     "GBPJPY_Long":                 0.67,   # CUT (portfolio prune) — value kept for EA validation
     "USDJPY_MR_DipFade_Long":      0.97,   # CUT (portfolio prune)
-    "AUDJPY_Short":                0.455,  # RISK-TUNE: 0.65 -> 0.455 (reduce 30% — high DD)
+    "AUDJPY_Short":                0.455,  # CUT 2026-07-03 (incumbents review) — value kept for EA validation
     "US500_PDL_Sweep":             1.00,
     "EURUSD_FailedNR7_Short":      0.70,   # RISK-TUNE: 1.00 -> 0.70 (reduce 30%)
     "EURUSD_MR_DipFade_Long":      1.079,  # RISK-TUNE: 0.83 -> 1.079 (increase 30%)
-    "USDCHF_MR_StretchFade_Short": 1.00,
+    "USDCHF_MR_StretchFade_Short": 1.00,   # CUT 2026-07-03 r2 (incumbents review) — value kept for EA validation
     "BTC_EMA50_Long":              1.00,   # CUT (portfolio prune)
     "BTC_D1Bear_Short":            1.00,
     "USDJPY_Short":                1.00,
@@ -160,7 +182,7 @@ _CALIBRATED_RISK_PCT = {
     "BTC_Momentum_Long":           1.00,
     "BTC_H4PDH2_Short":            2.00,   # RISK-TUNE: 1.00 -> 2.00 (double — low DD). NOTE: BTC EA uses ONE RiskPercentPerModule for all BTC modules; can't isolate this live without per-module risk inputs.
     # XAUUSD_Donchian20_Short: REJECTED on execution cost 2026-06-28 (not deployed).
-    "WTI_Donchian55_Short":        0.50,   # commodity-crash drought insurance (KEPT in prune)
+    "WTI_Donchian55_Short":        0.50,   # CUT 2026-07-03 r2 (insurance claim died with the zero-spread bug) — value kept for EA validation
     "EQ_Friday_Long":              0.50,   # RISK-TUNE: 0.25 -> 0.50 (double — low DD calendar edge)
     "Carry_Long":                  0.06,   # 5 pairs @0.06% = 0.30% total carry
     # RV spreads KILLED 2026-07-02 (drifting-beta accounting artifact): the research P&L banked an

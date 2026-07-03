@@ -84,7 +84,12 @@ def test_wti_signal_shape(deep_wti):
 
 
 def test_wti_emitted_by_evaluate(tmp_path):
-    """A last-closed bar that breaks the 55-bar low must produce a live WTI signal."""
+    """CUT-AWARE guard (2026-07-03 incumbents review round 2).
+
+    While WTI_Donchian55_Short is in CUT_MODULES, a valid breakout must produce
+    ZERO live signals — the cut being enforced end-to-end is what this test now
+    protects. If the module is ever re-admitted (removed from CUT_MODULES after
+    a fresh gauntlet), the original wiring guard below revives automatically."""
     n = 70
     rows = []
     base = pd.Timestamp("2024-01-01 00:00:00")
@@ -99,8 +104,12 @@ def test_wti_emitted_by_evaluate(tmp_path):
     df["TIME"] = df["dt"].dt.strftime("%H:%M:%S")
     df[["DATE", "TIME", "OPEN", "HIGH", "LOW", "CLOSE"]].to_csv(tmp_path / "WTI_H1.csv", index=False)
 
+    from src.strategy.module_meta import CUT_MODULES
     sigs = portfolio_live.evaluate(tmp_path)
     wti = [s for s in sigs if s["module"] == "WTI_Donchian55_Short"]
+    if "WTI_Donchian55_Short" in CUT_MODULES:
+        assert len(wti) == 0, f"module is CUT but evaluate() still emitted it: {wti}"
+        return
     assert len(wti) == 1, f"expected 1 live WTI signal, got {len(wti)}: {sigs}"
     s = wti[0]
     assert s["symbol"] == "WTI" and s["side"] == "short"

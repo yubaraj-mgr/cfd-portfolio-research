@@ -1,5 +1,154 @@
 # PROJECT STATE
 
+## 🚀 NEXT ACTION — ⏸️ ON HOLD (user pivot 2026-07-03 late): "let mini and the live separate first"
+The main-book deploy below is NOT to be executed. User redirected the structure longs into the
+**Tier-1 MINI book** as a SEPARATE track from the live portfolio. Mini+structure result ($12K,
+struct at 0.3%, mini at live weights): root PF 1.51 / -31.3% / CAGR 101%; deep PF 1.31 / **-52.6%**
+(mini alone -61.3%) / CAGR 29.5% / underwater 9.0yr (was 10.5) / drought -302R (was -361R) —
+improves EVERY deep number at once (real uncorrelated payer behavior). Script:
+scratchpad/tier1_mini_plus_structure.py. Live book untouched; US500 re-weight/NR7-cut NOT applied.
+**INCUMBENTS CUT EXECUTED (2026-07-03 ~20:14, user order "throw them away"):** AUDJPY_Short +
+US500_NR7_Short added to CUT_MODULES (GBPJPY_Long was already cut in the 2026-06-29 prune).
+Leave-out evidence: as-traded root DD -40.5 -> -38.2% (-509R tailwind return), deep drought
+-1,106 -> -808R, deep minEq $790 -> $5,368. (CORRECTED 2026-07-03 late: first-quoted
+-39.9 -> -31.4% compared vs the FULL baseline, which still counted the older BTC/USDJPY cuts'
++247R root return as if traded — phantom cushion on the compounded %DD. Live as-traded root DD
+anchor = **-38.2%**.) Golden master untouched (pbf.main ignores CUT_MODULES), 138 tests green,
+engine restarted + verified (connect/demo/reconcile — 2 Carry positions intact). NOT YET COMMITTED.
+
+**INCUMBENTS CUT ROUND 2 EXECUTED (2026-07-03 latest, user "do both 1 and 2"):** all 3 flags CUT —
+WTI_Donchian55_Short (even at measured 0.056 spread: deep PF 1.01, live era -41.7R; at today's
+0.12 PF 0.83/-166R — insurance claim died with the zero-spread bug), USTEC_D1EMA50_Reclaim
+(drought -211R tailwind module), USDCHF_MR_StretchFade_Short (15/25 red yrs). AS-TRADED effect:
+deep minEq $5,368 -> $11,324, drought -808 -> -560R, deep DD -93.9 -> -85.7%, deep sumR IMPROVES;
+cost -297R root tailwind, root DD anchor -38.2 -> -39.2%. 24h campaign total: 5 modules cut,
+deep minEq $790 -> $11,324. Evidence: research/incumbents_review/ (script + FINDINGS). CUT_MODULES
+now 9. Golden master untouched. If the WTI EA chart is attached on any MT5 terminal -> detach (user).
+
+**MINI v6 TESTED & REJECTED (2026-07-03): roster FINAL at v5.** The 3 live-only sleeves
+were the last candidates (user "run the mini v6"): **WTI_Donchian55_Short** under baseline-9
+honest costs = deep -166.4R / root -130.0R / drought -22.8R — validation (PF 1.02) predates the
+re-cost + the WTI zero-spread bug; made every v6 number worse, flipped mini drought wR negative.
+**EQ_Friday_Long** (research convention, 3xdATR14 disaster stop, pbf.apply_costs) = +18.7R/14.5yr
+= harmless, doesn't pay for a slot. **Carry_Long** excluded by design (swap-basket % ledger, not
+R-trades; 0.06% immaterial). Script: scratchpad mini_v6.py. **LIVE FALLOUT: WTI (deployed 0.5%)
+is now the 3rd flagged incumbent** (with USTEC_D1EMA50_Reclaim deep -12.7R/drought -211R and
+USDCHF_MR_StretchFade_Short deep PF 0.9); before cutting, re-run WTI at measured historical
+spread (2018-26 median 0.056 vs 0.12 pin). Incumbents review = next open task.
+
+**MINI v5 (2026-07-03, CURRENT mini definition, user-approved):** = v4 below + live
+**EURUSD_MR_DipFade_Long at 0.5%** (NOT its live 1.079% — full weight blows root DD -32 ->
+-44.6%; 0.5% is the tested sweet spot). Why it qualified: only live-not-in-mini module with a
+26yr deep pass (PF 1.2, +80.7R) that PAID the drought (+14.9R) AND is a different edge family
+(mean-reversion, not momentum). Honesty flag: deep first half ~flat (+2.6R/13yr) — recency-tilted
+R; the drought payment is the hold rationale. Result $12K: root PF 1.49 / -35.9% / CAGR 126% /
+uw 1.3yr; deep +3,968.5R / **-44.3% DD / uw 5.9yr / drought -192.4R (+9.7wR)**. 11 modules.
+Rejected from live->mini same review: USTEC_ORB (sibling stack), US500_PDL_Sweep (deep h1 neg),
+EURUSD_FailedNR7_Short (drought -38.5R), all BTC + USDJPY_Short (deep data 2022+, unprovable).
+WTI/Carry/Friday sleeves = conceptual fits but live-only builders (not in golden CSV) — separate
+task to merge. NEW INCUMBENT FLAGS from the same table: USTEC_D1EMA50_Reclaim (deep -12.7R,
+drought -211R) + USDCHF_MR_StretchFade_Short (deep PF 0.9) — deep-negative, still live, queued
+for incumbents review. Runner: scratchpad mini_v3.py (now prints v5).
+
+**MINI v4 (2026-07-03, superseded by v5):** = v3 below + live **AUDJPY_Long at
+0.35%** merged (user: "if it's good merge it" — deep PF 1.11, drought +54R; I'd missed it in v3).
+Result $12K: root PF 1.50 / -32.0% / CAGR 120%; deep +3,887.8R / **-46.4% DD / uw 6.1yr /
+drought -207.3R** (every deep risk number improved again; deep minEq $9,448 is an early-era
+artifact — book starts 2000 thin). 10 modules total: gold IB + reclaim + USDJPY_Long +
+US500_ORB + AUDJPY_Long (live weights) + 5 structure longs at 0.3% (US500 BOS/CHOCH k3 rr5,
+GBPJPY CHOCH k8 rr5, GBPJPY BOS k8 rr7, AUDJPY CHOCH k8 rr5). Runner: scratchpad mini_v3.py.
+
+**MINI v3 (2026-07-03 late, superseded by v4):** Tier-1 four
+(gold IB + reclaim + USDJPY_Long + US500_ORB at live weights) + FIVE structure longs at
+0.3% each: US500_BOS_Long k3 rr5, US500_CHOCH_Long k3 rr5, GBPJPY_CHOCH_Long k8 rr5,
+GBPJPY_BOS_Long k8 rr7, AUDJPY_CHOCH_Long k8 rr5. Result $12K: root PF 1.51 / -31.7% /
+CAGR 106%; deep +3,686.5R / -48.1% DD / underwater 6.6yr / drought -261.6R (each structure
+add improved every deep risk number). JPY candidates from research/structure_edge_all/
+(GBPJPY = 2nd-ever drought payer, 26yr deep; live GBPJPY_Long incumbent is deep-FLAT
+PF 0.99 and AUDJPY_Short deep-NEGATIVE PF 0.94 — flagged for the incumbents review).
+Runner: scratchpad mini_v3.py. Still paper-only; live untouched.
+Original spec kept below for whenever the user green-lights a live change:
+EXACT SPEC (execute only on fresh user go-ahead):
+1. **Add 2 new modules to pbf + live**: `US500_BOS_Long` + `US500_CHOCH_Long` — H1, k=3
+   confirmed-pivot swings (pivot high/low needs 3 bars each side, usable k bars later),
+   BOS = state HH+HL & first close above last swing high; CHOCH = state LH+LL & first
+   close above last swing high; long only; stop = close - last_swing_low floored 1x ATR14;
+   RR=5; max_hold=0; allow_overlap=False. REFERENCE IMPLEMENTATION (tested, bit-verified
+   vs findings): `research/us500_structure_edge/us500_all_in_2pct.py::structure_trades`
+   (int() casts on the np.bool_ state sum are LOAD-BEARING). Wire into pbf BUILDERS +
+   src/strategy registry + module_meta (side long, US500.a).
+2. **Risks (module_meta MODULE_RISK_PCT)**: US500_BOS_Long 0.30, US500_CHOCH_Long 0.30,
+   US500_ORB_Long 1.00 -> 0.30, US500_PDL_Sweep 1.00 -> 0.30, **US500_NR7_Short 0.17 -> 0.0
+   (CUT — deep -236R drought bleed, -75R COVID, portfolio-negative at every dial;
+   evidence research/us500_structure_edge/ + this session)**. FLAGGED to user: this cuts
+   the two proven earners 70% — he was told, took it literally; re-confirm only if he re-opens.
+   USTEC modules untouched.
+3. **Gauntlet formalities before merge**: DSR screen (>=0.50 rank) on the 2 new modules;
+   money-verify trivial (single-leg pbf.sim); real-spread = measured BB (already in
+   baseline-9 cost model, cost_r ~0.02).
+4. **Golden master**: add builders to pbf.main() -> regenerate portfolio_trades/equity CSVs
+   -> re-baseline SHA-256 in tests/test_regression.py (7th re-baseline) -> full suite green
+   -> commit ONLY when user asks -> restart live engine (kill tree, relaunch detached,
+   verify startup log: connect + demo-verified + reconcile).
+5. Engine is DEMO (BlackBull 912225); ALLOW_REAL_TRADING stays False. This deploy = de
+   facto paper-track switch-on for the structure family.
+Full research trail: research/us500_structure_edge/FINDINGS.md, memory
+`us500-structure-longs-candidate` + `gold-structure-edge-choch-park`.
+
+## 📊 2026-07-03 (afternoon, post-compact) — STRUCTURE HUNTS: GOLD FILTERS ALL-NULL, US500 STRUCTURE LONGS = REAL CANDIDATE
+- **Tier-1 mini book delivered** (gold IB + reclaim + USDJPY_Long + US500_ORB): root PF 1.53 / -32.3%,
+  deep PF 1.30 / -61.3% / drought -361R (vs -97% / -1,106R full). Survived the no-hindsight check
+  (pre-2018-selected top-4 scores ret/DD 8.53 vs hindsight 9.29 on 2018-26). Verdict: real challenger
+  config; needs the full incumbents review before any live restructure. What-ifs killed: gold-only 2x
+  (-90.8% DD deep), USDJPY+ORB 3x (min equity $3.1K), 2x (recency trap: pair barely traded pre-2018).
+- **Gold winner/loser separation now FULLY closed** (memory `gold-winloss-filter-rejected` extended):
+  candle anatomy 0/13, market structure 0/14 (research/gold_candle_structure/). Post-entry PATH study
+  (research/gold_trade_path/): user's premise RIGHT (paths diverge by bar 8: winners median +1.17R vs
+  +0.38R) but UNHARVESTABLE (47% of winners dip <=-0.5R; 40% of losers touch +1R; all 35 time/progress
+  cut rules lose; best "gain" +4.6R = noise). Exits stay SL/TP only.
+- **Gold structure NEW-edge hunt** (research/gold_structure_edge/): 5 families dead, choch_long k=8
+  survived screen+deep+2x-cost but = momentum costume (~6R/yr, corr 0.5) -> PARKED (paper-track #2).
+- **US500 structure hunt = STRONGEST FIND** (research/us500_structure_edge/, memory
+  `us500-structure-longs-candidate`): bos_long + choch_long — 12/12 long variants deep-positive
+  2011-26 (leaders PF 1.33-1.50, +50..+91R), PAID the 2013-17 drought window (+20..+34R, first
+  candidate ever), ~uncorrelated with live US500 modules (ORB/PDL_Sweep/NR7), cost_r ~0.02.
+  Caveats: deep index data starts 2011 (no GFC); long-only => "drought pay" = equity-bull
+  coincidence, not insurance. NOT deployed. NEXT: formal DSR screen + paper-track + user go/no-go.
+  Shorts + discount-pullback dead (4th pullback null). Traps fixed en route: np.bool_ + np.bool_ =
+  OR not addition (killed state==2 silently); importing the hunt module re-points pbf data paths.
+- **GOLD_TRADES_CHART.html** (repo root): interactive H1 chart, all 4,436 gold trades marked win/loss.
+- OPEN: incumbents review (leave-one-out on honest ledger), paper-track switch-on (candidates: depth
+  filter #1, gold choch #2, US500 structure longs #3 = strongest), zombie EA detach (user, MT5).
+
+## 📊 2026-07-03 (this session) — FULL BACKTEST PDF + RR SWEEP NULL + DEPTH-FILTER PARK + STANDALONE MODULE TABLE
+- **Full backtest re-run on baseline 9**: hashes match golden master BIT-FOR-BIT (engine ad8ae51 clean).
+  12-page PDF delivered: `PORTFOLIO_FULL_BACKTEST_2026-07-03.pdf` (repo root, uncommitted). Root
+  4,726.2R / PF 1.39 / -39.9%; deep 3,859.9R / PF 1.16 / -96.9% / **11.9yrs underwater (baseline-9
+  deep is worse than the 9.8yr quoted at baseline 8)**. RISK_SCALE dial on honest deep ledger:
+  1.0=-96.9%, 0.5=-79%, 0.35=-65%, 0.25=-52%; underwater ~11.3yr AT ALL SCALES (structural).
+- **RR RE-SWEEP = NULL** (user asked; memory `rr-resweep-null`, research/rr_sweep/FINDINGS.md):
+  current RRs validated 3 ways. Low RR = death zone (book at RR1 = +59R vs 4,726R). High RR = monotone
+  slope + regime luck (EURUSD RR12: root +145R -> deep **-513R**). 1 immaterial park: AUDJPY drop-TP.
+- **Gold depth-filter (user idea) = PARKED as paper-track candidate #1, NOT deployed**: "reclaim
+  stack>=10 + IB 4-9" @RR6: root ret/DD 23.6 -> deep 6.1 (vs full 3.8); drought reduced not
+  eliminated; 2026 forward flat-to-red vs full gold green; 4 selection layers; needs ~5x sizing at
+  max-stack moments (gap-tail). Scripts: research/rr_sweep/gold_depth_filter_*.py. Paper-track
+  switch-on OFFERED to user, not yet done.
+- **Live engine verified healthy 2x today**: heartbeat fresh, hourly evals, 0-signal holiday Friday
+  (Jul 3 = US Independence Day observed; US indices broker CLOSE-ONLY, retcode 10044 on 2 valid
+  US500_NR7 signals = missed-trade reconcile note, not a bug). Gold still D1-downtrend-gated.
+  3 open positions (AUDJPY+USDCHF carry, WTI short) + 2 NEW stacked AUDJPY_Long (14:00/15:00,
+  0.27+0.31 lots — live overlap working). 7->3 position drop fully reconciled vs deals (2 SL, 2
+  deliberate carry de-lists, 1 zombie-EA BTC -$242.32). **ZOMBIE EA magic 26062033 STILL ATTACHED —
+  user must detach in MT5.**
+- **Standalone per-module table run (root+deep)**: deep-NEGATIVE modules incl. LIVE ones:
+  USTEC_D1EMA50_Reclaim (-12.7R deep, but session-timed -> Dukascopy tz caveat), USDCHF_MR (-19.9R,
+  already MARGINAL), AUDJPY_Short (-48.8R, 26.2yrs underwater); NR7 shorts PF 1.06 deep with -274/-318R
+  DDs (bear-insurance role though: 2022). = the gate-audit "incumbents review" evidence. NEXT STEP
+  (not done): leave-one-out PORTFOLIO impact of these on the deep ledger before any cut decision.
+- Ex-gold test: book without gold = PF 1.06 deep (+857R/26yr) and DD gets WORSE (-98%); gold-only =
+  PF 1.32/1.57, -68%/-34% DD, but 13.1yrs underwater + 5 consecutive red years 2014-18.
+
 ## 🔥 2026-07-02 — THE HONESTY RE-COST + FABLE 5 FULL DESK AUDIT (baseline 8) ⭐⭐⭐
 **The most important update in this file — SUPERSEDES every older R / drawdown number below.**
 Full detail: `docs/FABLE5_DESK_AUDIT.md` (the audit) + `FABLE5_AUDIT_REPORT.html` (plain-English visual
