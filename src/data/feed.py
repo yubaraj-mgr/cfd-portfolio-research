@@ -46,15 +46,40 @@ def _to_export_df(df):
     })
 
 
-def write_mt5_window(client, out_dir, symbols, h1_bars, d1_bars, h4_symbols, h4_bars):
+def write_mt5_window(client, out_dir, symbols, h1_bars, d1_bars, h4_symbols, h4_bars,
+                     m15_symbols=(), m15_bars=400):
     """Pull a bounded recent window of CLOSED bars from MT5 and write it as the
     same CSV format the backtest loader reads. Bounded (not full history) so a
-    live refresh is fast; the window is sized for indicator warmup."""
+    live refresh is fast; the window is sized for indicator warmup.
+    m15_symbols (mini flip Phase 2): symbols that also need an M15 window (ORB —
+    ATR14 warmup + today's opening range; 400 bars ~ 4 trading days)."""
     from pathlib import Path
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
+
+    # REVIEW FIX 2026-07-04 (mini flip Phase 2): per-write isolation. One symbol's
+    # failed fetch (closed market / feed hiccup) must NOT abort the whole window
+    # refresh mid-way and black out every other module's evaluation cycle — the
+    # previous CSV for the failed symbol simply stays in place (stale bars are
+    # already handled by the engine's stale-bar dedupe).
+    failures = []
+
+    def _write(sym, handle, bars, suffix):
+        try:
+            _to_export_df(client.closed_bars(sym, handle, bars)).to_csv(
+                out_dir / f"{sym}_{suffix}.csv", index=False)
+        except Exception as e:  # noqa: BLE001
+            failures.append(f"{sym}_{suffix}: {type(e).__name__}: {e}")
+
     for s in symbols:
-        _to_export_df(client.closed_bars(s, client.tf_h1(), h1_bars)).to_csv(out_dir / f"{s}_H1.csv", index=False)
-        _to_export_df(client.closed_bars(s, client.tf_d1(), d1_bars)).to_csv(out_dir / f"{s}_Daily.csv", index=False)
+        _write(s, client.tf_h1(), h1_bars, "H1")
+        _write(s, client.tf_d1(), d1_bars, "Daily")
     for s in h4_symbols:
-        _to_export_df(client.closed_bars(s, client.tf_h4(), h4_bars)).to_csv(out_dir / f"{s}_H4.csv", index=False)
+        _write(s, client.tf_h4(), h4_bars, "H4")
+    for s in m15_symbols:
+        _write(s, client.mt5.TIMEFRAME_M15, m15_bars, "M15")
+    if failures:
+        import logging
+        logging.getLogger(__name__).warning(
+            "feed refresh: %d window(s) failed, previous CSVs kept: %s",
+            len(failures), "; ".join(failures))

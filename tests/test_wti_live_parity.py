@@ -43,11 +43,18 @@ def deep_wti(monkeypatch):
 
 
 def test_build_wti_is_wired_into_live_builders():
-    """The live engine must actually call build_wti_trades()."""
-    src = pbf.build_wti_trades
-    # BUILDERS holds zero-arg lambdas; call each on a marker to see which fn it wraps.
+    """CUT-AWARE (mini flip 2026-07-04): WTI_Donchian55_Short was CUT 2026-07-03 and the
+    mini flip removed its builder from BUILDERS entirely (the live book = MINI v5, and
+    dead builders would pull the WTI feed + false-alarm on failures). While the module
+    is CUT, the builder must NOT be wired; if it's ever re-admitted (fresh gauntlet),
+    the original wiring guard revives automatically."""
+    from src.strategy.module_meta import CUT_MODULES
     names = [b.__code__.co_names for b in portfolio_live.BUILDERS]
-    assert any("build_wti_trades" in n for n in names), \
+    wired = any("build_wti_trades" in n for n in names)
+    if "WTI_Donchian55_Short" in CUT_MODULES:
+        assert not wired, "WTI is CUT but its builder is still wired into BUILDERS"
+        return
+    assert wired, \
         "build_wti_trades() is NOT in portfolio_live.BUILDERS — WTI would never trade live"
 
 

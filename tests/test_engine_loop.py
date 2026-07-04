@@ -134,7 +134,8 @@ def test_weekend_btc_advances_only_btc_acts(monkeypatch):
     assert changed == ["BTCUSD.a"]
 
     # we already acted on Friday's EURUSD bar; the weekend re-presents its signal
-    eng._last_acted = {"EURUSD.a": fri, "BTCUSD.a": sat - H1}
+    # (_last_acted keys are (symbol, tf) since the mini-flip Phase 2 M15 support)
+    eng._last_acted = {("EURUSD.a", "H1"): fri, ("BTCUSD.a", "H1"): sat - H1}
     taken = _wire_eval(monkeypatch, eng, [
         _sig("BTC_H4PDH2_Short", "BTCUSD.a", side="short"),
         _sig("EURUSD_MR_DipFade_Long", "EURUSD.a"),
@@ -143,8 +144,8 @@ def test_weekend_btc_advances_only_btc_acts(monkeypatch):
 
     assert [s["module"] for s in taken] == ["BTC_H4PDH2_Short"], \
         "only the advancing BTC symbol may act; the frozen FX symbol is stale"
-    assert eng._last_acted["BTCUSD.a"] == sat
-    assert eng._last_acted["EURUSD.a"] == fri     # untouched -> Monday's new bar will act
+    assert eng._last_acted[("BTCUSD.a", "H1")] == sat
+    assert eng._last_acted[("EURUSD.a", "H1")] == fri   # untouched -> Monday's new bar will act
 
 
 # -- 2. stale-bar dedupe -----------------------------------------------------------

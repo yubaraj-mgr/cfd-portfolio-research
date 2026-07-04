@@ -23,28 +23,22 @@ import pandas as pd
 import portfolio_backtest_full as pbf
 from src.strategy.module_meta import CUT_MODULES
 
-# Mirrors main()'s invocation list exactly (GBPJPY_Short stays commented out).
-# NOTE: build_btc_trades()/gbpjpy_long() emit some CUT modules (BTC_EMA50_Long,
-# BTC_PDL_Sweep_Long, GBPJPY_Long); those are filtered out of the live signals
-# below by CUT_MODULES, so the live book == the deployed/backtest book (DROP set).
+# MINI FLIP 2026-07-04 (user order: "delete the live, only keep mini"): the live book is
+# MINI v5. BUILDERS = the mini modules with a live path (6/11 after Phase 2 added ORB);
+# the 5 structure longs still need the k-pivot builder (Phase 3). The old book's builders
+# are REMOVED (not just CUT-filtered) so their strategy code never runs and can't
+# false-alarm on builder failures. NOTE: the engine's feed refresh still writes H1/D1
+# windows for ALL MODULE_META symbols (harmless API load; trim SYMBOLS in
+# portfolio_engine.py if it ever matters).
+# Pre-flip list preserved in git history (this file @ commit 186b8e7 and earlier).
 BUILDERS = [
-    lambda: pbf.audjpy_long(allow_overlap=True, use_filter=False),
-    lambda: pbf.audjpy_short(allow_overlap=True, use_filter=False),
-    lambda: pbf.gbpjpy_long(allow_overlap=True, use_filter=False),
-    lambda: pbf.usdjpy_long(allow_overlap=True, use_filter=False),
-    lambda: pbf.usdjpy_short(allow_overlap=True, use_filter=False),
-    lambda: pbf.build_btc_trades(allow_overlap=True),
-    lambda: pbf.build_ustec_trades(),
-    lambda: pbf.build_us500_trades(),
-    lambda: pbf.build_xauusd_trades(),
-    lambda: pbf.eurusd_failed_nr7_short(),
-    # single-symbol MR modules (in pbf.main() @1096/1102; USDJPY_MR is CUT, stays out).
-    lambda: pbf.eurusd_mr_dipfade_long(allow_overlap=True),
-    lambda: pbf.usdchf_mr_stretch_short(allow_overlap=True),
-    # WTI crude Donchian-55 breakdown short — commodity-crash drought insurance.
-    # LIVE-ONLY (validated on Dukascopy deep history, NOT in the golden-master
-    # pbf.main() book); parity-proven vs the validated fast_sim + deployed EA.
-    lambda: pbf.build_wti_trades(),
+    lambda: pbf.audjpy_long(allow_overlap=True, use_filter=False),   # AUDJPY_Long 0.35%
+    lambda: pbf.usdjpy_long(allow_overlap=True, use_filter=False),   # USDJPY_Long 0.68%
+    lambda: pbf.build_xauusd_trades(),   # XAUUSD_InsideBreakout 0.26% + XAUUSD_EMA20_Reclaim 0.10%
+    lambda: pbf.eurusd_mr_dipfade_long(allow_overlap=True),          # EURUSD_MR_DipFade_Long 0.5%
+    # Phase 2 (mini flip): US500_ORB_Long 1.00% — M15 module; US500 only (USTEC_ORB is CUT
+    # and gets no live M15 feed). Fresh-signal detection uses the synthetic M15 bar below.
+    lambda: pbf.build_orb_indices_trades(syms=("US500.a",)),
 ]
 
 log = logging.getLogger(__name__)
@@ -79,25 +73,30 @@ def evaluate(data_dir, as_of=None):
     """
     d = Path(data_dir)
     saved = (pbf.CANDLE_2018, pbf.SHORT_HUNT, pbf.BTC_DIR,
-             pbf.load_h1, pbf.load_d1, pbf.load_h4)
+             pbf.load_h1, pbf.load_d1, pbf.load_h4, pbf.load_m15)
     pbf.CANDLE_2018 = pbf.SHORT_HUNT = pbf.BTC_DIR = d
-    orig_h1, orig_d1, orig_h4 = saved[3], saved[4], saved[5]
+    orig_h1, orig_d1, orig_h4, orig_m15 = saved[3], saved[4], saved[5], saved[6]
     synth_times = {}
+    synth_m15 = {}
 
     def _trunc(df):
         return df[df["dt"] <= as_of].reset_index(drop=True) if as_of is not None else df
 
-    def live_load_h1(symbol):
-        df = _trunc(orig_h1(symbol))
+    def _with_forming_bar(df, minutes, book, symbol):
+        """Append one synthetic forming bar (OHLC = last close) so a signal on the
+        last CLOSED bar produces an entry ON the synthetic bar == a live signal."""
         last = df.iloc[-1]
-        st = last["dt"] + pd.Timedelta(hours=1)
-        synth_times[symbol] = st
+        st = last["dt"] + pd.Timedelta(minutes=minutes)
+        book[symbol] = st
         row = {c: last[c] for c in df.columns}
         row["dt"] = st
         for c in ("open", "high", "low", "close"):
             if c in row:
                 row[c] = last["close"]
         return pd.concat([df, pd.DataFrame([row])], ignore_index=True)
+
+    def live_load_h1(symbol):
+        return _with_forming_bar(_trunc(orig_h1(symbol)), 60, synth_times, symbol)
 
     def live_load_d1(symbol):
         return _trunc(orig_d1(symbol))
@@ -106,7 +105,11 @@ def evaluate(data_dir, as_of=None):
         df = orig_h4(symbol)
         return _trunc(df) if df is not None else None
 
+    def live_load_m15(symbol):
+        return _with_forming_bar(_trunc(orig_m15(symbol)), 15, synth_m15, symbol)
+
     pbf.load_h1, pbf.load_d1, pbf.load_h4 = live_load_h1, live_load_d1, live_load_h4
+    pbf.load_m15 = live_load_m15
     try:
         fresh = []
         for build in BUILDERS:
@@ -118,7 +121,14 @@ def evaluate(data_dir, as_of=None):
             for t in trades:
                 if t["module"] in CUT_MODULES:        # cut from the deployed book; don't trade live
                     continue
+                # fresh = entry lands on the synthetic forming bar (H1 book, or M15 book
+                # for the ORB modules). At a top-of-hour eval the two synthetic times can
+                # coincide, but only a genuinely-fresh trade can carry that FUTURE
+                # timestamp (stale entries are always <= the last closed bar), and the
+                # current builder sets load disjoint symbol sets anyway.
                 st = synth_times.get(t["symbol"])
+                if st is None or pd.Timestamp(t["entry_dt"]) != st:
+                    st = synth_m15.get(t["symbol"])
                 if st is not None and pd.Timestamp(t["entry_dt"]) == st:
                     entry = float(t["entry_px"])
                     fresh.append(dict(
@@ -130,4 +140,4 @@ def evaluate(data_dir, as_of=None):
         return fresh
     finally:
         (pbf.CANDLE_2018, pbf.SHORT_HUNT, pbf.BTC_DIR,
-         pbf.load_h1, pbf.load_d1, pbf.load_h4) = saved
+         pbf.load_h1, pbf.load_d1, pbf.load_h4, pbf.load_m15) = saved

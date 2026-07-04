@@ -1,5 +1,45 @@
 # PROJECT STATE
 
+## 🚀 PHASE 2 DONE (2026-07-04 evening): US500_ORB_Long is LIVE (mini = 6/11 executable)
+Wired the mini's biggest weight (1.00%) into the engine: pbf.load_m15 extracted +
+build_orb_indices_trades(syms=...) (defaults unchanged — golden master proven byte-identical);
+portfolio_live: synthetic forming M15 bar + ORB builder (US500 only, USTEC stays CUT);
+engine: M15 feed window (400 bars), M15 gate (US500.a@M15 in _gate_bars), (symbol,tf)-keyed
+stale dedupe, M15-aware timeout (20 M15 bars = 5h), ONE_PER_DAY guard via broker deal history.
+5 new tests (tests/test_orb_live_parity.py); 143 green + regression green (no re-baseline needed).
+ADVERSARIAL REVIEW (2-lens workflow) caught pre-restart: (1) CRITICAL naive-datetime tz bug in
+_entered_today (MT5 reads naive as machine-local -> false one-per-day BLOCKS) — FIXED tz-aware
+UTC; (2) SERIOUS feed refresh had no per-write isolation (one failed M15 fetch would black out
+the whole cycle) — FIXED per-write try/except; (3) gate None-flip churn — FIXED reuse-last.
+ACCEPTED/DEFERRED (documented, not fixed): (a) EARLY-CLOSE PHANTOM ENTRIES — pbf sim() is
+session-blind: a breakout on the last bar of a US early-close day (~3/yr, e.g. 2026-07-03!)
+books a next-day gap entry live can never place (live order just fails at the closed market =
+fail-safe). FIXING requires a same-day-entry guard in pbf = golden-master + FROZEN mini-v5
+ledger change -> USER DECISION pending; (b) ORB timeout is 5h wall-clock vs 20 M15 BARS in
+backtest (weekend/break straddle -> live exits at reopen; conservative direction).
+Engine restarted 17:25 with Phase 2 code (a first relaunch was correctly refused by the
+single-instance lock while the pre-Phase-2 process still ran — killed, relaunched, verified:
+BlackBull demo, US500.a@M15 gate in baseline). NEXT: Phase 3 = k-pivot structure builder
+(5 modules, parity vs research/stop_audit/ref_mini_v5_*.csv). NOT COMMITTED.
+
+## 🚀 EXECUTED (2026-07-04 late): MINI FLIP — the live demo book IS mini v5 now
+User order "delete the live, only keep mini" (supersedes the 07-03 "keep separate").
+- CUT_MODULES +10 (USDJPY_Short, EURUSD_FailedNR7_Short, USTEC_NR7_Short, US500_PDL_Sweep,
+  USTEC_ORB_Long, BTC x3, EQ_Friday_Long, Carry_Long); BUILDERS trimmed to the 4 mini
+  builders; EURUSD_MR 1.079 -> 0.5 (synced to EA .mq5 + .tpl); sleeves wind_down=True
+  (no entries; Friday time-exit honored; 2 open Carry legs flatten at next market open).
+- Golden master RE-BASELINED (baseline 10 in tests/test_regression.py): trades hash
+  UNCHANGED, equity + report hashes moved (risk_pct only enters compounding). 138 tests
+  + regression green. test_wti_live_parity wiring guard made CUT-aware.
+- Engine restarted + verified 16:38: BlackBullMarkets-Demo 912225 / $11,455.77 / demo
+  verified / reconcile = 2 Carry positions (expected). GOTCHA: the MT5 terminal had been
+  re-logged into Dukascopy for the breadth fetch — old engine ran blind vs wrong broker
+  all Saturday (no harm, market closed); user re-logged BlackBull before restart.
+- LIVE MINI = 5/11 modules (~1.89% budget): XAU_IB 0.26 / XAU_EMA20 0.10 / USDJPY 0.68 /
+  AUDJPY 0.35 / EURUSD_MR 0.5. PENDING: Phase 2 = US500_ORB_Long live path (M15 feed +
+  builder; 1.00% = biggest mini weight); Phase 3 = k-pivot structure builder for the 5
+  structure longs (parity refs: research/stop_audit/ref_mini_v5_*.csv). NOT COMMITTED yet.
+
 ## 🔬 CLOSED (2026-07-04): BREADTH CAMPAIGN = FAMILY NULL (0 survivors of 72 configs)
 Full report: `research/breadth/FINDINGS.md`; memory: breadth-hunt-null.md. The trusted momentum
 edge does NOT travel by signal-porting (EURJPY = 2013+2023 yen-collapse lottery, 22 other yrs

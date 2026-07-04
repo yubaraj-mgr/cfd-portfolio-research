@@ -25,7 +25,7 @@
 CTrade trade;
 
 input ulong  MagicNumber      = 26230402;   // EURUSD_MR_DipFade_Long
-input double RiskPercent      = 1.079;       // locked MODULE_RISK_PCT["EURUSD_MR_DipFade_Long"]
+input double RiskPercent      = 0.5;         // locked MODULE_RISK_PCT["EURUSD_MR_DipFade_Long"] (mini flip 2026-07-04)
 input double RewardR          = 2.0;         // RR (sim target_r)
 input double StopATRMult      = 1.5;         // stop = 1.5 x ATR14
 input int    ATR_Period       = 14;

@@ -152,6 +152,13 @@ def load_h4(symbol: str) -> pd.DataFrame | None:
     return None
 
 
+def load_m15(symbol: str) -> pd.DataFrame:
+    """M15 loader (ORB). Extracted 2026-07-04 (mini flip Phase 2) so the live engine
+    can monkeypatch it like load_h1/load_d1/load_h4 — behavior identical to the
+    previous inline _read_csv call in build_orb_indices_trades."""
+    return _read_csv(CANDLE_2018 / f"{symbol}_M15.csv")
+
+
 # ─────────────────────────── INDICATOR ENGINE ─────────────────────────────────
 # Indicator helpers and feature builders are centralized in src/data/indicators.py
 # (Step 5 of ROADMAP.md). Imported verbatim — behavior is unchanged. The legacy
@@ -1111,9 +1118,11 @@ COST_LEVELS = [0.05, 0.08, 0.10, 0.12, 0.15, 0.20]
 RISK_LEVELS  = [0.5, 1.0, 1.5, 2.0]
 
 
-def build_orb_indices_trades() -> list[dict]:
+def build_orb_indices_trades(syms=("USTEC.a", "US500.a")) -> list[dict]:
     """
     US-session Opening-Range Breakout — long only, indices (USTEC + US500).
+    syms: default = both (golden master unchanged); the live engine passes only
+    ("US500.a",) — USTEC_ORB_Long is CUT (mini flip) and needs no live M15 feed.
     Added 2026-06-27 from the GitHub strategy hunt (the one candidate that cleared every gate:
     screening, session-window robustness, redundancy, portfolio impact, RR sweep, stop sweep).
 
@@ -1131,8 +1140,8 @@ def build_orb_indices_trades() -> list[dict]:
     See research/github_hunt/ORB_EDGE_REPORT.md.
     """
     all_trades = []
-    for sym in ["USTEC.a", "US500.a"]:
-        h = _read_csv(CANDLE_2018 / f"{sym}_M15.csv")
+    for sym in syms:
+        h = load_m15(sym)
         h["atr14"] = _atr(h, 14)
         h["date_"] = h["dt"].dt.date
         h["tod"]   = h["dt"].dt.hour * 60 + h["dt"].dt.minute

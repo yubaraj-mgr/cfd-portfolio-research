@@ -78,6 +78,15 @@ MODULE_META = {
 
 MODULES = list(MODULE_META)
 
+# Modules whose bars (and therefore max_hold units) are M15, not H1 (mini flip Phase 2).
+# manage_timeouts must convert: max_hold 20 M15 bars = 5 HOURS, not 20.
+M15_MODULES = {"USTEC_ORB_Long", "US500_ORB_Long"}
+
+# Modules whose pbf sim() call uses one_per_day=True (transcribed from source; the live
+# engine must enforce it — the backtest takes at most ONE entry per server-time day,
+# even after an intraday SL exit; without this guard the live path would re-enter).
+ONE_PER_DAY = {"USDJPY_Short", "US500_PDL_Sweep", "USTEC_ORB_Long", "US500_ORB_Long"}
+
 # One-line, human-readable description per module — used to make the live Telegram
 # alerts meaningful (what edge actually fired). Keyed by module name; RV legs strip
 # the _A/_B suffix before lookup.
@@ -136,9 +145,20 @@ MODULE_DESC = {
 # All three together: deep minEq -> $11,324, drought -> -560.0R/-66.4wR, deep sumR IMPROVES;
 # cost = -296.7R root tailwind, root DD -38.2 -> -39.2%. Golden master untouched (pbf.main()
 # does not read CUT_MODULES; WTI was never in it).
+#
+# MINI FLIP 2026-07-04 (user order: "delete the live, only keep mini"): the live book IS
+# now MINI v5. Everything not in the mini roster is CUT — incl. the sleeves (Friday/Carry;
+# mini has no sleeves) and the remaining BTC/USDJPY_Short/NR7/PDL modules. The mini's
+# US500_ORB_Long (1.00%) + 5 structure longs (0.3% each) are NOT YET EXECUTABLE live
+# (no M15 feed / no k-pivot builder) — the live book runs 5/11 mini modules until those
+# paths are built. Values kept below for EA validation as before.
 CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "BTC_EMA50_Long",
                "AUDJPY_Short", "US500_NR7_Short",
-               "WTI_Donchian55_Short", "USTEC_D1EMA50_Reclaim", "USDCHF_MR_StretchFade_Short"}
+               "WTI_Donchian55_Short", "USTEC_D1EMA50_Reclaim", "USDCHF_MR_StretchFade_Short",
+               # mini flip 2026-07-04:
+               "USDJPY_Short", "EURUSD_FailedNR7_Short", "USTEC_NR7_Short", "US500_PDL_Sweep",
+               "USTEC_ORB_Long", "BTC_Momentum_Long", "BTC_D1Bear_Short", "BTC_H4PDH2_Short",
+               "EQ_Friday_Long", "Carry_Long"}
 
 # Per-module FIXED risk % of equity per trade (user-set 2026-06-26; DROUGHT
 # REBALANCE 2026-06-28). The live engine uses these VERBATIM and they OVERRIDE the
@@ -173,7 +193,7 @@ _CALIBRATED_RISK_PCT = {
     "AUDJPY_Short":                0.455,  # CUT 2026-07-03 (incumbents review) — value kept for EA validation
     "US500_PDL_Sweep":             1.00,
     "EURUSD_FailedNR7_Short":      0.70,   # RISK-TUNE: 1.00 -> 0.70 (reduce 30%)
-    "EURUSD_MR_DipFade_Long":      1.079,  # RISK-TUNE: 0.83 -> 1.079 (increase 30%)
+    "EURUSD_MR_DipFade_Long":      0.5,    # MINI FLIP 2026-07-04: mini v5 override (was 1.079; full weight blows mini root DD -32 -> -44.6%)
     "USDCHF_MR_StretchFade_Short": 1.00,   # CUT 2026-07-03 r2 (incumbents review) — value kept for EA validation
     "BTC_EMA50_Long":              1.00,   # CUT (portfolio prune)
     "BTC_D1Bear_Short":            1.00,

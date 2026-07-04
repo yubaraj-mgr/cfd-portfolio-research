@@ -22,7 +22,8 @@ import config
 from src.strategy import portfolio_live
 from src.strategy import market_gates
 from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
-                                       OUR_MAGICS, MODULE_RISK_PCT)
+                                       OUR_MAGICS, MODULE_RISK_PCT,
+                                       M15_MODULES, ONE_PER_DAY)
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.execution import alerts
@@ -52,6 +53,11 @@ LIVE_DIR = config.PROJECT_ROOT / "data" / "mt5_live"
 # Friday's signals.
 GATE_SYMBOLS = ["EURUSD.a", "BTCUSD.a"]
 
+# Phase 2 (mini flip 2026-07-04): ORB is an M15 module — US500.a needs an M15 feed
+# window and an M15 bar-close gate (an H1 gate would see a 17:15 breakout only at
+# 18:00, one-to-three M15 bars late vs the backtest's next-bar-open entry).
+M15_SYMBOLS = ["US500.a"]
+
 
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
@@ -76,7 +82,11 @@ class LivePortfolioEngine:
             self._peak_eq = float(self._peak_path.read_text().strip())
         except (OSError, ValueError):
             self._peak_eq = None
-        self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode)
+        # MINI FLIP 2026-07-04: sleeves are killed (mini v5 has no sleeves) — wind-down
+        # mode: no new entries; Friday time-exits still honored, open Carry legs are
+        # flattened at the next market open.
+        self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode,
+                                     wind_down=True)
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
@@ -93,9 +103,27 @@ class LivePortfolioEngine:
     def latest_closed_h1(self, symbol="EURUSD.a"):
         return self.c.closed_bars(symbol, self.c.tf_h1(), 1)["dt"].iloc[-1]
 
+    def latest_closed_m15(self, symbol):
+        return self.c.closed_bars(symbol, self.c.mt5.TIMEFRAME_M15, 1)["dt"].iloc[-1]
+
+    def _gate_bars(self):
+        """One dict of the latest closed gate bars: H1 gates + M15 gates (keyed
+        distinctly). Any change = a new bar closed somewhere -> evaluate.
+        On a transient M15 fetch failure, REUSE the last known bar (review fix:
+        a None-flip would read as 'new bar' and trigger spurious evaluations)."""
+        t = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
+        for s in M15_SYMBOLS:
+            key = f"{s}@M15"
+            try:
+                t[key] = self.latest_closed_m15(s)
+            except Exception:            # market closed / feed hiccup: keep last known
+                t[key] = (self.last_bar or {}).get(key)
+        return t
+
     def refresh(self):
         write_mt5_window(self.c, LIVE_DIR, SYMBOLS, self.h1_bars,
-                         self.d1_bars, H4_SYMBOLS, self.h4_bars)
+                         self.d1_bars, H4_SYMBOLS, self.h4_bars,
+                         m15_symbols=M15_SYMBOLS)
 
     def reconcile(self):
         pos = self.c.our_positions(OUR_MAGICS)
@@ -147,11 +175,14 @@ class LivePortfolioEngine:
             max_hold = MODULE_META[module][2]
             if max_hold <= 0:
                 continue
+            # max_hold is in the module's OWN bar units: H1 bars = hours for most,
+            # M15 bars for the ORB modules (20 M15 = 5h, NOT 20h — Phase 2).
+            hold_h_limit = max_hold * 0.25 if module in M15_MODULES else float(max_hold)
             held_h = (self.c.tick(p.symbol).time - p.time) / 3600.0
-            if held_h >= max_hold:
+            if held_h >= hold_h_limit:
                 r = self.c.close_position(p, comment=f"timeout_{module}")
-                self.log.info("TIMEOUT_CLOSE %s %s held=%.1fh>=%dh magic=%s retcode=%s",
-                              module, p.symbol, held_h, max_hold, p.magic, getattr(r, "retcode", None))
+                self.log.info("TIMEOUT_CLOSE %s %s held=%.1fh>=%.1fh magic=%s retcode=%s",
+                              module, p.symbol, held_h, hold_h_limit, p.magic, getattr(r, "retcode", None))
                 if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
                     alerts.closed(self.mode, p.symbol, module, reason=f"timeout {held_h:.0f}h")
 
@@ -216,21 +247,47 @@ class LivePortfolioEngine:
         # Friday signal on every weekend evaluation. Act only when the signal
         # symbol's OWN latest closed H1 has advanced since we last acted on it —
         # all signals for a symbol share one bar, so skip/record per symbol.
-        by_sym = {}
+        by_key = {}
         for s in signals:
-            by_sym.setdefault(s["symbol"], []).append(s)
-        for sym, sigs in by_sym.items():
+            # M15 modules dedupe on their OWN M15 bar (Phase 2) — keyed separately so
+            # an ORB signal at 17:30 isn't skipped as "stale" because an H1-keyed
+            # action already recorded the 17:00 hour.
+            tf = "M15" if s["module"] in M15_MODULES else "H1"
+            by_key.setdefault((s["symbol"], tf), []).append(s)
+        for (sym, tf), sigs in by_key.items():
             try:
-                cur = self.c.closed_bars(sym, self.c.tf_h1(), 1)["dt"].iloc[-1]
+                handle = self.c.mt5.TIMEFRAME_M15 if tf == "M15" else self.c.tf_h1()
+                cur = self.c.closed_bars(sym, handle, 1)["dt"].iloc[-1]
             except Exception:
                 cur = None
-            if cur is not None and self._last_acted.get(sym) == cur:
-                self.log.info("SKIP_STALE %s: bar %s already acted on", sym, cur)
+            key = (sym, tf)
+            if cur is not None and self._last_acted.get(key) == cur:
+                self.log.info("SKIP_STALE %s %s: bar %s already acted on", sym, tf, cur)
                 continue
             for s in sigs:
                 self.try_order(s)
             if cur is not None:
-                self._last_acted[sym] = cur
+                self._last_acted[key] = cur
+
+    def _entered_today(self, symbol, magic):
+        """True if this magic already ENTERED a position today (server-time date,
+        derived from the symbol's tick epoch — MT5 epochs are server time).
+        REVIEW FIX 2026-07-04: datetimes passed to history_deals_get must be
+        TZ-AWARE UTC — the MetaTrader5 package interprets NAIVE datetimes in the
+        MACHINE'S local timezone, which on this desk (east of server time) shifted
+        the window hours EARLIER and could falsely BLOCK today's legitimate entry
+        (yesterday evening's deal counted as 'today')."""
+        import datetime as _dt
+        try:
+            now_srv = self.c.tick(symbol).time
+            now_utc = _dt.datetime.fromtimestamp(now_srv, tz=_dt.timezone.utc)
+            day0 = now_utc.replace(hour=0, minute=0, second=0, microsecond=0)
+            deals = self.c.mt5.history_deals_get(day0, now_utc + _dt.timedelta(minutes=1)) or ()
+            IN = getattr(self.c.mt5, "DEAL_ENTRY_IN", 0)
+            return any(d.magic == magic and d.entry == IN for d in deals)
+        except Exception:
+            self.log.debug("entered_today check failed for magic %s", magic, exc_info=True)
+            return False        # fail-open: sim's own one-per-day replay is the second belt
 
     def try_order(self, s):
         module = s["module"]
@@ -240,6 +297,13 @@ class LivePortfolioEngine:
         existing = self.c.positions(symbol, magic)
         if existing and not overlap:
             self.log.info("SKIP %s reason=existing_position(no_overlap) count=%d", module, len(existing))
+            return
+
+        # ONE-PER-DAY guard (Phase 2): the backtest's sim() takes at most one entry per
+        # server-time day for these modules — even after an intraday SL exit. Enforce it
+        # live via today's broker deal history (restart-safe, unlike an in-process flag).
+        if module in ONE_PER_DAY and self._entered_today(symbol, magic):
+            self.log.info("SKIP %s reason=one_per_day(already entered today)", module)
             return
 
         si = self.c.symbol_info(symbol)
@@ -322,7 +386,7 @@ class LivePortfolioEngine:
         self._beat()
         self._detect_closes()       # seed tracked positions (no alert on first pass)
         self.manage_timeouts()
-        self.last_bar = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
+        self.last_bar = self._gate_bars()
         self.log.info("evaluating current bars %s", self.last_bar)
         self.refresh()
         self.evaluate_and_act()
@@ -340,15 +404,15 @@ class LivePortfolioEngine:
                 self._check_rogue()         # zombie-EA / manual-position alarm
                 self.manage_timeouts()
                 self._check_drawdown()
-                t = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
+                t = self._gate_bars()
                 if self.last_bar is None:
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
                     self.log.info("baseline bars set %s; waiting for the next close to act", t)
                 elif t != self.last_bar:
-                    changed = [g for g in GATE_SYMBOLS if t.get(g) != self.last_bar.get(g)]
+                    changed = [g for g in t if t.get(g) != self.last_bar.get(g)]
                     self.last_bar = t
-                    self.log.info("new H1 bar closed: %s",
+                    self.log.info("new gate bar closed: %s",
                                   {g: str(t[g]) for g in changed})
                     self.refresh()
                     self.evaluate_and_act()

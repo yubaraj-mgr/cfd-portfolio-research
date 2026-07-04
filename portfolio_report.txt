@@ -1,6 +1,6 @@
 ========================================================================
 PORTFOLIO BACKTEST — INSTITUTIONAL AUDIT
-Generated : 2026-07-03 21:30:53
+Generated : 2026-07-04 16:58:51
 Capital   : $3,000  |  Risk: per-strategy fixed (0.00-2.00%/trade)  |  Leverage: 1:500
 ========================================================================
 
@@ -12,23 +12,23 @@ Capital   : $3,000  |  Risk: per-strategy fixed (0.00-2.00%/trade)  |  Leverage:
   Sum R (net)      : 4726.22R
   Average R (net)  : 0.3058R
   Median R (net)   : -1.0299R
-  Max closed DD    : -39.9%
+  Max closed DD    : -40.7%
   Worst loss streak: 70 consecutive
-  Final equity     : $2,415,155,339
-  Net profit       : $2,415,152,339
-  Total return     : 80505078.0%
-  CAGR             : 399.2%  (8.5 yrs)
+  Final equity     : $1,898,661,276
+  Net profit       : $1,898,658,276
+  Total return     : 63288609.2%
+  CAGR             : 385.2%  (8.5 yrs)
 
 ── REALISTIC CEILING (broker max-lot cap) ───────────────────────────
   The 'Final equity' above is fixed-fractional with NO size cap (the
   textbook fantasy — lots scale with equity forever). A real broker caps
   lots per order (IC vol_max), so past a point your size — and dollar
   growth — stops scaling and turns LINEAR. With IC's REAL max-lot applied:
-    Realistic final equity : $83,168,679
-    Realistic CAGR         : 235.2%  (8.5 yrs)
-    Realistic max DD       : -39.9%
-    Realism starts to bite : 2022-08-10  (capped curve >10% below fantasy)
-    (uncapped 'fantasy'    : $2,415,155,339)
+    Realistic final equity : $77,579,664
+    Realistic CAGR         : 232.5%  (8.5 yrs)
+    Realistic max DD       : -40.7%
+    Realism starts to bite : 2022-08-12  (capped curve >10% below fantasy)
+    (uncapped 'fantasy'    : $1,898,661,276)
   NOTE: broker HARD limit; real slippage bites earlier/lower. From $3,000 start — the capped number does NOT scale linearly with deposit.
 
 ── PER-STRATEGY RANKING (sorted by SumR) ────────────────────────────

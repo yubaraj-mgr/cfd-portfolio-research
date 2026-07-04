@@ -32,7 +32,13 @@ sys.path.insert(0, str(ROOT))
 import config  # noqa: E402
 
 # Frozen baseline hashes.
-# RE-BASELINED 2026-07-03 (9) — GATE-AUDIT COST REBALANCE (docs/GATE_CALIBRATION_AUDIT.md):
+# RE-BASELINED 2026-07-04 (10) — MINI FLIP (user order "delete the live, only keep mini"):
+# MODULE_RISK_PCT["EURUSD_MR_DipFade_Long"] 1.079 -> 0.5 (the mini v5 override; full weight
+# blows the mini root DD -32 -> -44.6%). trades CSV hash UNCHANGED (same trades, same costs
+# — risk_pct only enters the equity compounding + the report header), equity + report
+# re-baselined. The live book is now MINI v5 (5/11 modules executable; US500_ORB + 5
+# structure longs pending live paths). History: (9) gate-audit cost rebalance, below.
+# 2026-07-03 (9) — GATE-AUDIT COST REBALANCE (docs/GATE_CALIBRATION_AUDIT.md):
 # (a) BlackBull FX costs rebalanced to measured bar-median spreads with commission
 # zeroed (plain symbols are spread-only; AUDJPY was ~1.7x under-costed, others ~neutral
 # composition swaps); (b) WTI added to SPREAD_PRICE at 0.12 (was SILENTLY ZERO — root
@@ -62,7 +68,7 @@ import config  # noqa: E402
 # trim; (1) drought rebalance; 06-27 ORB.
 BASELINE = {
     "portfolio_trades.csv": "56DBDDF7E46179063B138051816E86235A01D46B4F0B10961FD016E446F03ADA",
-    "portfolio_equity.csv": "EF7F0E34FB402BD4FEFF8586A0A3BBBFE2F22E3FE2FAEA652394E8DDC0C26B13",
+    "portfolio_equity.csv": "F30B9F542C5C611B8BAA54B3D4D5D2B35B68A905A57EDC785D10F2B0F78B4ED9",
 }
 # Canonical UTF-8 normalization of the report with the per-run "Generated :" line
 # removed (the box-drawing chars are BOM-less UTF-8).
@@ -71,7 +77,7 @@ BASELINE = {
 # killed RV modules (0.0) changed to "0.00-2.00%". Trades/equity hashes UNCHANGED (RV was never
 # in the pbf book) — the backtest itself is byte-identical to baseline 8.
 # 9 (2026-07-03): all three re-baselined for the gate-audit cost rebalance (see above).
-REPORT_NO_TS_BASELINE = "2163F1930BBB11C30D6C9E0E0DBADAE27FDD2DB50C2D6A486DCFEB0F6355AAEC"
+REPORT_NO_TS_BASELINE = "13E81C5D64EEB2336DC6FF687364819DCA63C92B7A283CFA6749E7EC5765B177"
 
 
 def _sha256_bytes(path):

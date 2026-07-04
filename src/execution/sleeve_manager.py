@@ -41,11 +41,16 @@ FRIDAY_ENTRY_WINDOW_H = 30   # only open near the Friday close, not on the Mon r
 
 
 class SleeveManager:
-    def __init__(self, client, logger, send_orders, mode="demo"):
+    def __init__(self, client, logger, send_orders, mode="demo", wind_down=False):
         self.c = client
         self.log = logger
         self.send_orders = send_orders
         self.mode = mode
+        # MINI FLIP 2026-07-04: wind_down=True = sleeves are KILLED (mini v5 has no
+        # sleeves). NO new entries; existing positions are wound down: Friday keeps its
+        # time-exit, Carry flattens (when its market is ticking; avoids weekend
+        # failed-close spam through the BTC-gated weekend cycles).
+        self.wind_down = wind_down
         self._friday_entered = {}   # symbol -> friday bar date (in-process re-entry guard)
         self._rv_last_d1 = {}       # module -> last D1 dt acted on (once-per-bar cadence)
 
@@ -128,6 +133,8 @@ class SleeveManager:
             if held_h >= FRIDAY["hold_hours"]:
                 self._close(p, f"friday_timeout_{held_h:.0f}h")
 
+        if self.wind_down:                                         # mini flip: no new entries
+            return
         # 2) entry — only when the latest closed D1 bar is a Friday, near its close
         d1_ref = self.c.closed_bars(FRIDAY["symbols"][0], self.c.tf_d1(), 10)
         if not latest_d1_is_friday(d1_ref):
@@ -196,6 +203,21 @@ class SleeveManager:
         magic = MODULE_MAGIC[module]
         rk = risk_pct(module)
         open_pos = self.c.our_positions({magic})
+
+        if self.wind_down:
+            # mini flip: carry is killed -> flatten every open carry leg, but only
+            # attempt while the symbol is actually ticking (a close on a closed FX
+            # market rejects; BTC-gated weekend cycles would spam failed-close alerts).
+            for p in open_pos:
+                try:
+                    fresh = (time.time() - self.c.tick(p.symbol).time) < 600
+                except Exception:  # noqa: BLE001
+                    fresh = False
+                if fresh:
+                    self._close(p, "carry_wind_down")
+                else:
+                    self.log.info("CARRY_WIND_DOWN wait (market closed) %s", p.symbol)
+            return
 
         if not self._carry_calm():
             for p in open_pos:                                     # stress -> flatten carry
