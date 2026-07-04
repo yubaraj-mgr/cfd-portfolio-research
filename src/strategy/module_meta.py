@@ -74,6 +74,17 @@ MODULE_META = {
     # (research/rv_xauwti_verify.py). NOT live — gate = live-terminal cost confirm on XAUUSD+WTI; deploy =
     # user's VPS call. Src: RELATIVE_VALUE_FINDINGS.md
     "RV_Spread_XAUWTI":        ("XAUUSD/WTI", "spread", 40, True),
+    # MINI FLIP Phase 3 (2026-07-04): the 5 MINI v5 structure longs (k-pivot BOS/CHOCH,
+    # frozen in research/mini_v5/mini_v5.py; live builder = pbf.build_structure_trades).
+    # H1 bars, max_hold 0 (SL/TP only), allow_overlap False (sim call), NOT one-per-day.
+    # APPENDED AT THE END on purpose: MODULE_MAGIC is insertion-order (990001..), so
+    # appending keeps every existing module's magic stable — inserting mid-dict would
+    # orphan open live positions. New magics = 990028..990032.
+    "US500_BOS_Long":          ("US500.a",  "long", 0, False),
+    "US500_CHOCH_Long":        ("US500.a",  "long", 0, False),
+    "GBPJPY_CHOCH_Long":       ("GBPJPY.a", "long", 0, False),
+    "GBPJPY_BOS_Long":         ("GBPJPY.a", "long", 0, False),
+    "AUDJPY_CHOCH_Long":       ("AUDJPY.a", "long", 0, False),
 }
 
 MODULES = list(MODULE_META)
@@ -118,6 +129,11 @@ MODULE_DESC = {
     "Carry_Long":             "Swap-harvest carry — held while calm, flattened on credit stress",
     "RV_Spread_MR":           "Nasdaq-vs-S&P relative-value spread — mean-reversion (market-neutral)",
     "RV_Spread_XAUWTI":       "Gold-vs-WTI relative-value spread — mean-reversion (market-neutral)",
+    "US500_BOS_Long":         "S&P breaks structure up (k3 swing BOS) — trend-continuation long",
+    "US500_CHOCH_Long":       "S&P change-of-character (k3 swing CHOCH) — reversal long",
+    "GBPJPY_CHOCH_Long":      "GBPJPY change-of-character (k8 swing CHOCH) — reversal long",
+    "GBPJPY_BOS_Long":        "GBPJPY breaks structure up (k8 swing BOS) — trend-continuation long",
+    "AUDJPY_CHOCH_Long":      "AUDJPY change-of-character (k8 swing CHOCH) — reversal long",
 }
 
 # CUT 2026-06-29 (portfolio prune by leave-one-out): removed from the live book. Entries are kept above
@@ -148,10 +164,10 @@ MODULE_DESC = {
 #
 # MINI FLIP 2026-07-04 (user order: "delete the live, only keep mini"): the live book IS
 # now MINI v5. Everything not in the mini roster is CUT — incl. the sleeves (Friday/Carry;
-# mini has no sleeves) and the remaining BTC/USDJPY_Short/NR7/PDL modules. The mini's
-# US500_ORB_Long (1.00%) + 5 structure longs (0.3% each) are NOT YET EXECUTABLE live
-# (no M15 feed / no k-pivot builder) — the live book runs 5/11 mini modules until those
-# paths are built. Values kept below for EA validation as before.
+# mini has no sleeves) and the remaining BTC/USDJPY_Short/NR7/PDL modules. Values kept
+# below for EA validation as before. Phase 2 (same evening) wired US500_ORB_Long (M15
+# feed + builder); Phase 3 wired the 5 structure longs (pbf.build_structure_trades) —
+# the live book now runs ALL 11/11 mini v5 modules.
 CUT_MODULES = {"GBPJPY_Long", "USDJPY_MR_DipFade_Long", "BTC_PDL_Sweep_Long", "BTC_EMA50_Long",
                "AUDJPY_Short", "US500_NR7_Short",
                "WTI_Donchian55_Short", "USTEC_D1EMA50_Reclaim", "USDCHF_MR_StretchFade_Short",
@@ -214,6 +230,13 @@ _CALIBRATED_RISK_PCT = {
     # beta) backtest that passes the full gauntlet. See docs/DROUGHT_EDGE_HUNT_2.md.
     "RV_Spread_MR":                0.0,    # KILLED 2026-07-02 (was 1.50; the k=2 scale-up was decided on the artifact ledger)
     "RV_Spread_XAUWTI":            0.0,    # KILLED 2026-07-02 (was 0.75)
+    # MINI FLIP Phase 3 (2026-07-04): mini v5 structure longs, frozen at 0.3% each
+    # (the weight the v5 ledger + refs were built at — not tunable without a re-freeze).
+    "US500_BOS_Long":              0.30,
+    "US500_CHOCH_Long":            0.30,
+    "GBPJPY_CHOCH_Long":           0.30,
+    "GBPJPY_BOS_Long":             0.30,
+    "AUDJPY_CHOCH_Long":           0.30,
 }
 
 # Drought-survival global trim (2026-06-28). The Dukascopy deep history shows a

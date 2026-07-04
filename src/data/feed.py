@@ -83,3 +83,4 @@ def write_mt5_window(client, out_dir, symbols, h1_bars, d1_bars, h4_symbols, h4_
         logging.getLogger(__name__).warning(
             "feed refresh: %d window(s) failed, previous CSVs kept: %s",
             len(failures), "; ".join(failures))
+    return failures    # "SYM_SUFFIX: err" per failed window — engine alerts on persistence

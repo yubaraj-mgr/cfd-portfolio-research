@@ -15,8 +15,11 @@ open positions are read back from MT5 (timeouts use the broker's open time).
 dry-run mode logs intended orders; demo mode sends them.
 """
 
+import json
 import time
 import traceback
+
+import pandas as pd
 
 import config
 from src.strategy import portfolio_live
@@ -73,9 +76,20 @@ class LivePortfolioEngine:
         self._dd_band = 0           # highest 10%-drawdown band already alerted
         self._tracked = None        # {ticket: snapshot} of open positions, for SL/TP-close detection
         self._rogue_alerted = set() # tickets already alarmed as NOT-ours (zombie EA / manual)
-        self._last_acted = {}       # symbol -> last H1 bar acted on (stale-bar dedupe, weekends)
+        self._feed_fail = {}        # window key -> consecutive refresh failures (feed outage alert)
         self._hb_path = config.PROJECT_ROOT / "logs" / "engine_heartbeat.txt"
         self._peak_path = config.PROJECT_ROOT / "logs" / "equity_peak.txt"
+        # (symbol, tf) -> last DATA bar acted on (stale-signal dedupe). PERSISTED
+        # (review fix Phase 3): for the no-overlap structure modules this map is the
+        # ONLY guard against re-consuming a still-fresh signal whose position already
+        # stopped out — a mid-hour watchdog restart used to wipe it and double-enter.
+        self._acted_path = config.PROJECT_ROOT / "logs" / "last_acted.json"
+        try:
+            raw = json.loads(self._acted_path.read_text())
+            self._last_acted = {tuple(k.rsplit("|", 1)): pd.Timestamp(v)
+                                for k, v in raw.items()}
+        except (OSError, ValueError):
+            self._last_acted = {}
         # Equity high-water mark for drawdown alerts — PERSISTED across restarts
         # (audit LOW: a restart used to reset the peak and silence DD-band alerts).
         try:
@@ -120,10 +134,28 @@ class LivePortfolioEngine:
                 t[key] = (self.last_bar or {}).get(key)
         return t
 
+    FEED_FAIL_ALERT_N = 8    # consecutive failed refreshes (~2h) before the one-time alert
+
     def refresh(self):
-        write_mt5_window(self.c, LIVE_DIR, SYMBOLS, self.h1_bars,
-                         self.d1_bars, H4_SYMBOLS, self.h4_bars,
-                         m15_symbols=M15_SYMBOLS)
+        failures = write_mt5_window(self.c, LIVE_DIR, SYMBOLS, self.h1_bars,
+                                    self.d1_bars, H4_SYMBOLS, self.h4_bars,
+                                    m15_symbols=M15_SYMBOLS) or []
+        # REVIEW FIX Phase 3: a PERSISTENTLY failing window (locked file, dead symbol
+        # feed) used to warn only in the log. The bar_dt dedupe keeps a frozen CSV
+        # from re-firing trades, but its module(s) are dark — say so once per outage.
+        failed = {f.split(":", 1)[0] for f in failures}
+        for k in failed:
+            self._feed_fail[k] = self._feed_fail.get(k, 0) + 1
+            if self._feed_fail[k] == self.FEED_FAIL_ALERT_N:
+                self.log.error("FEED DARK: window %s failed %d consecutive refreshes",
+                               k, self.FEED_FAIL_ALERT_N)
+                alerts.info(f"WARNING: live feed window {k} has failed "
+                            f"{self.FEED_FAIL_ALERT_N} consecutive refreshes - its "
+                            f"module(s) run on a FROZEN CSV (no new signals will fire). "
+                            f"Check the MT5 terminal / file locks.")
+        for k in list(self._feed_fail):
+            if k not in failed:                 # recovered -> reset and re-arm
+                self._feed_fail.pop(k)
 
     def reconcile(self):
         pos = self.c.our_positions(OUR_MAGICS)
@@ -242,32 +274,38 @@ class LivePortfolioEngine:
         gates = market_gates.gate_summary(LIVE_DIR)
         if gates:
             self.log.info(gates)
-        # STALE-BAR DEDUPE (audit HIGH-1): the loop now wakes on ANY gate symbol's
-        # new bar (incl. BTC on weekends), so a closed market re-presents its last
-        # Friday signal on every weekend evaluation. Act only when the signal
-        # symbol's OWN latest closed H1 has advanced since we last acted on it —
-        # all signals for a symbol share one bar, so skip/record per symbol.
+        # STALE-SIGNAL DEDUPE (audit HIGH-1; reworked by the Phase 3 review): the loop
+        # wakes on ANY gate symbol's new bar (incl. BTC on weekends), so a closed or
+        # frozen market re-presents its last signal on every evaluation. Act at most
+        # once per DATA bar — keyed on the bar the signal was COMPUTED from
+        # (s["bar_dt"] from evaluate(), per (symbol, tf) book). The old broker-side
+        # fetch diverged from the CSV whenever a feed window went stale: a frozen CSV
+        # re-fired the same signal every hour (re-entry loop after a stop-out), and
+        # acting on a one-bar-stale CSV stamped the broker's NEWER bar, eating that
+        # bar's genuine signal on the recovery cycle.
         by_key = {}
         for s in signals:
-            # M15 modules dedupe on their OWN M15 bar (Phase 2) — keyed separately so
-            # an ORB signal at 17:30 isn't skipped as "stale" because an H1-keyed
-            # action already recorded the 17:00 hour.
-            tf = "M15" if s["module"] in M15_MODULES else "H1"
-            by_key.setdefault((s["symbol"], tf), []).append(s)
+            by_key.setdefault((s["symbol"], s["tf"]), []).append(s)
+        changed = False
         for (sym, tf), sigs in by_key.items():
-            try:
-                handle = self.c.mt5.TIMEFRAME_M15 if tf == "M15" else self.c.tf_h1()
-                cur = self.c.closed_bars(sym, handle, 1)["dt"].iloc[-1]
-            except Exception:
-                cur = None
+            cur = max(s["bar_dt"] for s in sigs)   # all sigs in a book share one bar
             key = (sym, tf)
-            if cur is not None and self._last_acted.get(key) == cur:
+            if self._last_acted.get(key) == cur:
                 self.log.info("SKIP_STALE %s %s: bar %s already acted on", sym, tf, cur)
                 continue
             for s in sigs:
                 self.try_order(s)
-            if cur is not None:
-                self._last_acted[key] = cur
+            self._last_acted[key] = cur
+            changed = True
+        if changed:
+            self._save_last_acted()
+
+    def _save_last_acted(self):
+        try:
+            self._acted_path.write_text(json.dumps(
+                {f"{sym}|{tf}": str(dt) for (sym, tf), dt in self._last_acted.items()}))
+        except Exception:                          # persistence must never kill the loop
+            self.log.debug("last_acted persist failed", exc_info=True)
 
     def _entered_today(self, symbol, magic):
         """True if this magic already ENTERED a position today (server-time date,

@@ -1,5 +1,43 @@
 # PROJECT STATE
 
+## 🚀 PHASE 3 DONE (2026-07-04 night): the 5 structure longs are LIVE — mini v5 = 11/11 executable
+The k-pivot structure builder is live: `pbf.build_structure_trades(struct=None, live_overlap=False)`
++ STRUCT_SPECS, ported VERBATIM from the frozen runner research/mini_v5/mini_v5.py. LIVE-ONLY
+builder (never called by main()) -> golden master untouched (full suite 153 green incl. regression,
+no re-baseline). Wiring: 5 modules APPENDED to MODULE_META (magic stability — new magics
+990028-32, all old magics unchanged, test-pinned), 0.30% risk each, BUILDERS + lambda with
+live_overlap=True. MONEY PARITY: 617/617 trades exact vs research/stop_audit/ref_mini_v5_root_trades.csv
+(entry/exit dt + r_net 1e-9); 5/5 real point-in-time anchors fire on the engine's own 800-bar
+window with exact offsets (tests/test_structure_live_parity.py, 9 tests).
+BUGS FOUND + FIXED this phase (all live-fidelity, zero ledger drift):
+1. (found by point-in-time testing) WINDOW-EDGE PHANTOM BLOCKER: with allow_overlap=False inside
+   the bounded live window, un-converged early-window swing state took a phantom entry that stayed
+   "open" for weeks and silently blocked a genuine signal (real case: GBPJPY_CHOCH 2026-05-18
+   blocked by phantom 04-06 entry). FIX: live detection runs live_overlap=True; no-overlap is
+   enforced against BROKER truth (try_order per-magic check; MODULE_META overlap stays False).
+2. (adversarial review, SERIOUS) STALE-CSV RE-FIRE: dedupe compared the CSV-computed signal
+   against the BROKER's advancing bar -> a frozen H1 CSV (locked file/feed outage) re-presented
+   the same signal as fresh EVERY hour; after a stop-out the no-overlap belt is gone -> repeated
+   0.3% entries, log-only. FIX: evaluate() signals now carry tf + bar_dt (the DATA bar they were
+   computed from); the engine dedupes on bar_dt, no broker fetch. Also: fresh-match now goes by
+   the module's OWN tf book (M15_MODULES), never "H1 first, M15 fallback".
+3. (review, MINOR) one-bar-stale CSV stamped the broker's NEWER bar -> ate the next genuine
+   signal. Fixed by the same bar_dt keying.
+4. (review, MINOR) _last_acted was memory-only -> a mid-hour watchdog restart could re-consume a
+   still-fresh signal whose position had stopped out (duplicate entry). FIX: persisted to
+   logs/last_acted.json (like the equity peak), restored on start.
+5. FEED-DARK ALERT: a window failing 8 consecutive refreshes (~2h) now sends ONE Telegram
+   (write_mt5_window returns its failures; engine counts consecutive per window key).
+Review: 4-lens adversarial workflow (19 agents); lookahead lens = ZERO findings (synthetic-bar
+index math independently clean); 2 claims refuted (dual-book synth collision unreachable —
+fresh-check is per-builder; Friday-close consumed-signal chain breaks at closed_bars start_pos=1).
+Tests: test_engine_loop reworked to bar_dt semantics + 3 new tests (frozen-CSV no-refire,
+H1/M15 independent dedupe, restart restores last_acted). NOT COMMITTED yet (Phase 2 + flip
+went out as ac5eb0b; Phase 3 awaits the user's "commit").
+LIVE BOOK after restart = ALL 11 mini v5 modules (~4.39% total budget): XAU_IB 0.26 /
+XAU_EMA20 0.10 / USDJPY 0.68 / AUDJPY 0.35 / EURUSD_MR 0.5 / US500_ORB 1.00 / US500_BOS 0.3 /
+US500_CHOCH 0.3 / GBPJPY_CHOCH 0.3 / GBPJPY_BOS 0.3 / AUDJPY_CHOCH 0.3.
+
 ## 🚀 PHASE 2 DONE (2026-07-04 evening): US500_ORB_Long is LIVE (mini = 6/11 executable)
 Wired the mini's biggest weight (1.00%) into the engine: pbf.load_m15 extracted +
 build_orb_indices_trades(syms=...) (defaults unchanged — golden master proven byte-identical);

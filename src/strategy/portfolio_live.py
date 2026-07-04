@@ -21,15 +21,14 @@ from pathlib import Path
 import pandas as pd
 
 import portfolio_backtest_full as pbf
-from src.strategy.module_meta import CUT_MODULES
+from src.strategy.module_meta import CUT_MODULES, M15_MODULES
 
 # MINI FLIP 2026-07-04 (user order: "delete the live, only keep mini"): the live book is
-# MINI v5. BUILDERS = the mini modules with a live path (6/11 after Phase 2 added ORB);
-# the 5 structure longs still need the k-pivot builder (Phase 3). The old book's builders
-# are REMOVED (not just CUT-filtered) so their strategy code never runs and can't
-# false-alarm on builder failures. NOTE: the engine's feed refresh still writes H1/D1
-# windows for ALL MODULE_META symbols (harmless API load; trim SYMBOLS in
-# portfolio_engine.py if it ever matters).
+# MINI v5 — ALL 11/11 modules since Phase 3. The old book's builders are REMOVED (not
+# just CUT-filtered) so their strategy code never runs and can't false-alarm on builder
+# failures. NOTE: the engine's feed refresh still writes H1/D1 windows for ALL
+# MODULE_META symbols (harmless API load; trim SYMBOLS in portfolio_engine.py if it
+# ever matters).
 # Pre-flip list preserved in git history (this file @ commit 186b8e7 and earlier).
 BUILDERS = [
     lambda: pbf.audjpy_long(allow_overlap=True, use_filter=False),   # AUDJPY_Long 0.35%
@@ -39,6 +38,13 @@ BUILDERS = [
     # Phase 2 (mini flip): US500_ORB_Long 1.00% — M15 module; US500 only (USTEC_ORB is CUT
     # and gets no live M15 feed). Fresh-signal detection uses the synthetic M15 bar below.
     lambda: pbf.build_orb_indices_trades(syms=("US500.a",)),
+    # Phase 3 (mini flip): the 5 structure longs, 0.3% each — US500_BOS/CHOCH k3,
+    # GBPJPY_CHOCH/BOS k8, AUDJPY_CHOCH k8. H1 modules; parity vs the frozen refs is
+    # enforced by tests/test_structure_live_parity.py. live_overlap=True: no-overlap is
+    # enforced against BROKER positions (try_order), NOT the in-window replay — a
+    # window-edge phantom position can otherwise block a genuine signal for weeks
+    # (see build_structure_trades docstring).
+    lambda: pbf.build_structure_trades(live_overlap=True),
 ]
 
 log = logging.getLogger(__name__)
@@ -66,10 +72,15 @@ def _report_builder_failure(exc):
 def evaluate(data_dir, as_of=None):
     """
     Return a list of fresh-signal dicts for the latest closed bar in data_dir:
-      {symbol, module, side, stop_dist, sl_offset, tp_offset}
+      {symbol, module, side, stop_dist, sl_offset, tp_offset, tf, bar_dt}
     sl_offset/tp_offset are price offsets from the entry reference, so live code
-    applies them to the real fill price. as_of (Timestamp) truncates all data to
-    <= as_of for point-in-time testing.
+    applies them to the real fill price. tf is the module's own bar timeframe
+    ("H1"/"M15"); bar_dt is the last CLOSED bar the signal was computed from —
+    the engine's stale dedupe MUST key on it (review fix Phase 3: deduping on the
+    broker's independently-fetched bar diverges from the CSV under a stale feed
+    window and either re-fires a frozen signal every hour or eats the next bar's
+    genuine one). as_of (Timestamp) truncates all data to <= as_of for
+    point-in-time testing.
     """
     d = Path(data_dir)
     saved = (pbf.CANDLE_2018, pbf.SHORT_HUNT, pbf.BTC_DIR,
@@ -121,14 +132,15 @@ def evaluate(data_dir, as_of=None):
             for t in trades:
                 if t["module"] in CUT_MODULES:        # cut from the deployed book; don't trade live
                     continue
-                # fresh = entry lands on the synthetic forming bar (H1 book, or M15 book
-                # for the ORB modules). At a top-of-hour eval the two synthetic times can
-                # coincide, but only a genuinely-fresh trade can carry that FUTURE
-                # timestamp (stale entries are always <= the last closed bar), and the
-                # current builder sets load disjoint symbol sets anyway.
-                st = synth_times.get(t["symbol"])
-                if st is None or pd.Timestamp(t["entry_dt"]) != st:
-                    st = synth_m15.get(t["symbol"])
+                # fresh = entry lands on the synthetic forming bar of the module's OWN
+                # timeframe book (US500.a lives in BOTH books since Phase 3: structure
+                # = H1, ORB = M15 — at a top-of-hour eval the two synthetic times
+                # coincide, so the match must go by M15_MODULES, never by which book
+                # happens to compare equal first). Only a genuinely-fresh trade can
+                # carry the FUTURE synthetic timestamp — stale entries are always <=
+                # the last closed bar.
+                is_m15 = t["module"] in M15_MODULES
+                st = (synth_m15 if is_m15 else synth_times).get(t["symbol"])
                 if st is not None and pd.Timestamp(t["entry_dt"]) == st:
                     entry = float(t["entry_px"])
                     fresh.append(dict(
@@ -136,6 +148,8 @@ def evaluate(data_dir, as_of=None):
                         stop_dist=float(t["stop_dist"]),
                         sl_offset=float(t["sl"]) - entry,
                         tp_offset=float(t["tp"]) - entry,
+                        tf="M15" if is_m15 else "H1",
+                        bar_dt=st - pd.Timedelta(minutes=15 if is_m15 else 60),
                     ))
         return fresh
     finally:

@@ -1156,6 +1156,88 @@ def build_orb_indices_trades(syms=("USTEC.a", "US500.a")) -> list[dict]:
     return all_trades
 
 
+# MINI FLIP Phase 3 (2026-07-04): the 5 MINI v5 structure longs — LIVE-ONLY builder,
+# NOT called by main(), so the golden master is untouched (CLAUDE.md operational fact).
+# Ported VERBATIM from the FROZEN runner research/mini_v5/mini_v5.py (structure_trades
+# + STRUCT); trade-for-trade parity vs the frozen refs
+# research/stop_audit/ref_mini_v5_root_trades.csv is enforced by
+# tests/test_structure_live_parity.py — any drift here is a parity bug, not a tweak.
+#
+# k-pivot swing structure: bar i is a swing high/low if it is the STRICT unique
+# extreme of the +/-k window (confirmed k bars later — no lookahead). state = HH+HL
+# count of the last two swings (2 = uptrend, 0 = downtrend). Signal = close crosses
+# above the last swing high while state == want (2 -> BOS continuation, 0 -> CHOCH
+# reversal). Long only, stop = max(close - last swing low, ATR14), no timeout,
+# no overlap within a module.
+# symbol -> list of (module, k, want_state, rr)
+STRUCT_SPECS = {
+    "US500.a":  [("US500_BOS_Long", 3, 2, 5.0), ("US500_CHOCH_Long", 3, 0, 5.0)],
+    "GBPJPY.a": [("GBPJPY_CHOCH_Long", 8, 0, 5.0), ("GBPJPY_BOS_Long", 8, 2, 7.0)],
+    "AUDJPY.a": [("AUDJPY_CHOCH_Long", 8, 0, 5.0)],
+}
+
+
+def build_structure_trades(struct=None, live_overlap=False) -> list[dict]:
+    """live_overlap (Phase 3 point-in-time finding): the LIVE adapter must pass True.
+    On the engine's bounded H1 window, the sim's in-window no-overlap replay creates
+    PHANTOM blockers — near the window's warmup edge the in-window swing state hasn't
+    converged to full history yet, so the replay can take an entry the real backtest
+    never took; with no timeout and RR 5-7 that phantom stays "open" for weeks and
+    silently suppresses a GENUINE fresh signal (caught on real data: GBPJPY_CHOCH_Long
+    2026-05-18 blocked by a phantom 04-06 entry). Live no-overlap is enforced against
+    BROKER truth instead (try_order's per-magic position check; MODULE_META overlap
+    stays False). Default False = the frozen backtest/ref behavior — parity vs
+    research/stop_audit/ref_mini_v5_root_trades.csv is proven at the default."""
+    out = []
+    for sym, specs in (struct or STRUCT_SPECS).items():
+        h = prep_h1(sym).reset_index(drop=True)
+        hi_, lo_, cl = h["high"].values, h["low"].values, h["close"].values
+        n = len(h)
+        for k in sorted({k for _, k, _, _ in specs}):
+            is_ph = np.zeros(n, bool)
+            is_pl = np.zeros(n, bool)
+            for i in range(k, n - k):
+                w_hi = hi_[i - k:i + k + 1]
+                w_lo = lo_[i - k:i + k + 1]
+                if hi_[i] == w_hi.max() and (w_hi == hi_[i]).sum() == 1:
+                    is_ph[i] = True
+                if lo_[i] == w_lo.min() and (w_lo == lo_[i]).sum() == 1:
+                    is_pl[i] = True
+            last_sh = np.full(n, np.nan)
+            last_sl = np.full(n, np.nan)
+            state = np.full(n, np.nan)
+            sh, sl = [], []
+            for j in range(n):
+                i = j - k
+                if i >= 0:
+                    if is_ph[i]:
+                        sh.append(hi_[i])
+                    if is_pl[i]:
+                        sl.append(lo_[i])
+                if sh:
+                    last_sh[j] = sh[-1]
+                if sl:
+                    last_sl[j] = sl[-1]
+                if len(sh) >= 2 and len(sl) >= 2:
+                    state[j] = int(sh[-1] > sh[-2]) + int(sl[-1] > sl[-2])
+            hh = h.copy()
+            hh["sl_"] = last_sl
+            above = cl > last_sh
+            cross_up = above & ~np.roll(above, 1)
+
+            def stop_fn(r):
+                d = float(r["close"]) - float(r["sl_"])
+                return max(d, float(r["atr14"])) if not np.isnan(d) else np.nan
+
+            for name, kk, want, rr in specs:
+                if kk != k:
+                    continue
+                sig = pd.Series((state == want) & cross_up, index=hh.index).fillna(False)
+                out.extend(sim(hh, sig, +1, stop_fn, rr, 0, sym, name,
+                               allow_overlap=live_overlap))
+    return out
+
+
 # ────────────────────────────── MAIN ──────────────────────────────────────────
 
 def main():

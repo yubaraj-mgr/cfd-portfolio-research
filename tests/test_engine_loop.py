@@ -97,12 +97,15 @@ def _engine(client):
     e._peak_eq = None
     e._rogue_alerted = set()
     e._last_acted = {}
+    e._feed_fail = {}
+    e._acted_path = None      # persistence is a no-op in loop tests (guarded best-effort)
     return e
 
 
-def _sig(module, symbol, side="long"):
+def _sig(module, symbol, side="long", bar_dt=None, tf="H1"):
     return {"module": module, "symbol": symbol, "side": side,
-            "stop_dist": 1.0, "sl_offset": -1.0, "tp_offset": 5.0}
+            "stop_dist": 1.0, "sl_offset": -1.0, "tp_offset": 5.0,
+            "tf": tf, "bar_dt": bar_dt or pd.Timestamp("2026-07-01 14:00:00")}
 
 
 def _wire_eval(monkeypatch, eng, signals):
@@ -134,11 +137,12 @@ def test_weekend_btc_advances_only_btc_acts(monkeypatch):
     assert changed == ["BTCUSD.a"]
 
     # we already acted on Friday's EURUSD bar; the weekend re-presents its signal
-    # (_last_acted keys are (symbol, tf) since the mini-flip Phase 2 M15 support)
+    # (_last_acted keys are (symbol, tf); dedupe compares the signal's OWN bar_dt —
+    # the DATA bar it was computed from — since the Phase 3 review fix)
     eng._last_acted = {("EURUSD.a", "H1"): fri, ("BTCUSD.a", "H1"): sat - H1}
     taken = _wire_eval(monkeypatch, eng, [
-        _sig("BTC_H4PDH2_Short", "BTCUSD.a", side="short"),
-        _sig("EURUSD_MR_DipFade_Long", "EURUSD.a"),
+        _sig("BTC_H4PDH2_Short", "BTCUSD.a", side="short", bar_dt=sat),
+        _sig("EURUSD_MR_DipFade_Long", "EURUSD.a", bar_dt=fri),
     ])
     eng.evaluate_and_act()
 
@@ -151,11 +155,10 @@ def test_weekend_btc_advances_only_btc_acts(monkeypatch):
 # -- 2. stale-bar dedupe -----------------------------------------------------------
 def test_same_bar_twice_acts_once_and_all_signals_taken(monkeypatch):
     bar = pd.Timestamp("2026-07-01 14:00:00")
-    client = FakeClient(bars={"XAUUSD.a": bar})
-    eng = _engine(client)
+    eng = _engine(FakeClient())
     taken = _wire_eval(monkeypatch, eng, [
-        _sig("XAUUSD_InsideBreakout", "XAUUSD.a"),      # two modules, SAME symbol+bar
-        _sig("XAUUSD_EMA20_Reclaim", "XAUUSD.a"),
+        _sig("XAUUSD_InsideBreakout", "XAUUSD.a", bar_dt=bar),  # two modules, SAME symbol+bar
+        _sig("XAUUSD_EMA20_Reclaim", "XAUUSD.a", bar_dt=bar),
     ])
 
     eng.evaluate_and_act()                              # first presentation of the bar
@@ -166,9 +169,68 @@ def test_same_bar_twice_acts_once_and_all_signals_taken(monkeypatch):
     eng.evaluate_and_act()                              # same bar re-presented
     assert len(taken) == 2, "second pass on the same bar must be skipped entirely"
 
-    client._bars["XAUUSD.a"] = bar + H1                 # a genuinely new bar closes
+    taken2 = _wire_eval(monkeypatch, eng, [             # a genuinely new bar closes
+        _sig("XAUUSD_InsideBreakout", "XAUUSD.a", bar_dt=bar + H1),
+        _sig("XAUUSD_EMA20_Reclaim", "XAUUSD.a", bar_dt=bar + H1),
+    ])
     eng.evaluate_and_act()
-    assert len(taken) == 4, "a new bar must act again"
+    assert len(taken2) == 2, "a new bar must act again"
+
+
+def test_frozen_csv_never_refires_a_consumed_signal(monkeypatch):
+    """Phase 3 review SERIOUS finding: a stale feed window re-presents the SAME
+    signal while the broker's bar advances. Dedupe now keys on the signal's own
+    data bar, so once acted (even if the position later stops out and the
+    no-overlap belt is gone) the frozen bar can never re-enter."""
+    bar = pd.Timestamp("2026-07-03 13:00:00")
+    eng = _engine(FakeClient())
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("GBPJPY_CHOCH_Long", "GBPJPY.a", bar_dt=bar)])
+    eng.evaluate_and_act()                              # the genuine first act
+    eng.evaluate_and_act()                              # CSV frozen, broker advanced
+    eng.evaluate_and_act()
+    assert len(taken) == 1, "a frozen CSV must never re-fire the same signal bar"
+
+
+def test_h1_and_m15_books_dedupe_independently(monkeypatch):
+    """US500.a lives in BOTH books since Phase 3 (structure=H1, ORB=M15): acting on
+    one book's bar must not eat the other book's signal on the same symbol."""
+    h1_bar = pd.Timestamp("2026-07-02 17:00:00")
+    m15_bar = pd.Timestamp("2026-07-02 17:15:00")
+    eng = _engine(FakeClient())
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("US500_BOS_Long", "US500.a", bar_dt=h1_bar, tf="H1"),
+        _sig("US500_ORB_Long", "US500.a", bar_dt=m15_bar, tf="M15"),
+    ])
+    eng.evaluate_and_act()
+    assert [s["module"] for s in taken] == ["US500_BOS_Long", "US500_ORB_Long"]
+    assert eng._last_acted[("US500.a", "H1")] == h1_bar
+    assert eng._last_acted[("US500.a", "M15")] == m15_bar
+
+
+def test_restart_restores_last_acted(monkeypatch, tmp_path):
+    """Phase 3 review finding: _last_acted was memory-only — a mid-hour watchdog
+    restart re-consumed a still-fresh signal whose position had already stopped
+    out (duplicate entry). It is now persisted like the equity peak."""
+    (tmp_path / "logs").mkdir()
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    eng = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
+    bar = pd.Timestamp("2026-07-03 13:00:00")
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("GBPJPY_CHOCH_Long", "GBPJPY.a", bar_dt=bar)])
+    eng.evaluate_and_act()
+    assert len(taken) == 1
+
+    eng2 = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})  # restart
+    assert eng2._last_acted[("GBPJPY.a", "H1")] == bar
+    taken2 = _wire_eval(monkeypatch, eng2, [
+        _sig("GBPJPY_CHOCH_Long", "GBPJPY.a", bar_dt=bar)])
+    eng2.evaluate_and_act()
+    assert taken2 == [], "a restart must not re-consume an already-acted signal bar"
+
+    (tmp_path / "logs" / "last_acted.json").write_text("not json")   # garbage-safe
+    eng3 = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
+    assert eng3._last_acted == {}
 
 
 # -- 3. rogue-position alarm --------------------------------------------------------
