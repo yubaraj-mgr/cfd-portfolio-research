@@ -1,0 +1,309 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Strategy Encyclopedia — V5 Mini · Brute Force · Market Structure</title>
+<style>
+:root{
+ --bg:#070a14;--bg2:#0b0f1e;--card:#111730;--card2:#0d1226;--line:#232b4a;
+ --tx:#e2e6f3;--dim:#8a93b2;--gold:#f5b915;--grn:#2fd6a3;--red:#ff5d6c;--blu:#4fa3f7;
+ --vio:#a78bfa;--cyan:#22d3ee;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--tx);font-family:'Segoe UI',system-ui,Arial,sans-serif;
+ line-height:1.5;-webkit-text-size-adjust:100%;overflow-x:hidden}
+body::before{content:'';position:fixed;inset:0;z-index:-1;
+ background:radial-gradient(900px 500px at 15% -5%,rgba(79,163,247,.14),transparent 60%),
+            radial-gradient(800px 500px at 90% 10%,rgba(167,139,250,.12),transparent 60%),
+            radial-gradient(900px 600px at 50% 110%,rgba(47,214,163,.08),transparent 60%)}
+.wrap{max-width:1150px;margin:0 auto;padding:22px 14px 80px}
+
+/* ---------- hero ---------- */
+.hero{padding:38px 8px 26px;text-align:center}
+.hero h1{font-size:clamp(24px,5.4vw,44px);font-weight:800;letter-spacing:-.5px;
+ background:linear-gradient(100deg,var(--gold) 10%,var(--red) 35%,var(--vio) 60%,var(--cyan) 90%);
+ background-size:250% 250%;-webkit-background-clip:text;background-clip:text;
+ -webkit-text-fill-color:transparent;animation:hue 9s ease-in-out infinite}
+@keyframes hue{0%,100%{background-position:0% 50%}50%{background-position:100% 50%}}
+.hero p{color:var(--dim);margin-top:10px;font-size:14px}
+.hero .pills{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px}
+.pill{border:1px solid var(--line);background:rgba(17,23,48,.7);border-radius:22px;
+ padding:7px 16px;font-size:13px;backdrop-filter:blur(6px)}
+.pill b{font-size:15px}
+
+/* ---------- toc ---------- */
+.toc{position:sticky;top:0;z-index:50;background:rgba(7,10,20,.85);backdrop-filter:blur(10px);
+ border-bottom:1px solid var(--line);margin:0 -14px;padding:10px 14px;display:flex;gap:8px;
+ overflow-x:auto;white-space:nowrap}
+.toc a{color:var(--dim);text-decoration:none;font-size:13px;font-weight:600;padding:7px 14px;
+ border-radius:9px;border:1px solid transparent;transition:.25s}
+.toc a:hover,.toc a.on{color:var(--tx);border-color:var(--line);background:var(--card)}
+.toc a .em{margin-right:5px}
+
+/* ---------- sections ---------- */
+section{margin-top:54px;animation:fadeup .7s both}
+.schead{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap;margin-bottom:6px}
+.schead h2{font-size:clamp(20px,4vw,30px);font-weight:800}
+.schead .count{color:var(--dim);font-size:13px}
+.scbar{height:4px;border-radius:4px;margin:8px 0 16px;background:linear-gradient(90deg,var(--c1),var(--c2),transparent 85%)}
+.scdesc{color:var(--dim);font-size:13.5px;max-width:900px;margin-bottom:18px}
+#sec-mini{--c1:#f5b915;--c2:#ff8a3c}
+#sec-brute{--c1:#4fa3f7;--c2:#22d3ee}
+#sec-structure{--c1:#a78bfa;--c2:#ff5d6c}
+
+/* ---------- summary table ---------- */
+.tblwrap{overflow-x:auto;background:linear-gradient(180deg,var(--card),var(--card2));
+ border:1px solid var(--line);border-radius:14px;padding:6px 12px 10px;margin-bottom:26px;
+ box-shadow:0 12px 40px rgba(0,0,0,.35)}
+table{border-collapse:collapse;width:100%;font-size:12.5px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid rgba(35,43,74,.6);white-space:nowrap}
+th{color:var(--dim);font-size:10.5px;text-transform:uppercase;letter-spacing:.07em;cursor:pointer;user-select:none}
+th:hover{color:var(--tx)}
+td:first-child,th:first-child{text-align:left}
+td:first-child{font-weight:600}
+tr:last-child td{border-bottom:none}
+tbody tr{transition:.2s}
+tbody tr:hover{background:rgba(79,163,247,.06)}
+.pos{color:var(--grn)}.neg{color:var(--red)}.gold{color:var(--gold)}
+
+/* ---------- badges ---------- */
+.badge{display:inline-block;font-size:10.5px;font-weight:700;letter-spacing:.04em;
+ padding:3px 10px;border-radius:12px;text-transform:uppercase}
+.b-mini{background:rgba(47,214,163,.15);color:var(--grn);border:1px solid rgba(47,214,163,.4)}
+.b-live{background:rgba(79,163,247,.15);color:var(--blu);border:1px solid rgba(79,163,247,.4)}
+.b-val{background:rgba(34,211,238,.13);color:var(--cyan);border:1px solid rgba(34,211,238,.4)}
+.b-park{background:rgba(245,185,21,.13);color:var(--gold);border:1px solid rgba(245,185,21,.4)}
+.b-rej{background:rgba(255,93,108,.13);color:var(--red);border:1px solid rgba(255,93,108,.4)}
+
+/* ---------- strategy cards ---------- */
+.cards{display:flex;flex-direction:column;gap:16px}
+.card{border-radius:16px;border:1px solid var(--line);
+ background:linear-gradient(160deg,var(--card) 0%,var(--card2) 100%);
+ box-shadow:0 10px 34px rgba(0,0,0,.45),inset 0 1px 0 rgba(255,255,255,.04);
+ transition:transform .3s ease,box-shadow .3s ease,border-color .3s;
+ transform-style:preserve-3d;will-change:transform;overflow:hidden;opacity:0;translate:0 26px}
+.card.vis{animation:fadeup .6s ease both}
+@keyframes fadeup{from{opacity:0;translate:0 26px}to{opacity:1;translate:0 0}}
+.card:hover{transform:perspective(900px) rotateX(1.2deg) rotateY(-1.2deg) translateY(-3px);
+ border-color:#33406e;box-shadow:0 22px 54px rgba(0,0,0,.55),0 0 0 1px rgba(79,163,247,.15)}
+.chead{display:flex;align-items:center;gap:12px;padding:16px 18px;cursor:pointer;user-select:none}
+.chead .em{font-size:22px;filter:drop-shadow(0 2px 6px rgba(0,0,0,.5))}
+.chead .nm{font-weight:700;font-size:15.5px;flex:1;min-width:0}
+.chead .nm small{display:block;color:var(--dim);font-weight:400;font-size:12px;margin-top:2px}
+.chead .arr{color:var(--dim);transition:transform .3s;font-size:13px}
+.card.open .arr{transform:rotate(90deg)}
+.cbody{max-height:0;overflow:hidden;transition:max-height .5s ease}
+.card.open .cbody{max-height:4200px}
+.cinner{padding:2px 18px 20px}
+
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:8px;margin:6px 0 14px}
+.kpi{background:rgba(7,10,20,.5);border:1px solid var(--line);border-radius:10px;padding:9px 10px;text-align:center}
+.kpi .l{font-size:9.5px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em}
+.kpi .v{font-size:14.5px;font-weight:700;margin-top:3px;font-variant-numeric:tabular-nums}
+
+.grp{margin-top:12px}
+.grp h4{font-size:11px;text-transform:uppercase;letter-spacing:.1em;color:var(--dim);
+ margin-bottom:8px;display:flex;align-items:center;gap:6px}
+.grp h4::after{content:'';flex:1;height:1px;background:var(--line)}
+.fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:8px}
+.f{background:rgba(7,10,20,.4);border:1px solid rgba(35,43,74,.7);border-radius:10px;padding:9px 12px;font-size:12.5px}
+.f b{display:block;font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.06em;margin-bottom:3px}
+.f.full{grid-column:1/-1}
+.f.good{border-left:3px solid var(--grn)}
+.f.bad{border-left:3px solid var(--red)}
+.f.note{border-left:3px solid var(--blu);font-family:Consolas,monospace;font-size:11.5px}
+.unclear{color:#5a628a;font-style:italic}
+
+/* ---------- master ---------- */
+#master .tblwrap{margin-top:14px}
+
+/* ---------- footer ---------- */
+footer{margin-top:60px;color:var(--dim);font-size:12px;text-align:center;border-top:1px solid var(--line);padding-top:18px}
+
+/* ---------- controls ---------- */
+.ctrl{display:flex;gap:8px;margin:0 0 14px;flex-wrap:wrap}
+.btn{cursor:pointer;background:var(--card);border:1px solid var(--line);border-radius:9px;
+ color:var(--dim);padding:7px 14px;font-size:12.5px;transition:.2s}
+.btn:hover{color:var(--tx);border-color:#39456f}
+@media(max-width:640px){.chead{padding:13px 13px}.cinner{padding:0 13px 16px}}
+</style></head><body>
+
+<div class="toc" id="toc">
+ <a href="#top" class="on"><span class="em">🏠</span>Top</a>
+ <a href="#sec-mini"><span class="em">👑</span>V5 Mini</a>
+ <a href="#sec-brute"><span class="em">🔨</span>Brute Force</a>
+ <a href="#sec-structure"><span class="em">🏛️</span>Market Structure</a>
+ <a href="#master"><span class="em">🏁</span>Master Table</a>
+</div>
+
+<div class="wrap" id="top">
+ <div class="hero">
+  <h1>📖 STRATEGY ENCYCLOPEDIA</h1>
+  <p>Every strategy ever built &amp; tested on this desk — the keepers, the parks, and the honest kills.<br>
+     $12K · 1:500 · BlackBull · honest baseline-9 costs (measured spreads + swap) · generated <span id="gdate"></span></p>
+  <div class="pills" id="pills"></div>
+ </div>
+ <div id="sections"></div>
+
+ <section id="master">
+  <div class="schead"><h2>🏁 Master Comparison — every strategy, one table</h2></div>
+  <div class="scbar" style="--c1:#2fd6a3;--c2:#4fa3f7"></div>
+  <div class="scdesc">Click a column header to sort. Click a row to jump to its card.</div>
+  <div class="tblwrap"><table id="mtable"></table></div>
+ </section>
+
+ <footer>
+  Honesty notes: results are net of measured spreads, swap and the short-SL ask surcharge (baseline 9, 2026-07-03).
+  “Deep” = 26-year Dukascopy second-broker data including the 2013-17 momentum drought.
+  REJECTED/NULL entries are documented on purpose — this desk keeps its kills so they never get re-tested.
+  Fields marked <span class="unclear">unclear from source</span> were not guessed.
+ </footer>
+</div>
+
+<script>
+const DATA=__DATA__;
+document.getElementById('gdate').textContent=DATA.generated;
+
+/* ---------- helpers ---------- */
+const UNCLEAR=/unclear from source/i;
+const esc=s=>String(s??'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+const fmt=s=>{const e=esc(s);return UNCLEAR.test(e)?`<span class="unclear">${e}</span>`:e};
+function badge(st){
+ const s=(st||'').toUpperCase();
+ if(s.includes('MINI'))return '<span class="badge b-mini">👑 in mini (final)</span>';
+ if(s.includes('LIVE'))return '<span class="badge b-live">🟢 live</span>';
+ if(s.includes('VALID'))return '<span class="badge b-val">✅ validated, not deployed</span>';
+ if(s.includes('PARK'))return '<span class="badge b-park">⏸️ parked</span>';
+ return '<span class="badge b-rej">❌ '+esc(st||'rejected').toLowerCase()+'</span>';
+}
+function numcls(v){const s=String(v??'');return s.includes('-')&&!s.includes('+')?'neg':(/[+\d]/.test(s)?'pos':'')}
+const EMOJI={ // per-strategy icon by rough type
+ gold:'🥇',xau:'🥇',us500:'📈',ustec:'📈',nas:'📈',usdjpy:'💴',audjpy:'💴',gbpjpy:'💴',
+ eurusd:'💶',usdchf:'🇨🇭',btc:'₿',wti:'🛢️',gas:'🛢️',fvg:'🕳️',ob:'📦',sweep:'🌊',orb:'⏰',
+ carry:'💰',friday:'📅',structure:'🏛️',bos:'🏛️',choch:'🔄'};
+function emoji(s){const n=(s.name+' '+s.symbols).toLowerCase();
+ for(const k in EMOJI)if(n.includes(k))return EMOJI[k];return '🎯'}
+
+const SECTIONS=[
+ {id:'sec-mini',key:'mini',em:'👑',title:'V5 MINI — the frozen final book',desc:'The clean-slate paper portfolio, FINAL at v5 by user order 2026-07-04. 11 modules: the Tier-1 five at live weights, EURUSD mean-reversion at a 0.5% override, and 5 market-structure longs at 0.3%. Deep 26yr: +3,968.5R, PF 1.29, -44.3% max drawdown. Strictly separate from the live book.'},
+ {id:'sec-brute',key:'brute',em:'🔨',title:'BRUTE FORCE — the systematic hunts',desc:'Strategies found (and mostly killed) by exhaustive parameter sweeps: the XAUUSD/USTEC scan, the 448-config drought gold-short hunt, the mean-reversion powerhouse lab, the diversifier scan, and drought hunt 2. The gauntlet is the point — most of what it catches, it kills.'},
+ {id:'sec-structure',key:'structure',em:'🏛️',title:'MARKET STRUCTURE — the ICT/structure map',desc:'The complete map of market-structure concepts tested under honest costs: BOS/CHoCH breaks (the one survivor family — longs only), FVG and Order-Block retraces (family NULL), liquidity sweeps (rejected), pullback/kill-zone variants (null). ICT is now CLOSED in this repo: structure longs were the only piece that survived.'},
+];
+
+/* ---------- build sections ---------- */
+let cardIdx=0;
+const secHtml=SECTIONS.map(sc=>{
+ const list=DATA[sc.key]||[];
+ const rows=list.map((s,i)=>{
+  const id='card-'+(cardIdx++);s._id=id;
+  return `<tr onclick="jump('${id}')" style="cursor:pointer">
+   <td>${emoji(s)} ${esc(s.name)}</td><td>${badge(s.status)}</td>
+   <td>${fmt(s.results.pf)}</td><td>${fmt(s.results.win_rate)}</td>
+   <td class="${numcls(s.results.net_r)}">${fmt(s.results.net_r)}</td>
+   <td class="neg">${fmt(s.results.maxdd)}</td><td style="white-space:normal;text-align:left;max-width:260px;font-size:11px;color:var(--dim)">${esc((s.verdict_why||'').slice(0,90))}${(s.verdict_why||'').length>90?'…':''}</td></tr>`;
+ }).join('');
+ const cards=list.map(s=>{
+  const g=(t,items)=>`<div class="grp"><h4>${t}</h4><div class="fields">${items}</div></div>`;
+  const f=(l,v,cls='')=>`<div class="f ${cls}"><b>${l}</b>${fmt(v)}</div>`;
+  return `<div class="card" id="${s._id}">
+   <div class="chead" onclick="this.parentElement.classList.toggle('open')">
+    <span class="em">${emoji(s)}</span>
+    <div class="nm">${esc(s.name)}<small>${esc(s.purpose)}</small></div>
+    ${badge(s.status)}<span class="arr">▶</span>
+   </div>
+   <div class="cbody"><div class="cinner">
+    <div class="kpis">
+     <div class="kpi"><div class="l">Profit factor</div><div class="v gold">${fmt(s.results.pf)}</div></div>
+     <div class="kpi"><div class="l">Win rate</div><div class="v">${fmt(s.results.win_rate)}</div></div>
+     <div class="kpi"><div class="l">Net R</div><div class="v ${numcls(s.results.net_r)}">${fmt(s.results.net_r)}</div></div>
+     <div class="kpi"><div class="l">Max drawdown</div><div class="v neg">${fmt(s.results.maxdd)}</div></div>
+    </div>
+    ${s.results.extra&&!UNCLEAR.test(s.results.extra)?`<div class="f full" style="margin-bottom:4px"><b>📊 More results</b>${fmt(s.results.extra)}</div>`:''}
+    ${g('📋 Rules',
+      f('🎯 Entry',s.entry_rules,'full')+f('🚪 Exit',s.exit_rules,'full')+
+      f('🛑 Stop-loss',s.stop_logic)+f('🏆 Take-profit',s.tp_logic)+
+      f('🟢 Long side',s.long_rules)+f('🔴 Short side',s.short_rules))}
+    ${g('🔍 Setup',
+      f('🧹 Filters',s.filters)+f('📐 Indicators',s.indicators)+
+      f('🕐 Timeframe',s.timeframe)+f('🌍 Markets tested',s.symbols)+
+      f('🧪 Parameters tested',s.params_tested)+f('✅ Final parameters',s.params_final))}
+    ${g('⚖️ Assessment',
+      f('💪 Strengths',s.strengths,'good full')+f('⚠️ Weaknesses',s.weaknesses,'bad full')+
+      f('🧭 Why kept / rejected',s.verdict_why,'full')+
+      f('🛠️ Developer rebuild notes',s.rebuild_notes,'note full'))}
+   </div></div></div>`;
+ }).join('');
+ return `<section id="${sc.id}">
+  <div class="schead"><h2>${sc.em} ${sc.title}</h2><span class="count">${list.length} strategies</span></div>
+  <div class="scbar"></div><div class="scdesc">${sc.desc}</div>
+  <div class="ctrl"><button class="btn" onclick="setAll('${sc.id}',true)">📖 expand all</button>
+   <button class="btn" onclick="setAll('${sc.id}',false)">📕 collapse all</button></div>
+  <div class="tblwrap"><table><thead><tr><th>Strategy</th><th>Status</th><th>PF</th><th>Win</th><th>Net R</th><th>Max DD</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></div>
+  <div class="cards">${cards}</div></section>`;
+}).join('');
+document.getElementById('sections').innerHTML=secHtml;
+
+/* ---------- pills ---------- */
+const all=[...DATA.mini,...DATA.brute,...DATA.structure];
+const kept=all.filter(s=>/MINI|LIVE|VALID/i.test(s.status)).length;
+const parked=all.filter(s=>/PARK/i.test(s.status)).length;
+document.getElementById('pills').innerHTML=
+ `<span class="pill">🎯 <b>${all.length}</b> strategies documented</span>
+  <span class="pill">✅ <b style="color:var(--grn)">${kept}</b> kept/validated</span>
+  <span class="pill">⏸️ <b style="color:var(--gold)">${parked}</b> parked</span>
+  <span class="pill">❌ <b style="color:var(--red)">${all.length-kept-parked}</b> rejected (on purpose)</span>`;
+
+/* ---------- master table ---------- */
+const SECNAME={mini:'👑 V5 Mini',brute:'🔨 Brute Force',structure:'🏛️ Market Structure'};
+let masterRows=[];
+for(const k of ['mini','brute','structure'])for(const s of DATA[k])
+ masterRows.push({sec:SECNAME[k],s});
+function renderMaster(){
+ const h=`<thead><tr><th onclick="msort('name')">Strategy</th><th onclick="msort('sec')">Section</th>
+  <th onclick="msort('status')">Status</th><th onclick="msort('tf')">TF</th><th onclick="msort('pf')">PF</th>
+  <th onclick="msort('wr')">Win</th><th onclick="msort('r')">Net R</th><th onclick="msort('dd')">Max DD</th></tr></thead><tbody>`+
+  masterRows.map(({sec,s})=>`<tr onclick="jump('${s._id}')" style="cursor:pointer">
+   <td>${emoji(s)} ${esc(s.name)}</td><td style="text-align:left">${sec}</td><td>${badge(s.status)}</td>
+   <td>${fmt(s.timeframe&&s.timeframe.length>14?s.timeframe.slice(0,14)+'…':s.timeframe)}</td>
+   <td>${fmt(s.results.pf)}</td><td>${fmt(s.results.win_rate)}</td>
+   <td class="${numcls(s.results.net_r)}">${fmt(s.results.net_r)}</td>
+   <td class="neg">${fmt(s.results.maxdd)}</td></tr>`).join('')+'</tbody>';
+ document.getElementById('mtable').innerHTML=h;
+}
+let sortDir=1,sortKey='';
+function keyval(row,k){
+ const s=row.s;
+ if(k==='name')return s.name;if(k==='sec')return row.sec;if(k==='status')return s.status;
+ if(k==='tf')return s.timeframe||'';
+ const raw={pf:s.results.pf,wr:s.results.win_rate,r:s.results.net_r,dd:s.results.maxdd}[k]||'';
+ const m=String(raw).replace(/,/g,'').match(/-?\d+(\.\d+)?/);return m?parseFloat(m[0]):-1e9;
+}
+function msort(k){sortDir=(sortKey===k)?-sortDir:1;sortKey=k;
+ masterRows.sort((a,b)=>{const x=keyval(a,k),y=keyval(b,k);
+  return (typeof x==='string'?String(x).localeCompare(String(y)):x-y)*sortDir});
+ renderMaster();}
+renderMaster();
+
+/* ---------- interactions ---------- */
+function jump(id){const el=document.getElementById(id);if(!el)return;
+ el.classList.add('open');el.scrollIntoView({behavior:'smooth',block:'start'});
+ el.style.borderColor='var(--gold)';setTimeout(()=>el.style.borderColor='',1600);}
+function setAll(secId,open){document.querySelectorAll('#'+secId+' .card').forEach(c=>c.classList.toggle('open',open))}
+
+/* scroll-reveal, with a hard fallback so cards can never stay invisible
+   (hidden tabs / print / no-IO environments) */
+const io=new IntersectionObserver(es=>es.forEach(e=>{if(e.isIntersecting){e.target.classList.add('vis');io.unobserve(e.target)}}),{threshold:.06});
+document.querySelectorAll('.card').forEach(c=>io.observe(c));
+function revealAll(){document.querySelectorAll('.card:not(.vis)').forEach(c=>c.classList.add('vis'))}
+if(document.hidden)revealAll();
+setTimeout(revealAll,1500);
+
+/* toc active state */
+const tocLinks=[...document.querySelectorAll('.toc a')];
+const secEls=['top','sec-mini','sec-brute','sec-structure','master'].map(id=>document.getElementById(id));
+addEventListener('scroll',()=>{
+ let cur=0;secEls.forEach((el,i)=>{if(el&&el.getBoundingClientRect().top<120)cur=i});
+ tocLinks.forEach((a,i)=>a.classList.toggle('on',i===cur));
+},{passive:true});
+</script>
+</body></html>
