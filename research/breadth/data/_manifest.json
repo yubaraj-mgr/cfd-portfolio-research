@@ -1,0 +1,144 @@
+{
+  "broker": "Dukascopy Bank SA",
+  "server": "Dukascopy-demo-mt5-1",
+  "downloaded_utc": "2026-07-04T04:54:30.546180+00:00",
+  "symmap": {
+    "USDCAD.a": "USDCAD",
+    "NZDUSD.a": "NZDUSD",
+    "EURJPY.a": "EURJPY",
+    "GBPUSD.a": "GBPUSD",
+    "XAGUSD.a": "XAGUSD",
+    "BRENT.a": "BRENT.CMD",
+    "WTI.a": "LIGHT.CMD",
+    "NATGAS.a": "GAS.CMD",
+    "COPPER.a": "COPPER.CMD"
+  },
+  "files": [
+    {
+      "f": "NZDUSD.a_H1",
+      "duk": "NZDUSD",
+      "rows": 151974,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 23:00:00"
+    },
+    {
+      "f": "NZDUSD.a_Daily",
+      "duk": "NZDUSD",
+      "rows": 6376,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "GBPUSD.a_Daily",
+      "duk": "GBPUSD",
+      "rows": 6634,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "XAGUSD.a_H1",
+      "duk": "XAGUSD",
+      "rows": 103449,
+      "start": "2008-11-07 23:00:00",
+      "end": "2026-07-03 19:00:00"
+    },
+    {
+      "f": "XAGUSD.a_Daily",
+      "duk": "XAGUSD",
+      "rows": 4549,
+      "start": "2008-11-07 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "BRENT.a_H1",
+      "duk": "BRENT.CMD",
+      "rows": 82145,
+      "start": "2010-12-02 03:00:00",
+      "end": "2026-07-03 20:00:00"
+    },
+    {
+      "f": "BRENT.a_Daily",
+      "duk": "BRENT.CMD",
+      "rows": 4010,
+      "start": "2010-12-02 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "WTI.a_H1",
+      "duk": "LIGHT.CMD",
+      "rows": 85766,
+      "start": "2011-09-23 09:00:00",
+      "end": "2026-07-03 19:00:00"
+    },
+    {
+      "f": "WTI.a_Daily",
+      "duk": "LIGHT.CMD",
+      "rows": 3883,
+      "start": "2011-09-23 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "NATGAS.a_H1",
+      "duk": "GAS.CMD",
+      "rows": 82392,
+      "start": "2012-09-03 00:00:00",
+      "end": "2026-07-03 19:00:00"
+    },
+    {
+      "f": "NATGAS.a_Daily",
+      "duk": "GAS.CMD",
+      "rows": 3631,
+      "start": "2012-09-03 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "COPPER.a_H1",
+      "duk": "COPPER.CMD",
+      "rows": 84798,
+      "start": "2012-03-02 02:00:00",
+      "end": "2026-07-03 19:00:00"
+    },
+    {
+      "f": "COPPER.a_Daily",
+      "duk": "COPPER.CMD",
+      "rows": 3760,
+      "start": "2012-03-02 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "USDCAD.a_H1",
+      "duk": "USDCAD",
+      "rows": 164576,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 23:00:00"
+    },
+    {
+      "f": "USDCAD.a_Daily",
+      "duk": "USDCAD",
+      "rows": 6897,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "EURJPY.a_H1",
+      "duk": "EURJPY",
+      "rows": 161382,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 23:00:00"
+    },
+    {
+      "f": "EURJPY.a_Daily",
+      "duk": "EURJPY",
+      "rows": 6769,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 00:00:00"
+    },
+    {
+      "f": "GBPUSD.a_H1",
+      "duk": "GBPUSD",
+      "rows": 158332,
+      "start": "2000-01-03 00:00:00",
+      "end": "2026-07-03 23:00:00"
+    }
+  ]
+}

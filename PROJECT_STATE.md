@@ -1,5 +1,33 @@
 # PROJECT STATE
 
+## 🔬 CLOSED (2026-07-04): BREADTH CAMPAIGN = FAMILY NULL (0 survivors of 72 configs)
+Full report: `research/breadth/FINDINGS.md`; memory: breadth-hunt-null.md. The trusted momentum
+edge does NOT travel by signal-porting (EURJPY = 2013+2023 yen-collapse lottery, 22 other yrs
+-89.5R; XAGUSD = gold costume, 2025 = 117.5% of R; USDCAD = 2 crisis rallies stacked 19x;
+everything else dead at screen). Durable: allow_overlap inflates screens — always one-at-a-time
+replay; EMA20_Reclaim is cost-dominated off-gold. EURJPY structure k8 = sub-scale park (~2.5R/yr).
+Diversification answer for the user: levers remain CAPITAL + GLOBAL RISK DIAL. Not committed yet.
+
+## (superseded header below — kept for the campaign's method notes)
+## 🔬 was-ACTIVE (2026-07-04): BREADTH CAMPAIGN — does the trusted edge travel? (user: "we need to diversify")
+User picked **instrument breadth (CTA model)** over new-edge hunting. Memory check FIRST killed
+indices/bonds/ags/VIX/USDX from the basket (drought-edge-hunt2-8null). Final basket = 9 unhunted:
+USDCAD/NZDUSD/EURJPY/GBPUSD (26yr deep), XAGUSD (2008-), BRENT/WTI-long/NATGAS/COPPER (2010-12-).
+- Data: FETCHED to `research/breadth/data/` (Dukascopy MT5, fetch_breadth_data.py + fetch_retry.py;
+  all 9 cover the 2013-17 drought). Dukascopy terminal was running; server guard in script.
+- Hunt: `research/breadth/breadth_hunt.py` — 4 trusted families VERBATIM (InsideBreakout,
+  EMA20_Reclaim RR7, LowVolBreakout=USDJPY_Long, EMA50Reclaim_Asia=AUDJPY_Long) + 4 mini-v5
+  structure-long configs (BOS/CHOCH k3/k8), unchanged pbf.sim/apply_costs, 1x + 2x cost rows.
+  PROVISIONAL cost pins injected in-harness (SPREAD_PIN/SWAP_PIN; Duk-median x BB calibration;
+  WTI 0.12 doctrine; COPPER swap punitive placeholder = pre-registered likely kill).
+  Pre-registered: any survivor needs measured BB spread/swap re-pin before deploy.
+- Out: `research/breadth/out/summary.csv` + per-symbol trades CSVs. Expectation = mostly NULL.
+- Next: per-symbol trap-check analysis (delete-a-regime / recency / spread sensitivity / min-lot
+  floor at $12K) -> adversarial verify on survivors -> correlation + drought gate vs existing book
+  (a survivor that's just gold-momentum in a costume adds nothing). Then user decision.
+- Also uncommitted from earlier 2026-07-04: research/mini_v5/, research/stop_audit/,
+  research/strategy_encyclopedia/, MINI_V5_3D_REPORT.html, STRATEGY_ENCYCLOPEDIA.html + docs .md.
+
 ## 🚀 NEXT ACTION — ⏸️ ON HOLD (user pivot 2026-07-03 late): "let mini and the live separate first"
 The main-book deploy below is NOT to be executed. User redirected the structure longs into the
 **Tier-1 MINI book** as a SEPARATE track from the live portfolio. Mini+structure result ($12K,
@@ -36,7 +64,13 @@ is now the 3rd flagged incumbent** (with USTEC_D1EMA50_Reclaim deep -12.7R/droug
 USDCHF_MR_StretchFade_Short deep PF 0.9); before cutting, re-run WTI at measured historical
 spread (2018-26 median 0.056 vs 0.12 pin). Incumbents review = next open task.
 
-**MINI v5 (2026-07-03, CURRENT mini definition, user-approved):** = v4 below + live
+**MINI v5 = FINAL (user order 2026-07-04). The mini is FROZEN at v5** — no roster/weight/stop
+changes without an explicit user ask + the full gauntlet. Canonical runner now IN-REPO:
+`research/mini_v5/mini_v5.py` (verbatim from scratchpad mini_v3.py, logic diff-verified
+identical; rebuild parity 9/9 modules both books in research/stop_audit/). Stop audit
+2026-07-04: all 9 non-gold stops KEEP (research/stop_audit/FINDINGS.md).
+
+**MINI v5 (2026-07-03, definition, user-approved):** = v4 below + live
 **EURUSD_MR_DipFade_Long at 0.5%** (NOT its live 1.079% — full weight blows root DD -32 ->
 -44.6%; 0.5% is the tested sweet spot). Why it qualified: only live-not-in-mini module with a
 26yr deep pass (PF 1.2, +80.7R) that PAID the drought (+14.9R) AND is a different edge family
@@ -48,7 +82,7 @@ EURUSD_FailedNR7_Short (drought -38.5R), all BTC + USDJPY_Short (deep data 2022+
 WTI/Carry/Friday sleeves = conceptual fits but live-only builders (not in golden CSV) — separate
 task to merge. NEW INCUMBENT FLAGS from the same table: USTEC_D1EMA50_Reclaim (deep -12.7R,
 drought -211R) + USDCHF_MR_StretchFade_Short (deep PF 0.9) — deep-negative, still live, queued
-for incumbents review. Runner: scratchpad mini_v3.py (now prints v5).
+for incumbents review. Runner: research/mini_v5/mini_v5.py (was scratchpad mini_v3.py).
 
 **MINI v4 (2026-07-03, superseded by v5):** = v3 below + live **AUDJPY_Long at
 0.35%** merged (user: "if it's good merge it" — deep PF 1.11, drought +54R; I'd missed it in v3).
