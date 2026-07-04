@@ -1,0 +1,512 @@
+======================================================================================================================
+PHASE: ROOT 2018-2026 (screen: halves +, PF>1.05, N>=30)
+  XAUUSD  fvg L k1.0 rr3: N= 1093 win=28.7% PF=1.10 sumR=   +82.3 h1=  -17.9 h2= +100.2 drought=   +0.0 2x=    -3.6 
+  XAUUSD  fvg L k1.0 rr5: N=  885 win=20.0% PF=1.12 sumR=   +90.3 h1=  -22.2 h2= +112.5 drought=   +0.0 2x=    +1.1 
+  XAUUSD  fvg L k1.0 rr7: N=  741 win=17.0% PF=1.26 sumR=  +175.8 h1=   -1.6 h2= +177.3 drought=   +0.0 2x=   +82.8 
+  XAUUSD  fvg L k1.5 rr3: N=  517 win=29.0% PF=1.11 sumR=   +41.8 h1=   +2.6 h2=  +39.2 drought=   +0.0 2x=    -4.6 PASS
+  XAUUSD  fvg L k1.5 rr5: N=  440 win=20.0% PF=1.11 sumR=   +41.5 h1=  -51.3 h2=  +92.8 drought=   +0.0 2x=    -8.2 
+  XAUUSD  fvg L k1.5 rr7: N=  398 win=16.3% PF=1.19 sumR=   +69.6 h1=  -45.7 h2= +115.3 drought=   +0.0 2x=   +15.9 
+  XAUUSD  fvg S k1.0 rr3: N= 1056 win=24.5% PF=0.91 sumR=   -79.7 h1=  -28.6 h2=  -51.1 drought=   +0.0 2x=  -138.7 
+  XAUUSD  fvg S k1.0 rr5: N=  829 win=14.8% PF=0.82 sumR=  -136.9 h1=  -55.7 h2=  -81.2 drought=   +0.0 2x=  -179.7 
+  XAUUSD  fvg S k1.0 rr7: N=  699 win=10.2% PF=0.75 sumR=  -168.2 h1=  -66.4 h2= -101.8 drought=   +0.0 2x=  -200.2 
+  XAUUSD  fvg S k1.5 rr3: N=  551 win=21.4% PF=0.77 sumR=  -105.4 h1=  -60.3 h2=  -45.0 drought=   +0.0 2x=  -130.7 
+  XAUUSD  fvg S k1.5 rr5: N=  467 win=12.6% PF=0.69 sumR=  -133.2 h1=  -70.7 h2=  -62.5 drought=   +0.0 2x=  -151.3 
+  XAUUSD  fvg S k1.5 rr7: N=  411 win= 8.8% PF=0.64 sumR=  -140.2 h1=  -82.3 h2=  -58.0 drought=   +0.0 2x=  -153.3 
+  XAUUSD  ob  L k1.0 rr3: N=  822 win=27.1% PF=1.02 sumR=   +11.4 h1=  -46.2 h2=  +57.6 drought=   +0.0 2x=   -49.0 
+  XAUUSD  ob  L k1.0 rr5: N=  673 win=20.2% PF=1.13 sumR=   +72.9 h1=  -25.2 h2=  +98.1 drought=   +0.0 2x=    +3.1 
+  XAUUSD  ob  L k1.0 rr7: N=  587 win=15.8% PF=1.15 sumR=   +78.6 h1=  -45.5 h2= +124.1 drought=   +0.0 2x=    +0.2 
+  XAUUSD  ob  L k1.5 rr3: N=  351 win=25.4% PF=0.93 sumR=   -20.9 h1=  -24.7 h2=   +3.9 drought=   +0.0 2x=   -48.3 
+  XAUUSD  ob  L k1.5 rr5: N=  321 win=19.0% PF=1.04 sumR=   +11.5 h1=  -28.1 h2=  +39.6 drought=   +0.0 2x=   -22.0 
+  XAUUSD  ob  L k1.5 rr7: N=  287 win=14.3% PF=1.00 sumR=    +0.3 h1=  -56.4 h2=  +56.8 drought=   +0.0 2x=   -40.3 
+  XAUUSD  ob  S k1.0 rr3: N=  785 win=21.5% PF=0.77 sumR=  -152.7 h1= -107.4 h2=  -45.3 drought=   +0.0 2x=  -191.7 
+  XAUUSD  ob  S k1.0 rr5: N=  690 win=13.6% PF=0.75 sumR=  -160.7 h1= -101.2 h2=  -59.5 drought=   +0.0 2x=  -191.7 
+  XAUUSD  ob  S k1.0 rr7: N=  591 win=10.5% PF=0.78 sumR=  -120.8 h1=  -78.7 h2=  -42.1 drought=   +0.0 2x=  -143.3 
+  XAUUSD  ob  S k1.5 rr3: N=  393 win=23.2% PF=0.86 sumR=   -46.2 h1=  -36.9 h2=   -9.3 drought=   +0.0 2x=   -63.1 
+  XAUUSD  ob  S k1.5 rr5: N=  363 win=15.4% PF=0.87 sumR=   -41.5 h1=  -61.2 h2=  +19.6 drought=   +0.0 2x=   -55.1 
+  XAUUSD  ob  S k1.5 rr7: N=  323 win=11.1% PF=0.85 sumR=   -44.2 h1=  -68.3 h2=  +24.1 drought=   +0.0 2x=   -52.8 
+  US500   fvg L k1.0 rr3: N=  999 win=25.0% PF=0.94 sumR=   -48.4 h1=  -42.4 h2=   -6.0 drought=   +0.0 2x=   -93.7 
+  US500   fvg L k1.0 rr5: N=  751 win=18.1% PF=1.05 sumR=   +30.1 h1=   -1.2 h2=  +31.2 drought=   +0.0 2x=    -5.0 
+  US500   fvg L k1.0 rr7: N=  588 win=13.3% PF=1.01 sumR=    +5.6 h1=   +3.3 h2=   +2.3 drought=   +0.0 2x=   -22.0 
+  US500   fvg L k1.5 rr3: N=  543 win=26.7% PF=1.02 sumR=    +9.4 h1=   +2.7 h2=   +6.6 drought=   +0.0 2x=   -13.6 
+  US500   fvg L k1.5 rr5: N=  431 win=17.9% PF=1.03 sumR=   +11.6 h1=   +1.2 h2=  +10.4 drought=   +0.0 2x=    -7.3 
+  US500   fvg L k1.5 rr7: N=  355 win=12.4% PF=0.93 sumR=   -21.2 h1=  -28.6 h2=   +7.4 drought=   +0.0 2x=   -37.4 
+  US500   fvg S k1.0 rr3: N= 1217 win=24.2% PF=0.87 sumR=  -129.3 h1=  -78.3 h2=  -50.9 drought=   +0.0 2x=  -215.9 
+  US500   fvg S k1.0 rr5: N= 1053 win=15.2% PF=0.82 sumR=  -176.4 h1= -131.1 h2=  -45.2 drought=   +0.0 2x=  -256.5 
+  US500   fvg S k1.0 rr7: N=  930 win=11.1% PF=0.80 sumR=  -180.8 h1= -119.0 h2=  -61.8 drought=   +0.0 2x=  -255.5 
+  US500   fvg S k1.5 rr3: N=  737 win=22.9% PF=0.82 sumR=  -112.0 h1=  -55.0 h2=  -57.0 drought=   +0.0 2x=  -160.2 
+  US500   fvg S k1.5 rr5: N=  662 win=14.8% PF=0.80 sumR=  -122.6 h1=  -67.1 h2=  -55.5 drought=   +0.0 2x=  -167.8 
+  US500   fvg S k1.5 rr7: N=  603 win=10.4% PF=0.75 sumR=  -143.4 h1=  -75.6 h2=  -67.8 drought=   +0.0 2x=  -186.3 
+  US500   ob  L k1.0 rr3: N=  723 win=27.2% PF=1.06 sumR=   +31.0 h1=  +26.4 h2=   +4.6 drought=   +0.0 2x=    +2.2 PASS
+  US500   ob  L k1.0 rr5: N=  531 win=18.8% PF=1.09 sumR=   +40.8 h1=  +44.3 h2=   -3.5 drought=   +0.0 2x=   +20.3 
+  US500   ob  L k1.0 rr7: N=  410 win=16.1% PF=1.27 sumR=   +96.1 h1=  +92.3 h2=   +3.8 drought=   +0.0 2x=   +81.1 PASS
+  US500   ob  L k1.5 rr3: N=  450 win=27.1% PF=1.05 sumR=   +18.3 h1=   +6.9 h2=  +11.4 drought=   +0.0 2x=    +0.8 PASS
+  US500   ob  L k1.5 rr5: N=  377 win=16.4% PF=0.92 sumR=   -25.6 h1=   -7.3 h2=  -18.3 drought=   +0.0 2x=   -40.5 
+  US500   ob  L k1.5 rr7: N=  327 win=13.1% PF=0.99 sumR=    -3.7 h1=  +32.2 h2=  -35.9 drought=   +0.0 2x=   -16.5 
+  US500   ob  S k1.0 rr3: N=  901 win=22.4% PF=0.78 sumR=  -167.3 h1= -105.4 h2=  -61.9 drought=   +0.0 2x=  -232.5 
+  US500   ob  S k1.0 rr5: N=  804 win=15.0% PF=0.80 sumR=  -153.6 h1=  -89.8 h2=  -63.8 drought=   +0.0 2x=  -215.9 
+  US500   ob  S k1.0 rr7: N=  742 win=11.7% PF=0.84 sumR=  -117.4 h1=  -57.7 h2=  -59.7 drought=   +0.0 2x=  -176.2 
+  US500   ob  S k1.5 rr3: N=  508 win=21.9% PF=0.77 sumR=   -99.4 h1=  -46.8 h2=  -52.5 drought=   +0.0 2x=  -133.1 
+  US500   ob  S k1.5 rr5: N=  468 win=15.0% PF=0.80 sumR=   -86.6 h1=  -34.5 h2=  -52.0 drought=   +0.0 2x=  -119.7 
+  US500   ob  S k1.5 rr7: N=  438 win=12.3% PF=0.90 sumR=   -41.6 h1=   -8.8 h2=  -32.8 drought=   +0.0 2x=   -72.9 
+  USTEC   fvg L k1.0 rr3: N=  994 win=26.5% PF=0.99 sumR=    -5.3 h1=   -8.3 h2=   +3.0 drought=   +0.0 2x=   -67.9 
+  USTEC   fvg L k1.0 rr5: N=  748 win=18.6% PF=1.03 sumR=   +22.1 h1=  +58.2 h2=  -36.1 drought=   +0.0 2x=   -40.8 
+  USTEC   fvg L k1.0 rr7: N=  615 win=14.1% PF=1.03 sumR=   +15.1 h1=  +43.5 h2=  -28.4 drought=   +0.0 2x=   -47.9 
+  USTEC   fvg L k1.5 rr3: N=  509 win=25.3% PF=0.92 sumR=   -31.5 h1=  -19.3 h2=  -12.2 drought=   +0.0 2x=   -66.9 
+  USTEC   fvg L k1.5 rr5: N=  387 win=19.4% PF=1.06 sumR=   +21.3 h1=  +40.6 h2=  -19.3 drought=   +0.0 2x=   -16.3 
+  USTEC   fvg L k1.5 rr7: N=  345 win=14.8% PF=1.06 sumR=   +19.6 h1=  +31.7 h2=  -12.1 drought=   +0.0 2x=   -19.4 
+  USTEC   fvg S k1.0 rr3: N= 1223 win=23.1% PF=0.86 sumR=  -137.9 h1=  -95.7 h2=  -42.2 drought=   +0.0 2x=  -181.4 
+  USTEC   fvg S k1.0 rr5: N= 1027 win=15.3% PF=0.86 sumR=  -124.3 h1=  -89.7 h2=  -34.6 drought=   +0.0 2x=  -159.2 
+  USTEC   fvg S k1.0 rr7: N=  921 win=11.6% PF=0.88 sumR=  -100.8 h1=  -76.3 h2=  -24.5 drought=   +0.0 2x=  -131.4 
+  USTEC   fvg S k1.5 rr3: N=  759 win=24.0% PF=0.91 sumR=   -55.6 h1=  -33.2 h2=  -22.4 drought=   +0.0 2x=   -79.6 
+  USTEC   fvg S k1.5 rr5: N=  661 win=15.0% PF=0.84 sumR=   -92.4 h1=  -69.1 h2=  -23.3 drought=   +0.0 2x=  -112.3 
+  USTEC   fvg S k1.5 rr7: N=  596 win=10.7% PF=0.81 sumR=  -105.7 h1=  -74.3 h2=  -31.4 drought=   +0.0 2x=  -122.7 
+  USTEC   ob  L k1.0 rr3: N=  755 win=28.1% PF=1.08 sumR=   +45.2 h1=  +34.7 h2=  +10.5 drought=   +0.0 2x=    -2.8 PASS
+  USTEC   ob  L k1.0 rr5: N=  602 win=19.4% PF=1.08 sumR=   +41.2 h1=  +34.5 h2=   +6.7 drought=   +0.0 2x=   -11.6 PASS
+  USTEC   ob  L k1.0 rr7: N=  460 win=15.7% PF=1.12 sumR=   +52.2 h1=  +70.5 h2=  -18.3 drought=   +0.0 2x=    -1.5 
+  USTEC   ob  L k1.5 rr3: N=  403 win=28.8% PF=1.12 sumR=   +35.6 h1=  +14.4 h2=  +21.1 drought=   +0.0 2x=    +7.4 PASS
+  USTEC   ob  L k1.5 rr5: N=  351 win=19.1% PF=1.05 sumR=   +15.2 h1=   +6.7 h2=   +8.5 drought=   +0.0 2x=   -19.0 
+  USTEC   ob  L k1.5 rr7: N=  305 win=14.8% PF=1.04 sumR=   +10.4 h1=   +5.6 h2=   +4.8 drought=   +0.0 2x=   -29.5 
+  USTEC   ob  S k1.0 rr3: N=  914 win=23.4% PF=0.86 sumR=  -100.4 h1=  -42.6 h2=  -57.8 drought=   +0.0 2x=  -132.8 
+  USTEC   ob  S k1.0 rr5: N=  813 win=15.0% PF=0.85 sumR=  -112.6 h1=  -51.9 h2=  -60.7 drought=   +0.0 2x=  -141.0 
+  USTEC   ob  S k1.0 rr7: N=  720 win=10.7% PF=0.80 sumR=  -135.1 h1=  -76.0 h2=  -59.1 drought=   +0.0 2x=  -159.8 
+  USTEC   ob  S k1.5 rr3: N=  531 win=25.0% PF=0.96 sumR=   -16.5 h1=   -8.6 h2=   -7.9 drought=   +0.0 2x=   -32.8 
+  USTEC   ob  S k1.5 rr5: N=  489 win=15.7% PF=0.90 sumR=   -41.1 h1=   +4.6 h2=  -45.7 drought=   +0.0 2x=   -55.9 
+  USTEC   ob  S k1.5 rr7: N=  447 win=11.9% PF=0.91 sumR=   -36.9 h1=   +4.5 h2=  -41.3 drought=   +0.0 2x=   -49.6 
+  BTCUSD  fvg L k1.0 rr3: N= 1034 win=27.9% PF=1.05 sumR=   +37.3 h1=  -40.3 h2=  +77.6 drought=   +0.0 2x=   -37.3 
+  BTCUSD  fvg L k1.0 rr5: N=  798 win=19.4% PF=1.07 sumR=   +51.2 h1=  -19.1 h2=  +70.3 drought=   +0.0 2x=   -17.5 
+  BTCUSD  fvg L k1.0 rr7: N=  650 win=15.8% PF=1.17 sumR=  +103.8 h1=  -12.1 h2= +115.9 drought=   +0.0 2x=   +37.9 
+  BTCUSD  fvg L k1.5 rr3: N=  524 win=28.6% PF=1.06 sumR=   +25.2 h1=  -30.6 h2=  +55.8 drought=   +0.0 2x=   -11.5 
+  BTCUSD  fvg L k1.5 rr5: N=  434 win=19.4% PF=1.05 sumR=   +18.8 h1=  -44.1 h2=  +62.9 drought=   +0.0 2x=   -19.1 
+  BTCUSD  fvg L k1.5 rr7: N=  384 win=15.9% PF=1.16 sumR=   +56.4 h1=  -28.6 h2=  +85.1 drought=   +0.0 2x=   +16.5 
+  BTCUSD  fvg S k1.0 rr3: N=  968 win=23.6% PF=0.84 sumR=  -127.1 h1=  -35.1 h2=  -91.9 drought=   +0.0 2x=  -202.5 
+  BTCUSD  fvg S k1.0 rr5: N=  783 win=15.3% PF=0.83 sumR=  -122.9 h1=  -44.0 h2=  -78.9 drought=   +0.0 2x=  -187.5 
+  BTCUSD  fvg S k1.0 rr7: N=  676 win=12.1% PF=0.87 sumR=   -81.7 h1=  -20.3 h2=  -61.4 drought=   +0.0 2x=  -144.0 
+  BTCUSD  fvg S k1.5 rr3: N=  513 win=25.9% PF=0.95 sumR=   -19.7 h1=   +0.7 h2=  -20.4 drought=   +0.0 2x=   -57.3 
+  BTCUSD  fvg S k1.5 rr5: N=  438 win=17.4% PF=0.95 sumR=   -19.8 h1=   -2.2 h2=  -17.6 drought=   +0.0 2x=   -54.7 
+  BTCUSD  fvg S k1.5 rr7: N=  389 win=13.4% PF=0.97 sumR=   -10.9 h1=   +6.8 h2=  -17.7 drought=   +0.0 2x=   -45.9 
+  BTCUSD  ob  L k1.0 rr3: N=  664 win=27.4% PF=1.02 sumR=   +10.3 h1=   +7.4 h2=   +2.9 drought=   +0.0 2x=   -42.7 
+  BTCUSD  ob  L k1.0 rr5: N=  570 win=20.2% PF=1.14 sumR=   +67.7 h1=   +8.4 h2=  +59.3 drought=   +0.0 2x=   +14.2 PASS
+  BTCUSD  ob  L k1.0 rr7: N=  527 win=16.1% PF=1.21 sumR=   +98.8 h1=  +29.6 h2=  +69.2 drought=   +0.0 2x=   +42.9 PASS
+  BTCUSD  ob  L k1.5 rr3: N=  271 win=27.7% PF=1.03 sumR=    +6.1 h1=  -13.4 h2=  +19.5 drought=   +0.0 2x=   -16.2 
+  BTCUSD  ob  L k1.5 rr5: N=  255 win=19.6% PF=1.09 sumR=   +19.4 h1=   -8.8 h2=  +28.2 drought=   +0.0 2x=    -5.5 
+  BTCUSD  ob  L k1.5 rr7: N=  228 win=13.6% PF=0.96 sumR=    -8.5 h1=   -9.3 h2=   +0.9 drought=   +0.0 2x=   -36.3 
+  BTCUSD  ob  S k1.0 rr3: N=  702 win=24.8% PF=0.87 sumR=   -76.8 h1=  -27.6 h2=  -49.2 drought=   +0.0 2x=  -135.2 
+  BTCUSD  ob  S k1.0 rr5: N=  597 win=15.7% PF=0.82 sumR=   -99.6 h1=  -43.2 h2=  -56.4 drought=   +0.0 2x=  -156.7 
+  BTCUSD  ob  S k1.0 rr7: N=  553 win=11.6% PF=0.79 sumR=  -116.8 h1=  -60.9 h2=  -55.9 drought=   +0.0 2x=  -172.3 
+  BTCUSD  ob  S k1.5 rr3: N=  313 win=25.9% PF=0.95 sumR=   -11.4 h1=  -14.7 h2=   +3.3 drought=   +0.0 2x=   -34.5 
+  BTCUSD  ob  S k1.5 rr5: N=  285 win=15.4% PF=0.83 sumR=   -44.9 h1=  -46.4 h2=   +1.5 drought=   +0.0 2x=   -69.4 
+  BTCUSD  ob  S k1.5 rr7: N=  267 win=12.4% PF=0.89 sumR=   -27.6 h1=  -37.3 h2=   +9.6 drought=   +0.0 2x=   -52.9 
+  EURUSD  fvg L k1.0 rr3: N= 1022 win=24.9% PF=0.86 sumR=  -115.7 h1=  -50.7 h2=  -65.0 drought=   +0.0 2x=  -217.0 
+  EURUSD  fvg L k1.0 rr5: N=  779 win=17.3% PF=0.91 sumR=   -66.9 h1=  -48.2 h2=  -18.7 drought=   +0.0 2x=  -157.0 
+  EURUSD  fvg L k1.0 rr7: N=  643 win=12.4% PF=0.84 sumR=  -100.2 h1=  -55.8 h2=  -44.4 drought=   +0.0 2x=  -187.9 
+  EURUSD  fvg L k1.5 rr3: N=  566 win=23.9% PF=0.82 sumR=   -84.3 h1=  -45.1 h2=  -39.2 drought=   +0.0 2x=  -138.2 
+  EURUSD  fvg L k1.5 rr5: N=  468 win=17.3% PF=0.90 sumR=   -42.4 h1=  -32.6 h2=   -9.8 drought=   +0.0 2x=   -96.5 
+  EURUSD  fvg L k1.5 rr7: N=  380 win=11.3% PF=0.74 sumR=   -98.2 h1=  -38.5 h2=  -59.6 drought=   +0.0 2x=  -152.4 
+  EURUSD  fvg S k1.0 rr3: N= 1096 win=26.2% PF=0.92 sumR=   -73.1 h1=  -23.3 h2=  -49.8 drought=   +0.0 2x=  -195.7 
+  EURUSD  fvg S k1.0 rr5: N=  905 win=16.8% PF=0.88 sumR=  -100.6 h1=  -52.7 h2=  -48.0 drought=   +0.0 2x=  -202.7 
+  EURUSD  fvg S k1.0 rr7: N=  768 win=11.6% PF=0.81 sumR=  -148.5 h1=  -79.8 h2=  -68.7 drought=   +0.0 2x=  -233.5 
+  EURUSD  fvg S k1.5 rr3: N=  621 win=27.1% PF=0.97 sumR=   -14.4 h1=   -0.3 h2=  -14.1 drought=   +0.0 2x=   -77.4 
+  EURUSD  fvg S k1.5 rr5: N=  527 win=17.6% PF=0.94 sumR=   -28.5 h1=   -9.0 h2=  -19.4 drought=   +0.0 2x=   -82.3 
+  EURUSD  fvg S k1.5 rr7: N=  483 win=12.8% PF=0.91 sumR=   -41.9 h1=  -27.1 h2=  -14.8 drought=   +0.0 2x=   -90.4 
+  EURUSD  ob  L k1.0 rr3: N=  869 win=20.8% PF=0.69 sumR=  -236.5 h1= -121.0 h2= -115.5 drought=   +0.0 2x=  -322.0 
+  EURUSD  ob  L k1.0 rr5: N=  757 win=14.0% PF=0.71 sumR=  -212.5 h1= -144.2 h2=  -68.3 drought=   +0.0 2x=  -297.9 
+  EURUSD  ob  L k1.0 rr7: N=  678 win=10.5% PF=0.71 sumR=  -200.4 h1= -178.1 h2=  -22.3 drought=   +0.0 2x=  -284.7 
+  EURUSD  ob  L k1.5 rr3: N=  492 win=20.7% PF=0.68 sumR=  -137.9 h1=  -72.9 h2=  -65.0 drought=   +0.0 2x=  -186.0 
+  EURUSD  ob  L k1.5 rr5: N=  451 win=13.5% PF=0.67 sumR=  -142.7 h1=  -75.9 h2=  -66.8 drought=   +0.0 2x=  -194.4 
+  EURUSD  ob  L k1.5 rr7: N=  420 win= 9.5% PF=0.63 sumR=  -157.8 h1= -119.9 h2=  -37.9 drought=   +0.0 2x=  -210.4 
+  EURUSD  ob  S k1.0 rr3: N=  866 win=26.2% PF=0.93 sumR=   -49.3 h1=   -2.4 h2=  -46.9 drought=   +0.0 2x=  -140.1 
+  EURUSD  ob  S k1.0 rr5: N=  733 win=17.7% PF=0.96 sumR=   -25.2 h1=   -2.9 h2=  -22.3 drought=   +0.0 2x=  -102.0 
+  EURUSD  ob  S k1.0 rr7: N=  651 win=14.1% PF=1.03 sumR=   +20.6 h1=  +37.1 h2=  -16.5 drought=   +0.0 2x=   -46.4 
+  EURUSD  ob  S k1.5 rr3: N=  450 win=24.0% PF=0.83 sumR=   -64.7 h1=  -11.8 h2=  -52.9 drought=   +0.0 2x=  -110.8 
+  EURUSD  ob  S k1.5 rr5: N=  406 win=16.7% PF=0.89 sumR=   -40.0 h1=  +17.8 h2=  -57.8 drought=   +0.0 2x=   -80.9 
+  EURUSD  ob  S k1.5 rr7: N=  387 win=13.7% PF=0.99 sumR=    -2.9 h1=  +38.9 h2=  -41.8 drought=   +0.0 2x=   -41.6 
+  USDJPY  fvg L k1.0 rr3: N= 1048 win=28.1% PF=1.09 sumR=   +75.1 h1=   -6.2 h2=  +81.3 drought=   +0.0 2x=   +21.1 
+  USDJPY  fvg L k1.0 rr5: N=  843 win=19.8% PF=1.17 sumR=  +121.3 h1=  +21.6 h2=  +99.6 drought=   +0.0 2x=   +87.9 PASS
+  USDJPY  fvg L k1.0 rr7: N=  700 win=14.7% PF=1.17 sumR=  +103.9 h1=  +23.7 h2=  +80.1 drought=   +0.0 2x=   +87.3 PASS
+  USDJPY  fvg L k1.5 rr3: N=  450 win=24.9% PF=0.94 sumR=   -21.8 h1=   -4.0 h2=  -17.8 drought=   +0.0 2x=   -39.5 
+  USDJPY  fvg L k1.5 rr5: N=  403 win=17.9% PF=1.04 sumR=   +15.3 h1=  +11.0 h2=   +4.4 drought=   +0.0 2x=    +3.7 
+  USDJPY  fvg L k1.5 rr7: N=  362 win=14.9% PF=1.20 sumR=   +62.4 h1=  +49.5 h2=  +12.8 drought=   +0.0 2x=   +56.5 PASS
+  USDJPY  fvg S k1.0 rr3: N= 1086 win=24.1% PF=0.77 sumR=  -221.3 h1= -103.8 h2= -117.5 drought=   +0.0 2x=  -404.6 
+  USDJPY  fvg S k1.0 rr5: N=  902 win=16.9% PF=0.81 sumR=  -168.3 h1=  -77.6 h2=  -90.8 drought=   +0.0 2x=  -343.8 
+  USDJPY  fvg S k1.0 rr7: N=  782 win=12.3% PF=0.77 sumR=  -193.0 h1=  -56.7 h2= -136.4 drought=   +0.0 2x=  -369.1 
+  USDJPY  fvg S k1.5 rr3: N=  532 win=19.7% PF=0.60 sumR=  -200.9 h1= -105.0 h2=  -95.9 drought=   +0.0 2x=  -288.0 
+  USDJPY  fvg S k1.5 rr5: N=  477 win=14.0% PF=0.66 sumR=  -167.5 h1=  -84.0 h2=  -83.5 drought=   +0.0 2x=  -257.0 
+  USDJPY  fvg S k1.5 rr7: N=  438 win= 9.8% PF=0.60 sumR=  -191.5 h1=  -73.6 h2= -117.8 drought=   +0.0 2x=  -285.7 
+  USDJPY  ob  L k1.0 rr3: N=  789 win=28.6% PF=1.12 sumR=   +71.6 h1=   +7.4 h2=  +64.2 drought=   +0.0 2x=   +32.8 PASS
+  USDJPY  ob  L k1.0 rr5: N=  636 win=20.1% PF=1.19 sumR=  +103.3 h1=   +8.0 h2=  +95.2 drought=   +0.0 2x=   +80.7 PASS
+  USDJPY  ob  L k1.0 rr7: N=  516 win=16.9% PF=1.36 sumR=  +160.1 h1=  +51.3 h2= +108.8 drought=   +0.0 2x=  +151.3 PASS
+  USDJPY  ob  L k1.5 rr3: N=  297 win=31.0% PF=1.24 sumR=   +53.6 h1=  +27.4 h2=  +26.2 drought=   +0.0 2x=   +41.2 PASS
+  USDJPY  ob  L k1.5 rr5: N=  264 win=24.2% PF=1.51 sumR=  +109.3 h1=  +48.7 h2=  +60.6 drought=   +0.0 2x=  +103.7 PASS
+  USDJPY  ob  L k1.5 rr7: N=  233 win=20.2% PF=1.69 sumR=  +135.3 h1=  +73.9 h2=  +61.4 drought=   +0.0 2x=  +134.9 PASS
+  USDJPY  ob  S k1.0 rr3: N=  867 win=23.1% PF=0.72 sumR=  -219.7 h1= -105.7 h2= -114.1 drought=   +0.0 2x=  -369.2 
+  USDJPY  ob  S k1.0 rr5: N=  758 win=15.7% PF=0.74 sumR=  -203.6 h1= -102.5 h2= -101.1 drought=   +0.0 2x=  -356.0 
+  USDJPY  ob  S k1.0 rr7: N=  688 win=11.8% PF=0.73 sumR=  -204.4 h1= -116.1 h2=  -88.3 drought=   +0.0 2x=  -361.5 
+  USDJPY  ob  S k1.5 rr3: N=  341 win=20.5% PF=0.63 sumR=  -120.3 h1=  -69.9 h2=  -50.5 drought=   +0.0 2x=  -177.2 
+  USDJPY  ob  S k1.5 rr5: N=  321 win=14.0% PF=0.65 sumR=  -115.6 h1=  -78.3 h2=  -37.4 drought=   +0.0 2x=  -176.6 
+  USDJPY  ob  S k1.5 rr7: N=  304 win=10.9% PF=0.67 sumR=  -108.9 h1=  -97.2 h2=  -11.7 drought=   +0.0 2x=  -174.1 
+  AUDJPY  fvg L k1.0 rr3: N=  966 win=27.2% PF=0.94 sumR=   -46.4 h1=  -29.2 h2=  -17.1 drought=   +0.0 2x=  -162.6 
+  AUDJPY  fvg L k1.0 rr5: N=  753 win=17.9% PF=0.93 sumR=   -51.3 h1=   -7.9 h2=  -43.4 drought=   +0.0 2x=  -134.3 
+  AUDJPY  fvg L k1.0 rr7: N=  595 win=15.6% PF=1.12 sumR=   +69.9 h1=  +50.1 h2=  +19.8 drought=   +0.0 2x=   +10.8 PASS
+  AUDJPY  fvg L k1.5 rr3: N=  390 win=30.8% PF=1.13 sumR=   +40.7 h1=  +16.5 h2=  +24.3 drought=   +0.0 2x=    -1.7 PASS
+  AUDJPY  fvg L k1.5 rr5: N=  342 win=20.8% PF=1.14 sumR=   +41.6 h1=  +21.3 h2=  +20.3 drought=   +0.0 2x=    +9.7 PASS
+  AUDJPY  fvg L k1.5 rr7: N=  309 win=16.8% PF=1.24 sumR=   +68.9 h1=  +28.9 h2=  +40.0 drought=   +0.0 2x=   +43.3 PASS
+  AUDJPY  fvg S k1.0 rr3: N= 1171 win=25.9% PF=0.75 sumR=  -280.6 h1= -138.5 h2= -142.1 drought=   +0.0 2x=  -595.0 
+  AUDJPY  fvg S k1.0 rr5: N=  969 win=18.0% PF=0.79 sumR=  -219.7 h1= -140.5 h2=  -79.2 drought=   +0.0 2x=  -506.8 
+  AUDJPY  fvg S k1.0 rr7: N=  825 win=12.8% PF=0.74 sumR=  -251.0 h1= -156.8 h2=  -94.2 drought=   +0.0 2x=  -516.8 
+  AUDJPY  fvg S k1.5 rr3: N=  571 win=25.6% PF=0.76 sumR=  -127.2 h1=  -59.9 h2=  -67.3 drought=   +0.0 2x=  -267.2 
+  AUDJPY  fvg S k1.5 rr5: N=  516 win=18.2% PF=0.83 sumR=   -92.6 h1=  -73.5 h2=  -19.1 drought=   +0.0 2x=  -232.3 
+  AUDJPY  fvg S k1.5 rr7: N=  466 win=13.1% PF=0.77 sumR=  -118.2 h1=  -75.6 h2=  -42.6 drought=   +0.0 2x=  -257.2 
+  AUDJPY  ob  L k1.0 rr3: N=  741 win=26.6% PF=0.93 sumR=   -43.8 h1=  -13.8 h2=  -30.0 drought=   +0.0 2x=  -127.5 
+  AUDJPY  ob  L k1.0 rr5: N=  619 win=18.7% PF=1.01 sumR=    +3.0 h1=  +14.5 h2=  -11.5 drought=   +0.0 2x=   -60.6 
+  AUDJPY  ob  L k1.0 rr7: N=  519 win=14.1% PF=1.01 sumR=    +6.9 h1=   -3.9 h2=  +10.8 drought=   +0.0 2x=   -42.8 
+  AUDJPY  ob  L k1.5 rr3: N=  243 win=25.1% PF=0.85 sumR=   -30.3 h1=  -28.8 h2=   -1.5 drought=   +0.0 2x=   -57.2 
+  AUDJPY  ob  L k1.5 rr5: N=  231 win=18.6% PF=0.99 sumR=    -1.1 h1=  -16.7 h2=  +15.6 drought=   +0.0 2x=   -24.8 
+  AUDJPY  ob  L k1.5 rr7: N=  207 win=12.6% PF=0.91 sumR=   -18.0 h1=  -22.4 h2=   +4.4 drought=   +0.0 2x=   -37.1 
+  AUDJPY  ob  S k1.0 rr3: N=  860 win=24.9% PF=0.71 sumR=  -242.0 h1= -113.4 h2= -128.6 drought=   +0.0 2x=  -473.2 
+  AUDJPY  ob  S k1.0 rr5: N=  741 win=17.4% PF=0.75 sumR=  -199.2 h1=  -97.9 h2= -101.4 drought=   +0.0 2x=  -419.5 
+  AUDJPY  ob  S k1.0 rr7: N=  672 win=12.9% PF=0.75 sumR=  -193.2 h1= -104.1 h2=  -89.1 drought=   +0.0 2x=  -408.1 
+  AUDJPY  ob  S k1.5 rr3: N=  381 win=24.9% PF=0.72 sumR=  -104.7 h1=  -47.2 h2=  -57.6 drought=   +0.0 2x=  -199.8 
+  AUDJPY  ob  S k1.5 rr5: N=  347 win=17.9% PF=0.78 sumR=   -83.8 h1=  -53.0 h2=  -30.8 drought=   +0.0 2x=  -180.8 
+  AUDJPY  ob  S k1.5 rr7: N=  331 win=13.3% PF=0.76 sumR=   -92.6 h1=  -32.6 h2=  -60.0 drought=   +0.0 2x=  -192.3 
+  GBPJPY  fvg L k1.0 rr3: N= 1069 win=27.1% PF=1.02 sumR=   +14.6 h1=  -12.4 h2=  +27.0 drought=   +0.0 2x=   -47.0 
+  GBPJPY  fvg L k1.0 rr5: N=  844 win=20.0% PF=1.15 sumR=  +111.7 h1=  +59.6 h2=  +52.1 drought=   +0.0 2x=   +70.3 PASS
+  GBPJPY  fvg L k1.0 rr7: N=  678 win=15.6% PF=1.21 sumR=  +126.6 h1=  +39.9 h2=  +86.7 drought=   +0.0 2x=   +98.3 PASS
+  GBPJPY  fvg L k1.5 rr3: N=  472 win=27.5% PF=1.04 sumR=   +16.1 h1=  +31.6 h2=  -15.5 drought=   +0.0 2x=    -7.2 
+  GBPJPY  fvg L k1.5 rr5: N=  417 win=19.2% PF=1.10 sumR=   +37.2 h1=  +62.8 h2=  -25.6 drought=   +0.0 2x=   +20.4 
+  GBPJPY  fvg L k1.5 rr7: N=  359 win=14.5% PF=1.12 sumR=   +37.8 h1=  +50.1 h2=  -12.3 drought=   +0.0 2x=   +27.1 
+  GBPJPY  fvg S k1.0 rr3: N= 1109 win=24.0% PF=0.79 sumR=  -210.1 h1=  -48.1 h2= -162.0 drought=   +0.0 2x=  -383.0 
+  GBPJPY  fvg S k1.0 rr5: N=  927 win=16.0% PF=0.77 sumR=  -206.8 h1=  -36.2 h2= -170.6 drought=   +0.0 2x=  -372.6 
+  GBPJPY  fvg S k1.0 rr7: N=  803 win=11.6% PF=0.73 sumR=  -226.4 h1=  -65.0 h2= -161.5 drought=   +0.0 2x=  -387.5 
+  GBPJPY  fvg S k1.5 rr3: N=  559 win=24.9% PF=0.83 sumR=   -81.6 h1=   +5.6 h2=  -87.3 drought=   +0.0 2x=  -165.1 
+  GBPJPY  fvg S k1.5 rr5: N=  498 win=17.1% PF=0.84 sumR=   -78.1 h1=  +22.6 h2= -100.7 drought=   +0.0 2x=  -165.1 
+  GBPJPY  fvg S k1.5 rr7: N=  441 win=11.8% PF=0.74 sumR=  -120.4 h1=   -6.4 h2= -114.0 drought=   +0.0 2x=  -209.9 
+  GBPJPY  ob  L k1.0 rr3: N=  787 win=26.0% PF=0.99 sumR=    -8.6 h1=   -0.3 h2=   -8.4 drought=   +0.0 2x=   -48.0 
+  GBPJPY  ob  L k1.0 rr5: N=  654 win=19.4% PF=1.14 sumR=   +78.8 h1=  +54.6 h2=  +24.2 drought=   +0.0 2x=   +52.5 PASS
+  GBPJPY  ob  L k1.0 rr7: N=  583 win=14.8% PF=1.16 sumR=   +82.9 h1=  +73.2 h2=   +9.7 drought=   +0.0 2x=   +63.5 PASS
+  GBPJPY  ob  L k1.5 rr3: N=  338 win=22.8% PF=0.83 sumR=   -47.3 h1=  -31.3 h2=  -16.0 drought=   +0.0 2x=   -62.7 
+  GBPJPY  ob  L k1.5 rr5: N=  306 win=17.0% PF=0.97 sumR=    -7.7 h1=   -8.1 h2=   +0.4 drought=   +0.0 2x=   -18.9 
+  GBPJPY  ob  L k1.5 rr7: N=  293 win=11.9% PF=0.91 sumR=   -24.0 h1=  -24.7 h2=   +0.7 drought=   +0.0 2x=   -32.4 
+  GBPJPY  ob  S k1.0 rr3: N=  894 win=22.0% PF=0.70 sumR=  -240.6 h1= -175.8 h2=  -64.8 drought=   +0.0 2x=  -377.6 
+  GBPJPY  ob  S k1.0 rr5: N=  765 win=14.8% PF=0.71 sumR=  -220.2 h1= -166.8 h2=  -53.5 drought=   +0.0 2x=  -354.1 
+  GBPJPY  ob  S k1.0 rr7: N=  712 win=11.4% PF=0.73 sumR=  -202.2 h1= -144.3 h2=  -58.0 drought=   +0.0 2x=  -340.2 
+  GBPJPY  ob  S k1.5 rr3: N=  408 win=22.1% PF=0.70 sumR=  -111.2 h1=  -77.8 h2=  -33.4 drought=   +0.0 2x=  -173.9 
+  GBPJPY  ob  S k1.5 rr5: N=  382 win=14.9% PF=0.71 sumR=  -110.0 h1=  -53.9 h2=  -56.0 drought=   +0.0 2x=  -178.1 
+  GBPJPY  ob  S k1.5 rr7: N=  360 win=11.7% PF=0.74 sumR=   -97.4 h1=  -23.5 h2=  -73.9 drought=   +0.0 2x=  -169.1 
+  USDCHF  fvg L k1.0 rr3: N= 1070 win=24.3% PF=0.88 sumR=  -108.1 h1=  -73.5 h2=  -34.6 drought=   +0.0 2x=  -178.6 
+  USDCHF  fvg L k1.0 rr5: N=  861 win=16.3% PF=0.91 sumR=   -65.1 h1=  -48.6 h2=  -16.5 drought=   +0.0 2x=  -105.4 
+  USDCHF  fvg L k1.0 rr7: N=  743 win=12.1% PF=0.93 sumR=   -46.4 h1=  -31.1 h2=  -15.4 drought=   +0.0 2x=   -67.5 
+  USDCHF  fvg L k1.5 rr3: N=  553 win=22.8% PF=0.82 sumR=   -80.7 h1=  -61.2 h2=  -19.5 drought=   +0.0 2x=  -111.2 
+  USDCHF  fvg L k1.5 rr5: N=  484 win=14.3% PF=0.80 sumR=   -88.7 h1=  -60.8 h2=  -28.0 drought=   +0.0 2x=  -106.4 
+  USDCHF  fvg L k1.5 rr7: N=  439 win=10.7% PF=0.82 sumR=   -72.7 h1=  -41.8 h2=  -30.9 drought=   +0.0 2x=   -81.2 
+  USDCHF  fvg S k1.0 rr3: N= 1030 win=24.8% PF=0.75 sumR=  -242.1 h1= -159.2 h2=  -82.9 drought=   +0.0 2x=  -474.6 
+  USDCHF  fvg S k1.0 rr5: N=  826 win=15.7% PF=0.70 sumR=  -264.5 h1= -168.2 h2=  -96.3 drought=   +0.0 2x=  -483.6 
+  USDCHF  fvg S k1.0 rr7: N=  630 win=13.3% PF=0.77 sumR=  -159.2 h1=  -90.0 h2=  -69.2 drought=   +0.0 2x=  -360.5 
+  USDCHF  fvg S k1.5 rr3: N=  600 win=25.7% PF=0.79 sumR=  -114.7 h1=  -65.7 h2=  -49.0 drought=   +0.0 2x=  -245.8 
+  USDCHF  fvg S k1.5 rr5: N=  501 win=16.2% PF=0.71 sumR=  -149.8 h1=  -83.3 h2=  -66.5 drought=   +0.0 2x=  -285.2 
+  USDCHF  fvg S k1.5 rr7: N=  408 win=11.3% PF=0.63 sumR=  -174.2 h1=  -84.7 h2=  -89.5 drought=   +0.0 2x=  -308.6 
+  USDCHF  ob  L k1.0 rr3: N=  872 win=27.1% PF=1.03 sumR=   +17.7 h1=  +29.2 h2=  -11.5 drought=   +0.0 2x=   -33.3 
+  USDCHF  ob  L k1.0 rr5: N=  708 win=19.4% PF=1.13 sumR=   +80.1 h1=  +53.6 h2=  +26.5 drought=   +0.0 2x=   +51.8 PASS
+  USDCHF  ob  L k1.0 rr7: N=  589 win=15.1% PF=1.20 sumR=  +106.2 h1=  +64.3 h2=  +42.0 drought=   +0.0 2x=   +95.6 PASS
+  USDCHF  ob  L k1.5 rr3: N=  453 win=26.9% PF=1.02 sumR=    +8.8 h1=  +20.9 h2=  -12.1 drought=   +0.0 2x=   -15.3 
+  USDCHF  ob  L k1.5 rr5: N=  417 win=20.4% PF=1.20 sumR=   +71.5 h1=  +47.6 h2=  +23.9 drought=   +0.0 2x=   +55.0 PASS
+  USDCHF  ob  L k1.5 rr7: N=  377 win=15.9% PF=1.28 sumR=   +93.1 h1=  +68.1 h2=  +25.0 drought=   +0.0 2x=   +86.4 PASS
+  USDCHF  ob  S k1.0 rr3: N=  893 win=24.3% PF=0.73 sumR=  -221.6 h1= -119.2 h2= -102.4 drought=   +0.0 2x=  -418.2 
+  USDCHF  ob  S k1.0 rr5: N=  763 win=15.7% PF=0.70 sumR=  -243.7 h1= -139.0 h2= -104.6 drought=   +0.0 2x=  -444.7 
+  USDCHF  ob  S k1.0 rr7: N=  652 win=11.8% PF=0.68 sumR=  -233.4 h1= -125.8 h2= -107.6 drought=   +0.0 2x=  -431.4 
+  USDCHF  ob  S k1.5 rr3: N=  493 win=25.2% PF=0.77 sumR=  -103.5 h1=  -72.7 h2=  -30.8 drought=   +0.0 2x=  -210.1 
+  USDCHF  ob  S k1.5 rr5: N=  451 win=16.6% PF=0.75 sumR=  -118.2 h1=  -75.1 h2=  -43.1 drought=   +0.0 2x=  -235.4 
+  USDCHF  ob  S k1.5 rr7: N=  408 win=12.0% PF=0.69 sumR=  -140.9 h1=  -61.1 h2=  -79.8 drought=   +0.0 2x=  -266.5 
+PASSERS (ROOT 2018-2026 (screen: halves +, PF>1.05, N>=30)): 30
+  XAUUSD__fvg_L_k1.5_rr3
+  US500___ob__L_k1.0_rr3
+  US500___ob__L_k1.0_rr7
+  US500___ob__L_k1.5_rr3
+  USTEC___ob__L_k1.0_rr3
+  USTEC___ob__L_k1.0_rr5
+  USTEC___ob__L_k1.5_rr3
+  BTCUSD__ob__L_k1.0_rr5
+  BTCUSD__ob__L_k1.0_rr7
+  USDJPY__fvg_L_k1.0_rr5
+  USDJPY__fvg_L_k1.0_rr7
+  USDJPY__fvg_L_k1.5_rr7
+  USDJPY__ob__L_k1.0_rr3
+  USDJPY__ob__L_k1.0_rr5
+  USDJPY__ob__L_k1.0_rr7
+  USDJPY__ob__L_k1.5_rr3
+  USDJPY__ob__L_k1.5_rr5
+  USDJPY__ob__L_k1.5_rr7
+  AUDJPY__fvg_L_k1.0_rr7
+  AUDJPY__fvg_L_k1.5_rr3
+  AUDJPY__fvg_L_k1.5_rr5
+  AUDJPY__fvg_L_k1.5_rr7
+  GBPJPY__fvg_L_k1.0_rr5
+  GBPJPY__fvg_L_k1.0_rr7
+  GBPJPY__ob__L_k1.0_rr5
+  GBPJPY__ob__L_k1.0_rr7
+  USDCHF__ob__L_k1.0_rr5
+  USDCHF__ob__L_k1.0_rr7
+  USDCHF__ob__L_k1.5_rr5
+  USDCHF__ob__L_k1.5_rr7
+======================================================================================================================
+PHASE: DEEP Dukascopy 2000/11-2026 (gate: midpoint halves +, PF>1.05)
+  XAUUSD  fvg L k1.0 rr3: N= 2600 win=28.7% PF=1.08 sumR=  +155.7 h1= +101.8 h2=  +54.0 drought=  -67.5 2x=   -92.1 DEEP-PASS
+  XAUUSD  fvg L k1.0 rr5: N= 2115 win=19.6% PF=1.07 sumR=  +136.0 h1=  +63.6 h2=  +72.4 drought=  -78.7 2x=  -107.8 DEEP-PASS
+  XAUUSD  fvg L k1.0 rr7: N= 1721 win=15.4% PF=1.10 sumR=  +160.3 h1=  +51.6 h2= +108.7 drought=  -77.0 2x=   -79.8 DEEP-PASS
+  XAUUSD  fvg L k1.5 rr3: N= 1358 win=29.0% PF=1.09 sumR=   +93.0 h1=  +57.8 h2=  +35.2 drought=  -32.3 2x=   -45.3 DEEP-PASS
+  XAUUSD  fvg L k1.5 rr5: N= 1165 win=19.7% PF=1.07 sumR=   +76.3 h1=  +34.5 h2=  +41.8 drought=  -48.9 2x=   -69.5 DEEP-PASS
+  XAUUSD  fvg L k1.5 rr7: N= 1023 win=15.8% PF=1.13 sumR=  +121.0 h1=  +46.1 h2=  +74.9 drought=  -29.7 2x=   -31.0 DEEP-PASS
+  XAUUSD  fvg S k1.0 rr3: N= 2714 win=26.1% PF=0.94 sumR=  -125.7 h1=  -79.9 h2=  -45.7 drought=  +21.0 2x=  -347.0 
+  XAUUSD  fvg S k1.0 rr5: N= 2181 win=17.0% PF=0.92 sumR=  -154.6 h1=  -67.0 h2=  -87.6 drought=  +82.1 2x=  -327.4 
+  XAUUSD  fvg S k1.0 rr7: N= 1847 win=12.6% PF=0.91 sumR=  -151.4 h1=  -16.4 h2= -135.0 drought= +105.7 2x=  -288.2 
+  XAUUSD  fvg S k1.5 rr3: N= 1518 win=24.6% PF=0.88 sumR=  -149.6 h1=  -81.6 h2=  -68.1 drought=  +32.6 2x=  -259.1 
+  XAUUSD  fvg S k1.5 rr5: N= 1272 win=15.5% PF=0.83 sumR=  -195.1 h1= -101.8 h2=  -93.3 drought=  +24.2 2x=  -279.2 
+  XAUUSD  fvg S k1.5 rr7: N= 1127 win=11.2% PF=0.81 sumR=  -206.8 h1=  -79.0 h2= -127.8 drought=   +2.8 2x=  -273.2 
+  XAUUSD  ob  L k1.0 rr3: N= 1930 win=26.4% PF=0.96 sumR=   -63.1 h1=  -14.8 h2=  -48.3 drought=  -74.0 2x=  -236.8 
+  XAUUSD  ob  L k1.0 rr5: N= 1651 win=19.2% PF=1.05 sumR=   +71.1 h1=  +22.7 h2=  +48.5 drought=  -64.6 2x=  -115.0 
+  XAUUSD  ob  L k1.0 rr7: N= 1427 win=15.2% PF=1.08 sumR=  +110.1 h1=  +82.3 h2=  +27.8 drought=  -72.8 2x=   -84.4 DEEP-PASS
+  XAUUSD  ob  L k1.5 rr3: N=  937 win=27.5% PF=1.02 sumR=   +12.1 h1=  +65.0 h2=  -52.9 drought=   -3.7 2x=   -77.4 
+  XAUUSD  ob  L k1.5 rr5: N=  857 win=19.8% PF=1.09 sumR=   +71.0 h1=  +70.8 h2=   +0.2 drought=  -18.9 2x=   -29.3 DEEP-PASS
+  XAUUSD  ob  L k1.5 rr7: N=  779 win=16.2% PF=1.16 sumR=  +117.9 h1= +119.7 h2=   -1.8 drought=   -8.8 2x=    +6.2 
+  XAUUSD  ob  S k1.0 rr3: N= 2033 win=24.4% PF=0.86 sumR=  -236.4 h1=  -83.0 h2= -153.4 drought=  +98.4 2x=  -395.2 
+  XAUUSD  ob  S k1.0 rr5: N= 1762 win=16.6% PF=0.90 sumR=  -170.1 h1=  -16.0 h2= -154.1 drought= +122.3 2x=  -302.9 
+  XAUUSD  ob  S k1.0 rr7: N= 1365 win=11.4% PF=0.82 sumR=  -241.1 h1= -110.6 h2= -130.5 drought=  +89.0 2x=  -342.8 
+  XAUUSD  ob  S k1.5 rr3: N= 1054 win=26.4% PF=0.96 sumR=   -30.9 h1=  +24.9 h2=  -55.8 drought=  +54.8 2x=  -104.0 
+  XAUUSD  ob  S k1.5 rr5: N=  957 win=17.0% PF=0.93 sumR=   -57.5 h1=   +2.6 h2=  -60.1 drought=  +65.8 2x=  -120.6 
+  XAUUSD  ob  S k1.5 rr7: N=  848 win=12.7% PF=0.94 sumR=   -49.9 h1=  +27.6 h2=  -77.5 drought=  +58.2 2x=   -99.7 
+  US500   fvg L k1.0 rr3: N= 1486 win=25.6% PF=0.93 sumR=   -85.0 h1=  -77.6 h2=   -7.4 drought=  -56.8 2x=  -180.3 
+  US500   fvg L k1.0 rr5: N= 1133 win=18.0% PF=0.98 sumR=   -19.9 h1=  -60.6 h2=  +40.7 drought=  -34.4 2x=   -94.7 
+  US500   fvg L k1.0 rr7: N=  905 win=13.6% PF=0.98 sumR=   -16.1 h1=  -62.7 h2=  +46.6 drought=  -33.9 2x=   -77.7 
+  US500   fvg L k1.5 rr3: N=  775 win=25.4% PF=0.93 sumR=   -41.1 h1=  -47.5 h2=   +6.4 drought=  -28.4 2x=   -88.5 
+  US500   fvg L k1.5 rr5: N=  622 win=18.6% PF=1.05 sumR=   +25.0 h1=  +16.7 h2=   +8.3 drought=  +21.3 2x=   -14.7 
+  US500   fvg L k1.5 rr7: N=  509 win=13.9% PF=1.03 sumR=   +13.5 h1=   -0.2 h2=  +13.6 drought=  +15.7 2x=   -19.1 
+  US500   fvg S k1.0 rr3: N= 1838 win=23.7% PF=0.82 sumR=  -283.9 h1= -141.0 h2= -143.0 drought= -130.4 2x=  -478.3 
+  US500   fvg S k1.0 rr5: N= 1602 win=14.9% PF=0.77 sumR=  -352.4 h1= -206.4 h2= -145.9 drought= -170.6 2x=  -532.5 
+  US500   fvg S k1.0 rr7: N= 1425 win=10.5% PF=0.72 sumR=  -404.1 h1= -243.7 h2= -160.4 drought= -196.9 2x=  -572.9 
+  US500   fvg S k1.5 rr3: N= 1083 win=23.3% PF=0.81 sumR=  -179.2 h1=  -66.9 h2= -112.2 drought=  -42.6 2x=  -282.6 
+  US500   fvg S k1.5 rr5: N=  977 win=14.3% PF=0.74 sumR=  -240.5 h1= -130.7 h2= -109.7 drought=  -78.6 2x=  -338.1 
+  US500   fvg S k1.5 rr7: N=  893 win= 9.3% PF=0.64 sumR=  -330.3 h1= -162.5 h2= -167.8 drought= -104.6 2x=  -423.2 
+  US500   ob  L k1.0 rr3: N= 1158 win=26.2% PF=0.97 sumR=   -27.2 h1=  -64.2 h2=  +37.0 drought=  -62.1 2x=   -96.1 
+  US500   ob  L k1.0 rr5: N=  915 win=17.4% PF=0.97 sumR=   -23.6 h1=  -30.6 h2=   +7.0 drought=  -44.0 2x=   -79.1 
+  US500   ob  L k1.0 rr7: N=  759 win=14.4% PF=1.08 sumR=   +58.0 h1=   -4.0 h2=  +62.0 drought=  -23.9 2x=    +9.9 
+  US500   ob  L k1.5 rr3: N=  623 win=23.8% PF=0.85 sumR=   -74.3 h1=  -78.4 h2=   +4.1 drought=  -45.0 2x=  -108.5 
+  US500   ob  L k1.5 rr5: N=  536 win=15.5% PF=0.85 sumR=   -73.0 h1=  -41.8 h2=  -31.2 drought=  -28.7 2x=  -103.0 
+  US500   ob  L k1.5 rr7: N=  482 win=12.7% PF=0.94 sumR=   -27.0 h1=   -3.0 h2=  -24.0 drought=  -21.3 2x=   -54.7 
+  US500   ob  S k1.0 rr3: N= 1376 win=23.4% PF=0.80 sumR=  -236.6 h1=  -92.8 h2= -143.8 drought=  -62.9 2x=  -381.1 
+  US500   ob  S k1.0 rr5: N= 1230 win=15.9% PF=0.82 sumR=  -216.1 h1=  -61.0 h2= -155.1 drought=  -50.1 2x=  -354.4 
+  US500   ob  S k1.0 rr7: N= 1122 win=11.2% PF=0.77 sumR=  -261.7 h1=  -89.2 h2= -172.5 drought=  -88.7 2x=  -390.8 
+  US500   ob  S k1.5 rr3: N=  767 win=23.9% PF=0.83 sumR=  -114.0 h1=  -41.8 h2=  -72.2 drought=  -40.2 2x=  -188.4 
+  US500   ob  S k1.5 rr5: N=  702 win=16.0% PF=0.83 sumR=  -114.1 h1=  -47.1 h2=  -67.1 drought=  -57.6 2x=  -186.4 
+  US500   ob  S k1.5 rr7: N=  650 win=12.0% PF=0.83 sumR=  -108.6 h1=  -49.8 h2=  -58.8 drought=  -54.2 2x=  -177.6 
+  USTEC   fvg L k1.0 rr3: N= 1420 win=27.3% PF=0.97 sumR=   -28.7 h1=  -70.6 h2=  +41.8 drought=  -32.8 2x=  -174.6 
+  USTEC   fvg L k1.0 rr5: N= 1094 win=19.0% PF=0.98 sumR=   -15.4 h1= -107.3 h2=  +92.0 drought=  -43.2 2x=  -158.8 
+  USTEC   fvg L k1.0 rr7: N=  887 win=15.0% PF=1.02 sumR=   +13.7 h1=  -58.3 h2=  +72.0 drought=  -10.2 2x=  -131.7 
+  USTEC   fvg L k1.5 rr3: N=  733 win=25.5% PF=0.87 sumR=   -80.5 h1=  -67.4 h2=  -13.1 drought=  -36.5 2x=  -159.7 
+  USTEC   fvg L k1.5 rr5: N=  596 win=18.8% PF=0.95 sumR=   -29.1 h1=  -57.2 h2=  +28.1 drought=  -21.8 2x=  -113.9 
+  USTEC   fvg L k1.5 rr7: N=  519 win=15.0% PF=1.00 sumR=    +1.0 h1=  -44.9 h2=  +45.9 drought=  -13.9 2x=   -89.3 
+  USTEC   fvg S k1.0 rr3: N= 1767 win=22.8% PF=0.81 sumR=  -293.7 h1= -167.1 h2= -126.6 drought= -163.7 2x=  -422.5 
+  USTEC   fvg S k1.0 rr5: N= 1507 win=14.6% PF=0.77 sumR=  -332.8 h1= -226.1 h2= -106.7 drought= -190.0 2x=  -446.5 
+  USTEC   fvg S k1.0 rr7: N= 1369 win=10.3% PF=0.72 sumR=  -380.4 h1= -257.3 h2= -123.1 drought= -219.1 2x=  -485.7 
+  USTEC   fvg S k1.5 rr3: N= 1065 win=23.0% PF=0.82 sumR=  -158.4 h1= -107.2 h2=  -51.2 drought= -101.7 2x=  -230.6 
+  USTEC   fvg S k1.5 rr5: N=  959 win=14.4% PF=0.77 sumR=  -211.5 h1= -137.2 h2=  -74.4 drought=  -81.5 2x=  -278.6 
+  USTEC   fvg S k1.5 rr7: N=  877 win=10.1% PF=0.72 sumR=  -245.5 h1= -163.9 h2=  -81.6 drought= -115.5 2x=  -307.4 
+  USTEC   ob  L k1.0 rr3: N= 1093 win=26.7% PF=0.95 sumR=   -44.7 h1=  -41.7 h2=   -3.0 drought=  -65.4 2x=  -151.7 
+  USTEC   ob  L k1.0 rr5: N=  895 win=18.8% PF=0.98 sumR=   -12.7 h1=  -21.7 h2=   +9.0 drought=  -36.7 2x=  -126.0 
+  USTEC   ob  L k1.0 rr7: N=  720 win=14.9% PF=1.01 sumR=    +6.6 h1=  -20.1 h2=  +26.7 drought=  -51.6 2x=  -108.8 
+  USTEC   ob  L k1.5 rr3: N=  551 win=27.2% PF=0.97 sumR=   -11.9 h1=   +5.2 h2=  -17.1 drought=   -9.2 2x=   -66.8 
+  USTEC   ob  L k1.5 rr5: N=  490 win=20.0% PF=1.06 sumR=   +28.2 h1=  +49.5 h2=  -21.3 drought=  +27.1 2x=   -37.3 
+  USTEC   ob  L k1.5 rr7: N=  439 win=16.4% PF=1.13 sumR=   +53.0 h1=  +67.6 h2=  -14.6 drought=  +31.5 2x=   -25.0 
+  USTEC   ob  S k1.0 rr3: N= 1310 win=22.2% PF=0.76 sumR=  -268.8 h1= -135.8 h2= -133.0 drought= -106.9 2x=  -365.3 
+  USTEC   ob  S k1.0 rr5: N= 1200 win=14.8% PF=0.78 sumR=  -252.6 h1= -132.2 h2= -120.4 drought= -127.3 2x=  -343.4 
+  USTEC   ob  S k1.0 rr7: N= 1073 win=10.4% PF=0.73 sumR=  -288.4 h1= -149.5 h2= -138.9 drought= -138.5 2x=  -370.8 
+  USTEC   ob  S k1.5 rr3: N=  733 win=22.8% PF=0.80 sumR=  -128.7 h1=  -64.4 h2=  -64.3 drought=  -34.8 2x=  -179.4 
+  USTEC   ob  S k1.5 rr5: N=  691 win=15.3% PF=0.82 sumR=  -116.7 h1=  -72.5 h2=  -44.2 drought=  -42.7 2x=  -165.2 
+  USTEC   ob  S k1.5 rr7: N=  636 win=10.7% PF=0.76 sumR=  -154.2 h1=  -97.7 h2=  -56.6 drought=  -69.2 2x=  -198.3 
+  BTCUSD  fvg L k1.0 rr3: N=  484 win=32.6% PF=1.37 sumR=  +124.3 h1=  +16.4 h2= +107.9 drought=   +0.0 2x=   +97.7 DEEP-PASS
+  BTCUSD  fvg L k1.0 rr5: N=  353 win=21.0% PF=1.23 sumR=   +68.6 h1=   +3.0 h2=  +65.7 drought=   +0.0 2x=   +42.6 DEEP-PASS
+  BTCUSD  fvg L k1.0 rr7: N=  271 win=17.3% PF=1.34 sumR=   +81.5 h1=   -4.9 h2=  +86.4 drought=   +0.0 2x=   +56.4 
+  BTCUSD  fvg L k1.5 rr3: N=  258 win=33.3% PF=1.39 sumR=   +70.7 h1=  +19.3 h2=  +51.4 drought=   +0.0 2x=   +55.4 DEEP-PASS
+  BTCUSD  fvg L k1.5 rr5: N=  205 win=20.5% PF=1.18 sumR=   +31.0 h1=   +4.7 h2=  +26.3 drought=   +0.0 2x=   +15.0 DEEP-PASS
+  BTCUSD  fvg L k1.5 rr7: N=  186 win=16.1% PF=1.22 sumR=   +36.7 h1=   +4.7 h2=  +32.0 drought=   +0.0 2x=   +19.4 DEEP-PASS
+  BTCUSD  fvg S k1.0 rr3: N=  538 win=26.0% PF=0.98 sumR=    -8.8 h1=   -9.9 h2=   +1.1 drought=   +0.0 2x=   -39.5 
+  BTCUSD  fvg S k1.0 rr5: N=  420 win=18.3% PF=1.03 sumR=   +10.8 h1=   -9.3 h2=  +20.1 drought=   +0.0 2x=   -16.2 
+  BTCUSD  fvg S k1.0 rr7: N=  352 win=14.8% PF=1.11 sumR=   +37.0 h1=   -6.2 h2=  +43.2 drought=   +0.0 2x=   +11.7 
+  BTCUSD  fvg S k1.5 rr3: N=  303 win=27.1% PF=1.03 sumR=    +7.9 h1=  -14.4 h2=  +22.3 drought=   +0.0 2x=    -9.1 
+  BTCUSD  fvg S k1.5 rr5: N=  259 win=18.9% PF=1.06 sumR=   +14.2 h1=   -6.2 h2=  +20.4 drought=   +0.0 2x=    -2.5 
+  BTCUSD  fvg S k1.5 rr7: N=  224 win=14.3% PF=1.04 sumR=    +9.2 h1=   -6.2 h2=  +15.4 drought=   +0.0 2x=    -7.4 
+  BTCUSD  ob  L k1.0 rr3: N=  396 win=25.3% PF=0.93 sumR=   -21.0 h1=   +7.0 h2=  -28.0 drought=   +0.0 2x=   -47.2 
+  BTCUSD  ob  L k1.0 rr5: N=  338 win=18.9% PF=1.05 sumR=   +16.0 h1=   +1.2 h2=  +14.9 drought=   +0.0 2x=   -11.2 DEEP-PASS
+  BTCUSD  ob  L k1.0 rr7: N=  306 win=15.4% PF=1.13 sumR=   +36.5 h1=  +13.0 h2=  +23.5 drought=   +0.0 2x=    +7.8 DEEP-PASS
+  BTCUSD  ob  L k1.5 rr3: N=  154 win=28.6% PF=1.09 sumR=   +10.1 h1=  +13.8 h2=   -3.7 drought=   +0.0 2x=    -0.3 
+  BTCUSD  ob  L k1.5 rr5: N=  140 win=19.3% PF=1.05 sumR=    +5.9 h1=  +10.8 h2=   -4.9 drought=   +0.0 2x=    -6.8 
+  BTCUSD  ob  L k1.5 rr7: N=  128 win=15.6% PF=1.10 sumR=   +11.7 h1=  +10.4 h2=   +1.3 drought=   +0.0 2x=    -3.1 DEEP-PASS
+  BTCUSD  ob  S k1.0 rr3: N=  417 win=25.2% PF=0.93 sumR=   -24.3 h1=   -7.9 h2=  -16.5 drought=   +0.0 2x=   -50.1 
+  BTCUSD  ob  S k1.0 rr5: N=  322 win=16.8% PF=0.93 sumR=   -19.0 h1=  -19.2 h2=   +0.2 drought=   +0.0 2x=   -38.3 
+  BTCUSD  ob  S k1.0 rr7: N=  307 win=13.4% PF=1.00 sumR=    -1.1 h1=  -19.3 h2=  +18.2 drought=   +0.0 2x=   -21.7 
+  BTCUSD  ob  S k1.5 rr3: N=  199 win=25.1% PF=0.92 sumR=   -12.6 h1=   -8.3 h2=   -4.3 drought=   +0.0 2x=   -24.7 
+  BTCUSD  ob  S k1.5 rr5: N=  175 win=18.9% PF=1.06 sumR=    +8.5 h1=   -9.7 h2=  +18.3 drought=   +0.0 2x=    -4.4 
+  BTCUSD  ob  S k1.5 rr7: N=  169 win=16.0% PF=1.21 sumR=   +31.8 h1=  -11.2 h2=  +43.0 drought=   +0.0 2x=   +18.1 
+  EURUSD  fvg L k1.0 rr3: N= 2889 win=25.1% PF=0.94 sumR=  -153.6 h1=  +95.5 h2= -249.1 drought= -109.5 2x=  -403.8 
+  EURUSD  fvg L k1.0 rr5: N= 2297 win=17.2% PF=0.96 sumR=   -80.7 h1= +101.1 h2= -181.8 drought= -120.6 2x=  -317.1 
+  EURUSD  fvg L k1.0 rr7: N= 2021 win=13.0% PF=0.96 sumR=   -75.6 h1= +101.8 h2= -177.5 drought=  -91.2 2x=  -313.0 
+  EURUSD  fvg L k1.5 rr3: N= 1548 win=24.9% PF=1.00 sumR=    +3.9 h1= +120.4 h2= -116.6 drought=  -30.7 2x=  -131.4 
+  EURUSD  fvg L k1.5 rr5: N= 1304 win=16.9% PF=1.03 sumR=   +32.7 h1=  +96.9 h2=  -64.2 drought=  -37.2 2x=  -104.4 
+  EURUSD  fvg L k1.5 rr7: N= 1154 win=12.2% PF=0.98 sumR=   -22.3 h1=  +77.7 h2= -100.0 drought=  -21.8 2x=  -164.5 
+  EURUSD  fvg S k1.0 rr3: N= 2955 win=25.0% PF=0.93 sumR=  -160.2 h1=  -73.4 h2=  -86.8 drought=   +9.2 2x=  -404.6 
+  EURUSD  fvg S k1.0 rr5: N= 2444 win=16.3% PF=0.89 sumR=  -253.9 h1= -127.5 h2= -126.4 drought=   -8.5 2x=  -457.1 
+  EURUSD  fvg S k1.0 rr7: N= 2100 win=12.3% PF=0.90 sumR=  -207.3 h1=  -53.7 h2= -153.7 drought=   -7.1 2x=  -379.5 
+  EURUSD  fvg S k1.5 rr3: N= 1631 win=25.1% PF=0.90 sumR=  -128.7 h1=  -27.5 h2= -101.2 drought=  -68.7 2x=  -254.3 
+  EURUSD  fvg S k1.5 rr5: N= 1422 win=16.1% PF=0.87 sumR=  -166.2 h1=  -14.9 h2= -151.3 drought= -111.9 2x=  -277.3 
+  EURUSD  fvg S k1.5 rr7: N= 1280 win=12.2% PF=0.89 sumR=  -140.6 h1=  +21.8 h2= -162.4 drought= -102.0 2x=  -239.5 
+  EURUSD  ob  L k1.0 rr3: N= 2192 win=23.3% PF=0.82 sumR=  -325.8 h1=  -79.8 h2= -246.0 drought=  -25.6 2x=  -494.4 
+  EURUSD  ob  L k1.0 rr5: N= 1848 win=15.5% PF=0.81 sumR=  -329.1 h1=  -39.7 h2= -289.4 drought=  -67.2 2x=  -502.1 
+  EURUSD  ob  L k1.0 rr7: N= 1633 win=11.8% PF=0.81 sumR=  -298.9 h1=  -19.7 h2= -279.2 drought=  -74.4 2x=  -474.0 
+  EURUSD  ob  L k1.5 rr3: N= 1155 win=23.5% PF=0.83 sumR=  -161.8 h1=  -31.9 h2= -129.9 drought=  -20.5 2x=  -250.2 
+  EURUSD  ob  L k1.5 rr5: N= 1040 win=15.0% PF=0.76 sumR=  -235.1 h1=  -22.0 h2= -213.1 drought=  -69.2 2x=  -335.5 
+  EURUSD  ob  L k1.5 rr7: N=  972 win=11.4% PF=0.78 sumR=  -217.8 h1=  -13.9 h2= -203.9 drought=  -58.9 2x=  -323.9 
+  EURUSD  ob  S k1.0 rr3: N= 2338 win=25.4% PF=0.92 sumR=  -151.6 h1=  -95.8 h2=  -55.8 drought=  -13.4 2x=  -341.8 
+  EURUSD  ob  S k1.0 rr5: N= 2006 win=17.0% PF=0.94 sumR=  -116.3 h1=  -91.2 h2=  -25.1 drought=  -23.3 2x=  -279.6 
+  EURUSD  ob  S k1.0 rr7: N= 1732 win=12.6% PF=0.93 sumR=  -121.1 h1= -123.6 h2=   +2.5 drought=  -16.8 2x=  -260.2 
+  EURUSD  ob  S k1.5 rr3: N= 1217 win=23.9% PF=0.85 sumR=  -149.0 h1=  -69.6 h2=  -79.4 drought=  -24.4 2x=  -246.4 
+  EURUSD  ob  S k1.5 rr5: N= 1115 win=16.4% PF=0.89 sumR=  -108.6 h1=  -32.7 h2=  -75.8 drought=  -33.4 2x=  -196.7 
+  EURUSD  ob  S k1.5 rr7: N= 1025 win=12.8% PF=0.94 sumR=   -60.7 h1=   -6.9 h2=  -53.8 drought=  -39.7 2x=  -140.4 
+  USDJPY  fvg L k1.0 rr3: N=  437 win=29.5% PF=1.21 sumR=   +65.3 h1=   -0.6 h2=  +65.8 drought=   +0.0 2x=   +53.7 
+  USDJPY  fvg L k1.0 rr5: N=  340 win=22.1% PF=1.37 sumR=  +101.4 h1=   +4.8 h2=  +96.6 drought=   +0.0 2x=   +97.6 DEEP-PASS
+  USDJPY  fvg L k1.0 rr7: N=  306 win=15.4% PF=1.25 sumR=   +64.9 h1=   +2.0 h2=  +62.9 drought=   +0.0 2x=   +66.0 DEEP-PASS
+  USDJPY  fvg L k1.5 rr3: N=  190 win=25.3% PF=0.97 sumR=    -3.9 h1=   +7.6 h2=  -11.5 drought=   +0.0 2x=    -7.2 
+  USDJPY  fvg L k1.5 rr5: N=  166 win=18.7% PF=1.11 sumR=   +15.7 h1=  +14.9 h2=   +0.8 drought=   +0.0 2x=   +16.0 DEEP-PASS
+  USDJPY  fvg L k1.5 rr7: N=  143 win=16.8% PF=1.38 sumR=   +45.3 h1=  +24.5 h2=  +20.8 drought=   +0.0 2x=   +47.8 DEEP-PASS
+  USDJPY  fvg S k1.0 rr3: N=  448 win=20.3% PF=0.64 sumR=  -148.7 h1=  -16.3 h2= -132.4 drought=   +0.0 2x=  -206.1 
+  USDJPY  fvg S k1.0 rr5: N=  393 win=15.0% PF=0.72 sumR=  -106.9 h1=  -13.3 h2=  -93.5 drought=   +0.0 2x=  -165.4 
+  USDJPY  fvg S k1.0 rr7: N=  337 win=10.1% PF=0.62 sumR=  -137.2 h1=   -6.4 h2= -130.8 drought=   +0.0 2x=  -198.1 
+  USDJPY  fvg S k1.5 rr3: N=  222 win=17.1% PF=0.51 sumR=  -104.9 h1=   -5.6 h2=  -99.3 drought=   +0.0 2x=  -134.8 
+  USDJPY  fvg S k1.5 rr5: N=  203 win=11.3% PF=0.52 sumR=  -101.9 h1=   -6.2 h2=  -95.7 drought=   +0.0 2x=  -133.9 
+  USDJPY  fvg S k1.5 rr7: N=  190 win= 6.8% PF=0.42 sumR=  -124.4 h1=   -4.4 h2= -120.0 drought=   +0.0 2x=  -157.9 
+  USDJPY  ob  L k1.0 rr3: N=  361 win=28.5% PF=1.14 sumR=   +37.4 h1=   +4.9 h2=  +32.5 drought=   +0.0 2x=   +28.6 DEEP-PASS
+  USDJPY  ob  L k1.0 rr5: N=  314 win=20.7% PF=1.26 sumR=   +66.0 h1=   -1.1 h2=  +67.1 drought=   +0.0 2x=   +62.5 
+  USDJPY  ob  L k1.0 rr7: N=  263 win=17.1% PF=1.42 sumR=   +94.0 h1=   -4.2 h2=  +98.2 drought=   +0.0 2x=   +94.8 
+  USDJPY  ob  L k1.5 rr3: N=  142 win=28.2% PF=1.14 sumR=   +14.4 h1=   -0.2 h2=  +14.5 drought=   +0.0 2x=   +11.5 
+  USDJPY  ob  L k1.5 rr5: N=  135 win=22.2% PF=1.40 sumR=   +43.1 h1=   +5.1 h2=  +38.1 drought=   +0.0 2x=   +42.0 DEEP-PASS
+  USDJPY  ob  L k1.5 rr7: N=  110 win=18.2% PF=1.55 sumR=   +50.6 h1=   +2.0 h2=  +48.6 drought=   +0.0 2x=   +52.0 DEEP-PASS
+  USDJPY  ob  S k1.0 rr3: N=  398 win=21.6% PF=0.70 sumR=  -108.5 h1=   -1.6 h2= -106.9 drought=   +0.0 2x=  -161.3 
+  USDJPY  ob  S k1.0 rr5: N=  352 win=14.8% PF=0.72 sumR=   -97.5 h1=   -4.1 h2=  -93.4 drought=   +0.0 2x=  -150.9 
+  USDJPY  ob  S k1.0 rr7: N=  329 win=10.9% PF=0.71 sumR=  -101.0 h1=   -7.3 h2=  -93.7 drought=   +0.0 2x=  -157.0 
+  USDJPY  ob  S k1.5 rr3: N=  161 win=22.4% PF=0.70 sumR=   -42.9 h1=   +7.7 h2=  -50.6 drought=   +0.0 2x=   -65.8 
+  USDJPY  ob  S k1.5 rr5: N=  156 win=16.7% PF=0.81 sumR=   -28.5 h1=   +3.3 h2=  -31.8 drought=   +0.0 2x=   -54.0 
+  USDJPY  ob  S k1.5 rr7: N=  150 win=14.7% PF=0.97 sumR=    -4.6 h1=   -0.2 h2=   -4.4 drought=   +0.0 2x=   -32.2 
+  AUDJPY  fvg L k1.0 rr3: N= 2745 win=26.3% PF=0.93 sumR=  -149.3 h1=  +42.7 h2= -192.0 drought= -112.1 2x=  -421.7 
+  AUDJPY  fvg L k1.0 rr5: N= 2164 win=17.2% PF=0.93 sumR=  -131.3 h1=  +34.6 h2= -165.9 drought=  -79.4 2x=  -324.4 
+  AUDJPY  fvg L k1.0 rr7: N= 1819 win=13.5% PF=1.00 sumR=    -1.9 h1=  +70.6 h2=  -72.5 drought=  -88.3 2x=  -146.7 
+  AUDJPY  fvg L k1.5 rr3: N= 1010 win=27.0% PF=0.98 sumR=   -13.2 h1=  -24.7 h2=  +11.5 drought=  -19.0 2x=  -100.2 
+  AUDJPY  fvg L k1.5 rr5: N=  878 win=17.8% PF=0.98 sumR=   -13.9 h1=   -8.5 h2=   -5.4 drought=   -6.2 2x=   -79.6 
+  AUDJPY  fvg L k1.5 rr7: N=  801 win=12.6% PF=0.93 sumR=   -51.1 h1=  -35.2 h2=  -15.9 drought=  -27.0 2x=  -104.0 
+  AUDJPY  fvg S k1.0 rr3: N= 3076 win=25.1% PF=0.77 sumR=  -678.1 h1= -343.6 h2= -334.5 drought=  -99.9 2x= -1357.5 
+  AUDJPY  fvg S k1.0 rr5: N= 2526 win=17.4% PF=0.80 sumR=  -530.7 h1= -305.1 h2= -225.6 drought=  -73.9 2x= -1156.6 
+  AUDJPY  fvg S k1.0 rr7: N= 2192 win=13.3% PF=0.81 sumR=  -472.7 h1= -268.2 h2= -204.5 drought=   +0.7 2x= -1065.7 
+  AUDJPY  fvg S k1.5 rr3: N= 1401 win=25.0% PF=0.78 sumR=  -290.7 h1= -154.2 h2= -136.5 drought=  -41.5 2x=  -581.3 
+  AUDJPY  fvg S k1.5 rr5: N= 1233 win=17.3% PF=0.80 sumR=  -251.0 h1= -188.5 h2=  -62.6 drought=  -21.0 2x=  -540.4 
+  AUDJPY  fvg S k1.5 rr7: N= 1113 win=13.7% PF=0.85 sumR=  -187.1 h1= -124.0 h2=  -63.1 drought=  -10.1 2x=  -472.7 
+  AUDJPY  ob  L k1.0 rr3: N= 2011 win=25.7% PF=0.92 sumR=  -126.6 h1=  -37.8 h2=  -88.8 drought=  -52.5 2x=  -313.5 
+  AUDJPY  ob  L k1.0 rr5: N= 1702 win=18.6% PF=1.03 sumR=   +44.2 h1=  +77.8 h2=  -33.6 drought=  -63.0 2x=   -98.5 
+  AUDJPY  ob  L k1.0 rr7: N= 1473 win=14.0% PF=1.04 sumR=   +60.0 h1= +103.6 h2=  -43.5 drought=  -52.4 2x=   -50.3 
+  AUDJPY  ob  L k1.5 rr3: N=  655 win=25.6% PF=0.91 sumR=   -46.0 h1=  -30.8 h2=  -15.2 drought=   -4.2 2x=  -105.4 
+  AUDJPY  ob  L k1.5 rr5: N=  609 win=17.9% PF=0.97 sumR=   -17.1 h1=  -11.0 h2=   -6.1 drought=  -13.2 2x=   -67.4 
+  AUDJPY  ob  L k1.5 rr7: N=  569 win=11.6% PF=0.84 sumR=   -89.1 h1=  -41.2 h2=  -47.8 drought=  -30.3 2x=  -129.9 
+  AUDJPY  ob  S k1.0 rr3: N= 2365 win=23.3% PF=0.67 sumR=  -774.0 h1= -330.5 h2= -443.5 drought= -141.3 2x= -1339.8 
+  AUDJPY  ob  S k1.0 rr5: N= 2070 win=16.4% PF=0.72 sumR=  -635.1 h1= -253.7 h2= -381.4 drought=  -94.7 2x= -1184.1 
+  AUDJPY  ob  S k1.0 rr7: N= 1870 win=11.9% PF=0.69 sumR=  -663.8 h1= -274.5 h2= -389.2 drought= -122.0 2x= -1201.8 
+  AUDJPY  ob  S k1.5 rr3: N=  912 win=22.6% PF=0.62 sumR=  -367.1 h1= -107.5 h2= -259.6 drought=  -59.7 2x=  -603.6 
+  AUDJPY  ob  S k1.5 rr5: N=  853 win=16.4% PF=0.69 sumR=  -301.2 h1=  -85.4 h2= -215.8 drought=  -42.6 2x=  -546.4 
+  AUDJPY  ob  S k1.5 rr7: N=  815 win=11.4% PF=0.63 sumR=  -368.9 h1= -115.0 h2= -253.9 drought=  -51.8 2x=  -621.3 
+  GBPJPY  fvg L k1.0 rr3: N= 2793 win=26.4% PF=1.00 sumR=    -1.3 h1=  -57.1 h2=  +55.8 drought=  +62.0 2x=  -119.1 
+  GBPJPY  fvg L k1.0 rr5: N= 2223 win=18.7% PF=1.08 sumR=  +159.5 h1=  +21.9 h2= +137.6 drought=  +63.2 2x=   +85.0 DEEP-PASS
+  GBPJPY  fvg L k1.0 rr7: N= 1884 win=13.3% PF=1.02 sumR=   +28.0 h1=  -75.3 h2= +103.3 drought=  +33.8 2x=   -20.6 
+  GBPJPY  fvg L k1.5 rr3: N= 1215 win=26.9% PF=1.04 sumR=   +36.5 h1=  -28.9 h2=  +65.3 drought=  +60.5 2x=    -9.5 
+  GBPJPY  fvg L k1.5 rr5: N= 1051 win=17.7% PF=1.03 sumR=   +23.9 h1=   -5.8 h2=  +29.7 drought=   +7.5 2x=    -6.3 
+  GBPJPY  fvg L k1.5 rr7: N=  947 win=13.3% PF=1.03 sumR=   +28.0 h1=  -33.3 h2=  +61.3 drought=  +27.9 2x=    +9.6 
+  GBPJPY  fvg S k1.0 rr3: N= 3048 win=25.1% PF=0.85 sumR=  -386.0 h1= -129.0 h2= -257.1 drought=  -57.3 2x=  -786.9 
+  GBPJPY  fvg S k1.0 rr5: N= 2526 win=17.2% PF=0.87 sumR=  -312.4 h1=  -61.0 h2= -251.4 drought=  -24.5 2x=  -701.1 
+  GBPJPY  fvg S k1.0 rr7: N= 2155 win=12.6% PF=0.83 sumR=  -375.6 h1=  -92.0 h2= -283.6 drought=  -35.1 2x=  -766.1 
+  GBPJPY  fvg S k1.5 rr3: N= 1486 win=24.4% PF=0.83 sumR=  -219.8 h1=  -91.9 h2= -127.9 drought=  -59.1 2x=  -409.0 
+  GBPJPY  fvg S k1.5 rr5: N= 1306 win=16.9% PF=0.86 sumR=  -179.2 h1=  -43.9 h2= -135.3 drought=  -39.2 2x=  -374.9 
+  GBPJPY  fvg S k1.5 rr7: N= 1189 win=12.4% PF=0.82 sumR=  -217.5 h1=  -24.8 h2= -192.7 drought=  -36.0 2x=  -424.5 
+  GBPJPY  ob  L k1.0 rr3: N= 2112 win=26.4% PF=1.01 sumR=   +18.7 h1=  +88.7 h2=  -70.0 drought=  -42.0 2x=   -68.0 
+  GBPJPY  ob  L k1.0 rr5: N= 1722 win=18.7% PF=1.10 sumR=  +139.7 h1= +117.3 h2=  +22.3 drought=  -39.0 2x=   +79.5 DEEP-PASS
+  GBPJPY  ob  L k1.0 rr7: N= 1421 win=14.1% PF=1.10 sumR=  +129.9 h1= +108.6 h2=  +21.2 drought=  -27.4 2x=   +88.3 DEEP-PASS
+  GBPJPY  ob  L k1.5 rr3: N=  850 win=24.1% PF=0.89 sumR=   -73.0 h1=   -8.5 h2=  -64.5 drought=  -26.4 2x=  -106.9 
+  GBPJPY  ob  L k1.5 rr5: N=  750 win=17.2% PF=0.98 sumR=   -10.1 h1=  +16.1 h2=  -26.2 drought=  -25.8 2x=   -33.7 
+  GBPJPY  ob  L k1.5 rr7: N=  680 win=12.1% PF=0.92 sumR=   -50.3 h1=  +35.4 h2=  -85.6 drought=  -59.9 2x=   -66.5 
+  GBPJPY  ob  S k1.0 rr3: N= 2379 win=24.1% PF=0.80 sumR=  -407.3 h1= -114.1 h2= -293.2 drought=  -47.2 2x=  -720.1 
+  GBPJPY  ob  S k1.0 rr5: N= 2068 win=16.5% PF=0.83 sumR=  -339.7 h1= -104.2 h2= -235.5 drought=  -28.5 2x=  -659.2 
+  GBPJPY  ob  S k1.0 rr7: N= 1844 win=12.5% PF=0.82 sumR=  -335.7 h1= -105.8 h2= -229.9 drought=  -44.1 2x=  -657.8 
+  GBPJPY  ob  S k1.5 rr3: N= 1017 win=23.6% PF=0.78 sumR=  -197.8 h1=  -74.2 h2= -123.7 drought=  -28.3 2x=  -329.6 
+  GBPJPY  ob  S k1.5 rr5: N=  948 win=16.5% PF=0.82 sumR=  -165.4 h1=  -50.5 h2= -114.9 drought=  -14.8 2x=  -308.6 
+  GBPJPY  ob  S k1.5 rr7: N=  887 win=12.1% PF=0.79 sumR=  -192.7 h1=  -81.6 h2= -111.0 drought=  -34.7 2x=  -344.9 
+  USDCHF  fvg L k1.0 rr3: N= 2929 win=24.6% PF=0.92 sumR=  -189.1 h1=  -28.7 h2= -160.4 drought=   -7.6 2x=  -325.4 
+  USDCHF  fvg L k1.0 rr5: N= 2363 win=16.9% PF=0.97 sumR=   -56.6 h1=  +62.9 h2= -119.5 drought=  +14.7 2x=  -134.5 
+  USDCHF  fvg L k1.0 rr7: N= 2094 win=12.2% PF=0.95 sumR=  -104.9 h1=  -18.6 h2=  -86.4 drought=  +22.0 2x=  -148.5 
+  USDCHF  fvg L k1.5 rr3: N= 1556 win=23.6% PF=0.88 sumR=  -148.6 h1=  -87.5 h2=  -61.1 drought=  +27.9 2x=  -206.7 
+  USDCHF  fvg L k1.5 rr5: N= 1360 win=15.3% PF=0.88 sumR=  -143.8 h1=  -66.3 h2=  -77.4 drought=  +37.0 2x=  -174.3 
+  USDCHF  fvg L k1.5 rr7: N= 1262 win=11.3% PF=0.88 sumR=  -133.4 h1=  -78.0 h2=  -55.5 drought=  +55.5 2x=  -146.1 
+  USDCHF  fvg S k1.0 rr3: N= 2793 win=25.3% PF=0.82 sumR=  -453.6 h1=  -64.9 h2= -388.7 drought= -155.4 2x=  -954.3 
+  USDCHF  fvg S k1.0 rr5: N= 2217 win=16.7% PF=0.79 sumR=  -471.4 h1=  -66.3 h2= -405.2 drought= -170.7 2x=  -950.9 
+  USDCHF  fvg S k1.0 rr7: N= 1848 win=12.6% PF=0.77 sumR=  -452.0 h1= -120.8 h2= -331.2 drought= -211.4 2x=  -922.4 
+  USDCHF  fvg S k1.5 rr3: N= 1608 win=24.9% PF=0.80 sumR=  -290.0 h1=  -45.7 h2= -244.2 drought=  -92.6 2x=  -575.5 
+  USDCHF  fvg S k1.5 rr5: N= 1346 win=16.0% PF=0.74 sumR=  -348.2 h1=  -43.7 h2= -304.4 drought= -111.8 2x=  -642.4 
+  USDCHF  fvg S k1.5 rr7: N= 1150 win=12.0% PF=0.72 sumR=  -344.7 h1=  -57.0 h2= -287.7 drought= -129.5 2x=  -645.2 
+  USDCHF  ob  L k1.0 rr3: N= 2307 win=25.5% PF=0.97 sumR=   -62.8 h1=   -9.1 h2=  -53.7 drought=  -36.8 2x=  -167.1 
+  USDCHF  ob  L k1.0 rr5: N= 1891 win=17.6% PF=1.02 sumR=   +36.4 h1=   -3.7 h2=  +40.0 drought=   -1.6 2x=   -20.2 
+  USDCHF  ob  L k1.0 rr7: N= 1642 win=14.0% PF=1.10 sumR=  +145.9 h1=   +9.6 h2= +136.3 drought=  +54.0 2x=  +119.1 DEEP-PASS
+  USDCHF  ob  L k1.5 rr3: N= 1225 win=25.6% PF=0.97 sumR=   -31.9 h1=   +5.7 h2=  -37.7 drought=  -35.8 2x=   -85.3 
+  USDCHF  ob  L k1.5 rr5: N= 1072 win=17.1% PF=0.98 sumR=   -21.3 h1=  -42.2 h2=  +21.0 drought=  -25.8 2x=   -52.4 
+  USDCHF  ob  L k1.5 rr7: N=  991 win=13.3% PF=1.03 sumR=   +22.5 h1=  -67.0 h2=  +89.5 drought=   +9.3 2x=    +7.9 
+  USDCHF  ob  S k1.0 rr3: N= 2374 win=25.4% PF=0.82 sumR=  -367.5 h1=  -42.6 h2= -324.9 drought= -105.3 2x=  -781.7 
+  USDCHF  ob  S k1.0 rr5: N= 2033 win=17.6% PF=0.84 sumR=  -317.5 h1=   +3.7 h2= -321.2 drought=  -79.8 2x=  -744.5 
+  USDCHF  ob  S k1.0 rr7: N= 1782 win=13.4% PF=0.84 sumR=  -310.2 h1=  +11.4 h2= -321.5 drought=  -84.5 2x=  -751.4 
+  USDCHF  ob  S k1.5 rr3: N= 1290 win=25.6% PF=0.83 sumR=  -194.6 h1=  -20.8 h2= -173.8 drought=  -53.8 2x=  -420.9 
+  USDCHF  ob  S k1.5 rr5: N= 1214 win=18.3% PF=0.89 sumR=  -134.8 h1=  +32.0 h2= -166.8 drought=  -37.3 2x=  -386.6 
+  USDCHF  ob  S k1.5 rr7: N= 1103 win=13.2% PF=0.82 sumR=  -206.0 h1=   -9.2 h2= -196.8 drought=  -36.5 2x=  -478.5 
+PASSERS (DEEP Dukascopy 2000/11-2026 (gate: midpoint halves +, PF>1.05)): 27
+  XAUUSD__fvg_L_k1.0_rr3
+  XAUUSD__fvg_L_k1.0_rr5
+  XAUUSD__fvg_L_k1.0_rr7
+  XAUUSD__fvg_L_k1.5_rr3
+  XAUUSD__fvg_L_k1.5_rr5
+  XAUUSD__fvg_L_k1.5_rr7
+  XAUUSD__ob__L_k1.0_rr7
+  XAUUSD__ob__L_k1.5_rr5
+  BTCUSD__fvg_L_k1.0_rr3
+  BTCUSD__fvg_L_k1.0_rr5
+  BTCUSD__fvg_L_k1.5_rr3
+  BTCUSD__fvg_L_k1.5_rr5
+  BTCUSD__fvg_L_k1.5_rr7
+  BTCUSD__ob__L_k1.0_rr5
+  BTCUSD__ob__L_k1.0_rr7
+  BTCUSD__ob__L_k1.5_rr7
+  USDJPY__fvg_L_k1.0_rr5
+  USDJPY__fvg_L_k1.0_rr7
+  USDJPY__fvg_L_k1.5_rr5
+  USDJPY__fvg_L_k1.5_rr7
+  USDJPY__ob__L_k1.0_rr3
+  USDJPY__ob__L_k1.5_rr5
+  USDJPY__ob__L_k1.5_rr7
+  GBPJPY__fvg_L_k1.0_rr5
+  GBPJPY__ob__L_k1.0_rr5
+  GBPJPY__ob__L_k1.0_rr7
+  USDCHF__ob__L_k1.0_rr7
+======================================================================================================================
+ROOT passers : 30
+DEEP passers : 27
+INTERSECTION (root PASS + deep DEEP-PASS on same variant):
+  BTCUSD__ob__L_k1.0_rr5
+  BTCUSD__ob__L_k1.0_rr7
+  GBPJPY__fvg_L_k1.0_rr5
+  GBPJPY__ob__L_k1.0_rr5
+  GBPJPY__ob__L_k1.0_rr7
+  USDCHF__ob__L_k1.0_rr7
+  USDJPY__fvg_L_k1.0_rr5
+  USDJPY__fvg_L_k1.0_rr7
+  USDJPY__fvg_L_k1.5_rr7
+  USDJPY__ob__L_k1.0_rr3
+  USDJPY__ob__L_k1.5_rr5
+  USDJPY__ob__L_k1.5_rr7
+  XAUUSD__fvg_L_k1.5_rr3

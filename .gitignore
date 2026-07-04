@@ -51,6 +51,12 @@ setup_telegram.py
 # Research-hunt deliverable CSVs — track despite the global *.csv ignore.
 !research/github_hunt/GITHUB_IDEA_SHORTLIST.csv
 !TRADINGVIEW_STRATEGY_SHORTLIST.csv
+# Stop-audit + breadth-campaign verdict tables (small evidence CSVs; the bulky
+# MAE/ref-trades/candle CSVs stay local-only, regenerable via each dir's scripts).
+!research/stop_audit/out_*_stats.csv
+!research/stop_audit/out_*_variants.csv
+!research/stop_audit/out_*_parity.csv
+!research/breadth/out/summary.csv
 
 # MT5 headless reconciliation — track the distilled CSV; the bulky raw HTML/PNG
 # tester reports (~29 MB) stay on local disk only (in out/), not in git.
