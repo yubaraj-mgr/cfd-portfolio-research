@@ -12,6 +12,14 @@ ONE-TIME SETUP (free):
         TELEGRAM_BOT_TOKEN=123456789:ABC-DEF...
         TELEGRAM_CHAT_ID=987654321
 
+CHANNEL ROUTING (2026-07-05): one bot, several chats. Optional .env keys route
+alert categories to their own Telegram group; anything unset falls back to
+TELEGRAM_CHAT_ID (so nothing breaks before the groups exist):
+        TELEGRAM_CHAT_ID_SIGNALS=-100...   # new-trade entries
+        TELEGRAM_CHAT_ID_RESULTS=-100...   # TP/SL hits, closes
+        TELEGRAM_CHAT_ID_OPS=-100...       # engine ops + desk audit + watchdog
+Discover group ids after adding the bot: python tools/telegram_channels.py
+
 Usage:
     python notify.py "hello from the trading box"        # send a message
     python notify.py --test                              # send a setup test
@@ -34,10 +42,21 @@ def _cfg(name):
     return v
 
 
-def send(text, parse_mode="Markdown"):
-    """Send a message to the configured Telegram chat. Returns True on success."""
+def _chat_for(channel):
+    """Resolve the chat id for a category; unset categories fall back to the
+    default chat so routing can be adopted one group at a time."""
+    if channel:
+        v = _cfg(f"TELEGRAM_CHAT_ID_{str(channel).upper()}")
+        if v:
+            return v
+    return _cfg("TELEGRAM_CHAT_ID")
+
+
+def send(text, parse_mode="Markdown", channel=None):
+    """Send a message to the configured Telegram chat. Returns True on success.
+    channel: None | 'signals' | 'results' | 'ops' (see header)."""
     token = _cfg("TELEGRAM_BOT_TOKEN")
-    chat = _cfg("TELEGRAM_CHAT_ID")
+    chat = _chat_for(channel)
     if not token or not chat:
         sys.stderr.write("TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID not set in .env "
                          "(see notify.py header for the 1-time setup).\n")
@@ -56,12 +75,12 @@ def send(text, parse_mode="Markdown"):
     return r.ok
 
 
-def send_animation(animation, caption=None, parse_mode="Markdown"):
+def send_animation(animation, caption=None, parse_mode="Markdown", channel=None):
     """Send a GIF/animation (a URL Telegram fetches, or a file_id) with an optional
     caption. Best-effort: any failure returns False and never raises, so a broken GIF
     URL can NEVER swallow the text alert that was already sent separately."""
     token = _cfg("TELEGRAM_BOT_TOKEN")
-    chat = _cfg("TELEGRAM_CHAT_ID")
+    chat = _chat_for(channel)
     if not token or not chat or not animation:
         return False
     url = f"https://api.telegram.org/bot{token}/sendAnimation"
@@ -88,12 +107,12 @@ def trade_alert(symbol, module, side, entry=None, sl=None, tp=None, rr=None, not
     if sl is not None:    lines.append(f"SL `{sl}`")
     if tp is not None:    lines.append(f"TP `{tp}`" + (f"  (1:{rr})" if rr else ""))
     if note:              lines.append(note)
-    return send("\n".join(lines))
+    return send("\n".join(lines), channel="signals")
 
 
 def drawdown_alert(equity, peak, dd_pct, threshold):
     return send(f"⚠️ *Drawdown {dd_pct:.1f}%* (threshold {threshold:.0f}%)\n"
-                f"equity `{equity:,.0f}`  peak `{peak:,.0f}`")
+                f"equity `{equity:,.0f}`  peak `{peak:,.0f}`", channel="ops")
 
 
 if __name__ == "__main__":

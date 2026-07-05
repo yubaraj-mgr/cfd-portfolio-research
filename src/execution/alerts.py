@@ -12,6 +12,7 @@ Wired into:
   - portfolio_engine.run/run_once -> startup "engine online" ping
   - portfolio_engine run loop    -> drawdown-band alerts
 """
+import html as _html
 import logging
 
 _log = logging.getLogger("alerts")
@@ -48,8 +49,8 @@ def _tag(mode):
 
 
 def info(text):
-    """Free-form message (startup pings, notes)."""
-    return _safe(lambda: _notify.send(text))
+    """Free-form message (startup pings, notes) -> the OPS channel."""
+    return _safe(lambda: _notify.send(text, channel="ops"))
 
 
 def _desc(module):
@@ -69,10 +70,19 @@ def _fmt(x):
         return str(x)
 
 
-def _send_plain(text):
+def _send_plain(text, channel=None):
     """Operational alerts go out as PLAIN TEXT — module names have underscores that
-    Telegram's Markdown mis-parses, so don't ask it to parse markup at all."""
-    return _safe(lambda: _notify.send(text, parse_mode=None))
+    Telegram's Markdown mis-parses, so don't ask it to parse markup at all.
+    channel routes to a category group (signals/results/ops); unset falls back."""
+    return _safe(lambda: _notify.send(text, parse_mode=None, channel=channel))
+
+
+def _send_html(text, channel=None):
+    """Result alerts use HTML parse mode: safe with underscored module names
+    (unlike Markdown) and gives BOLD headlines. Dynamic fields must be escaped
+    with html.escape by the caller. notify retries plain on a 400, so a markup
+    slip degrades to plain text instead of dropping the alert."""
+    return _safe(lambda: _notify.send(text, parse_mode="HTML", channel=channel))
 
 
 def trade(mode, symbol, module, side, *, entry=None, sl=None, tp=None, rr=None,
@@ -102,73 +112,53 @@ def trade(mode, symbol, module, side, *, entry=None, sl=None, tp=None, rr=None,
         paid = "  (paid to hold)" if swap > 0 else ""
         lines.append(f"Swap:   {'+' if swap > 0 else ''}{_fmt(swap)}/lot/day{paid}")
     lines.append(_tag(mode))
-    return _send_plain("\n".join(lines))
+    return _send_plain("\n".join(lines), channel="signals")
 
 
 def closed(mode, symbol, module, reason=""):
-    """A position-closed alert."""
-    lines = [f"⚪ CLOSED  ·  {symbol}", module]
+    """A position-closed alert (engine-side close: timeout/regime, not SL/TP)."""
+    lines = [f"⚪ <b>CLOSED  ·  {_html.escape(str(symbol))}</b>", _html.escape(module)]
     d = _desc(module)
     if d:
-        lines.append(d)
+        lines.append(_html.escape(d))
     if reason:
-        lines.append(f"Reason: {reason}")
-    lines.append(_tag(mode))
-    return _send_plain("\n".join(lines))
-
-
-# Win/loss GIFs (swap freely): override via .env WIN_GIF_URLS / LOSS_GIF_URLS
-# (comma-separated Giphy/Tenor .gif URLs). Best-effort — a broken URL never blocks the
-# text alert. Multiple entries rotate by ticket so it's not the same clip every time.
-_DEFAULT_WIN_GIFS = (
-    "https://media.giphy.com/media/g9582DNuQppxC/giphy.gif,"       # money rain
-    "https://media.giphy.com/media/26u4cqiYI30juCOGY/giphy.gif"    # celebration
-)
-_DEFAULT_LOSS_GIFS = (
-    "https://media.giphy.com/media/l2JhpjWPccQhsAMfu/giphy.gif,"   # sad
-    "https://media.giphy.com/media/3oEjHV0z8S7WM4MwnK/giphy.gif"   # facepalm
-)
-
-
-def _gifs(kind):
-    key = "WIN_GIF_URLS" if kind == "tp" else "LOSS_GIF_URLS"
-    default = _DEFAULT_WIN_GIFS if kind == "tp" else _DEFAULT_LOSS_GIFS
-    raw = None
-    if _notify is not None:
-        try:
-            raw = _notify._cfg(key)
-        except Exception:
-            raw = None
-    return [u.strip() for u in (raw or default).split(",") if u.strip()]
+        lines.append(f"Reason: {_html.escape(str(reason))}")
+    lines.append(f"<i>{_tag(mode)}</i>")
+    return _send_html("\n".join(lines), channel="results")
 
 
 def sltp_hit(mode, symbol, module, kind, *, pnl_usd, r_mult, entry, close, ticket=0):
     """A broker-side SL/TP (or margin stop-out) close alert — the win/loss ping.
-    kind: 'tp' (win) | 'sl' (loss) | 'so' (margin stop-out). Rich emoji text is sent
-    FIRST (guaranteed), then a best-effort GIF (pure garnish; failure is swallowed)."""
+    kind: 'tp' (win) | 'sl' (loss) | 'so' (margin stop-out). Emoji-banner text only —
+    GIFs removed 2026-07-05 (user preference)."""
     d = _desc(module)
     tail = d if d else module
+    # style (user-tuned 2026-07-05): emoji color banner + HTML bold — the verdict
+    # must read from the chat-list preview alone (green wall = win, red wall = loss)
     if kind == "tp":
-        head = "\U0001F3AF\U0001F7E2\U0001F4B0  TAKE PROFIT HIT  \U0001F4B0\U0001F7E2\U0001F3AF"
-        verdict = f"✅ WIN  +{r_mult:.2f}R   (+${pnl_usd:,.2f})"
+        banner = "\U0001F7E2" * 8
+        head = "\U0001F4B0  TAKE PROFIT HIT  \U0001F4B0"
+        verdict = f"✅ <b>WIN  +{r_mult:.2f}R</b>"
+        money = f"\U0001F4B5 <b>+${pnl_usd:,.2f}</b>"
     elif kind == "so":
-        head = "\U0001F6A8\U0001F6A8  MARGIN STOP-OUT  \U0001F6A8\U0001F6A8"
-        verdict = f"❌ {r_mult:.2f}R   (${pnl_usd:,.2f})"
+        banner = "\U0001F6A8" * 8
+        head = "\U0001F198  MARGIN STOP-OUT  \U0001F198"
+        verdict = f"❌ <b>{r_mult:.2f}R</b>"
+        money = f"\U0001F4B8 <b>${pnl_usd:,.2f}</b>"
     else:
-        head = "\U0001F6D1\U0001F534  STOP LOSS HIT  \U0001F534\U0001F6D1"
-        verdict = f"❌ LOSS  {r_mult:.2f}R   (${pnl_usd:,.2f})"
-    lines = [head, f"{symbol}  ·  {tail}", "", verdict,
-             f"entry {_fmt(entry)} -> close {_fmt(close)}", _tag(mode)]
-    ok = _send_plain("\n".join(lines))
-    # best-effort GIF (never blocks trading, never masks the text alert above)
-    if _notify is not None:
-        try:
-            gifs = _gifs("tp" if kind == "tp" else "sl")
-            if gifs:
-                _notify.send_animation(gifs[int(ticket) % len(gifs)])
-        except Exception as e:                              # pragma: no cover
-            _log.debug("gif suppressed: %s", e)
-    return ok
+        banner = "\U0001F534" * 8
+        head = "\U0001F6D1  STOP LOSS HIT  \U0001F6D1"
+        verdict = f"❌ <b>LOSS  {r_mult:.2f}R</b>"
+        money = f"\U0001F4B8 <b>${pnl_usd:,.2f}</b>"
+    lines = [banner,
+             f"<b>{head}</b>",
+             banner, "",
+             verdict,
+             money, "",
+             f"{_html.escape(str(symbol))}  ·  {_html.escape(tail)}",
+             f"{_fmt(entry)} → {_fmt(close)}",
+             f"<i>{_tag(mode)}</i>"]
+    return _send_html("\n".join(lines), channel="results")
 
 
 def failed(mode, module, retcode, comment=""):
@@ -177,7 +167,7 @@ def failed(mode, module, retcode, comment=""):
     if comment:
         lines.append(comment)
     lines.append(_tag(mode))
-    return _send_plain("\n".join(lines))
+    return _send_plain("\n".join(lines), channel="ops")
 
 
 def drawdown(equity, peak, dd_pct, threshold):

@@ -1,6 +1,12 @@
 # Non-Momentum Edge Hunt — FINDINGS
 
-**Date:** 2026-06-28. **Why:** the book is ~95% momentum (`PORTFOLIO_EDGE_STRUCTURE.md`), so a real diversifier
+> **DATA-QUALITY CORRECTION 2026-07-05** (`research/data_quality/DIRTY_WINDOW_REVALIDATION.md`):
+> the Friday-long table below contains fabricated hole-spanning trades — the builder's
+> `diff().shift(-1)` books the whole gap as one "weekend" (exit_dt hardcoded entry+3d):
+> USTEC 2023-08-25 spans the 54bd hole (+11.87R), plus 2011 file-start gaps (USTEC +10.09R,
+> US500 +18.20R) = +40.2R fake (8.3% of the sleeve). Clean re-statement (2013+, real spans):
+> US500 +189.1R, USTEC +267.8R — the verdict SURVIVES, magnitudes trim ~5%. Module is CUT
+> since the mini flip 2026-07-04; any re-admission must use the clean ledger + a max-span guard. **Why:** the book is ~95% momentum (`PORTFOLIO_EDGE_STRUCTURE.md`), so a real diversifier
 must be a DIFFERENT MECHANISM, not another costume. Hunted two non-momentum families on the book's deep-history
 assets with every gate from the start (drought+, **uncorrelated to book**, real cost, DSR). Script:
 `research/nonmomentum_edge_hunt.py` → `nonmomentum_edge_results.csv`.

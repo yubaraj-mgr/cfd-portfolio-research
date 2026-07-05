@@ -8,8 +8,10 @@ Only durable rules are kept. Source notes cite the research files reviewed:
 - **[F4]** Quantitative Trading Strategy Family Framework 2 (institutional factor cards)
 - **[F5]** Trend Following
 - **[F6]** Market Regimes: Overview (the 6-state framework + regime-based testing/construction)
+- **[F7]** Detecting When a Trading Edge Is Dying (edge-death detection stack + decay governance)
+- **[F8]** Trading Strategy Graveyard (literature survey — how/why strategy families die; validation + 2 framework adds)
 
-> F3 and F4 added little unique value for this project (see end of file). **F6 is high-value and fully integrated** (new "Market Regimes" + "Regime-Based Portfolio Testing & Construction" sections) — it is the framework behind `docs/REGIME_SURVIVAL_AUDIT.md` and independently validates our edge-concentration finding.
+> F3 and F4 added little unique value for this project (see end of file). **F6 is high-value and fully integrated** (new "Market Regimes" + "Regime-Based Portfolio Testing & Construction" sections) — it is the framework behind `docs/REGIME_SURVIVAL_AUDIT.md` and independently validates our edge-concentration finding. **F7 is high-value and fully integrated** (new "Edge-Death Detection & Live Decay Governance" section) — it is the academic/practitioner backing for the calibrated gates, the watch bot (`tools/watch_bot.py`), and the "watch, don't panic-cut" handling of live module bleeds.
 
 ---
 
@@ -141,6 +143,134 @@ Single-instrument, OHLCV-expressible, fits 15min–5d. Build in this order:
 
 ---
 
+## Edge-Death Detection & Live Decay Governance
+
+- **"Dead" is rarely one thing — diagnose WHICH failure before any action.** Four distinct
+  deaths: (1) **signal decay** (forecast quality gone), (2) **cost death** (gross edge intact,
+  net edge destroyed by slippage/spread/financing), (3) **regime mismatch** (edge dormant, not
+  dead — recurring drift is a documented phenomenon), (4) **portfolio-context failure** (works
+  standalone but stopped diversifying the book). Treating all underperformance as identical is
+  amateur hour.
+- **Detection is a STACK, never a single test.** Layers: rolling outcome metrics vs **ex-ante**
+  uncertainty bands → sequential detectors (CUSUM / Page–Hinkley) on per-trade outcome or
+  residual streams → distribution drift in market state AND the execution layer → regime
+  interpretation → explicit governance triggers. **No single p-value owns the kill switch.**
+- **The earliest warnings are NOT Sharpe/CAGR** (slow, aggregate). They are: slippage vs
+  arrival price, rolling expectancy, **hit-rate × payoff decomposition**
+  (E[R] = p·W̄ − (1−p)·L̄ — each component can die while the others look fine), MAE/MFE
+  geometry, and time-to-target/duration drift. **Net-vs-gross decomposition separates signal
+  death from cost death** — monitor them separately or you will fix the wrong thing.
+- **Sample-size honesty for monitoring windows:** hit-rate 95% CI half-width ≈ **±22pp at 20
+  trades, ±14 at 50, ±10 at 100, ±7 at 200, ±4 at 500**. For a swing-style book: 30–100-trade
+  windows + monthly/quarterly governance; a 20-trade window is a dashboard hint, never a
+  verdict. **Repeated overlapping-window testing at naive 5% is a false-alarm machine** —
+  that is exactly what sequential detectors exist to replace. False alarms are the tax of
+  monitoring; corroboration is the discount.
+- **The graduated ladder (adopt):** CONTINUE while outcomes sit inside pre-defined envelopes →
+  investigate on ONE alarm → **PAUSE only when TWO INDEPENDENT layers agree** → DISABLE on
+  null/negative edge across multiple windows that survives cost/regime decomposition → RETIRE
+  on structural/economic judgement (mechanism crowded/arbitraged/venue-changed — an economic
+  call, not only a p-value) → **REBUILD** when the edge still lives at another horizon or
+  implementation (documented: fastest-horizon trend decayed persistently while slower horizons
+  survived; post-publication predictor decay is real; post-2007 correlation rise cut the number
+  of independent trends without killing the signal family).
+- **Sequence matters:** a sharp drawdown after a policy shock is not the same evidence as a
+  slow persistent collapse in forecast quality. Rough regime-specific periods followed by
+  recovery are the norm for real edges.
+- **Desk mapping (already built):** the calibrated gates (material-loss only, ≥5yr/≥100-trade
+  veto) = the governance layer; `tools/watch_bot.py` = layer 1 (outcome bands) + the execution
+  reconcile; the US500_BOS 2025-26 bleed = the worked example (one lens, n=45, ~1.7σ → WATCH,
+  not cut). **Upgrade path when trade counts grow:** CUSUM/Page–Hinkley on the per-trade R
+  stream, net-vs-gross panes, MAE/MFE drift tracking.
+
+> ⚠️ **Sizing conflict (flagged):** F7's ladder includes "reduce risk when one detector fires"
+> (per-strategy throttling). Desk law from our own falsification record: per-module
+> reweighting is OVERFIT and streak-reactive filters all failed — so we adopt the ladder for
+> **governance decisions** (watch → review → cut via full gauntlet), but sizing responses stay
+> **global-dial or full cut**, never dynamic per-module throttling.
+>
+> ⚠️ **Regime-model scope (flagged):** F7 ranks HMM/Markov-switching "strong" — as CONTEXT for
+> interpreting deterioration (regime-conditioned baselines), not as trade filters. Our regime
+> FILTERS as edges tested null; keep regimes diagnostic, consistent with F6's soft-scaling
+> stance and our uniform-sizing law.
+
+*Discarded from F7 and why: the full statistical method zoo (SPRT/BOCPD/KSWIN/PSI/KL/JSD/Chow
+mechanics — kept only the production ranking: expectancy bands + CUSUM/PH + PSR/DSR + execution
+monitoring as the always-on core); HFT/intraday windowing guidance (book is swing/position);
+the Python package menu (river/ruptures/hmmlearn — implementation trivia); firm anecdotes
+(RenTec/Bridgewater internal procedures are officially undocumented — the report itself says
+claims beyond that are guesswork).*
+
+*Source notes: F7 (entire section); reinforces F6 ("cold strategy may be dormant, not dead")
+and the Backtesting Standards cost-stress discipline.*
+
+### [F8] Strategy Graveyard — cross-check (literature SURVEY, not primary research)
+
+*A cited survey of dead/dying strategy families (McLean-Pontiff post-publication anomaly decay;
+Bailey-Lopez de Prado PBO/overfitting; Hurst-Ooi-Pedersen century-of-trend; Khandani-Lo Aug-2007
+quant unwind; Chordia et al sub-second macro-news reaction). NO new data — value = external
+validation + framework upgrades; cite the papers under it, never the survey. **FULL verbatim
+extraction of the CFD-swing-tailored version (every verdict/number/citation + the 5-number death
+dashboard + kill-or-keep decision tree + the CFD financing table + desk annotations) =
+`docs/STRATEGY_GRAVEYARD_CFD.md`** (saved in full at user request 2026-07-05; the bullets below are
+just the additive-over-F7 highlights).*
+
+- **Death taxonomy (extends F7's 4 deaths to ~8 CAUSES):** arbitraged/commoditized · execution-cost
+  · **crowding** (edge becomes a financing/exit problem not forecasting — LTCM, Aug-2007) · regime
+  mismatch (= drought) · **hidden-tail** (steady gains then blowup: short-vol, carry crash,
+  martingale/grid, Volmageddon) · **backtest illusion** (never alive) · **permanent structural**
+  (tech/venue removed the window). Use as the "diagnose WHICH death" menu before any action.
+- **Drought-vs-death fingerprint test (ADOPT — the one concrete new tool):** an edge that is merely
+  in pain keeps its SAME positive skew, SAME **tail-winner frequency**, SAME regime-conditional
+  behaviour; it is DEAD only when those fingerprints vanish. **For OUR fat-tail book (a few 1:7
+  runners carry ALL P&L), tail-winner frequency is THE vital sign** — a drought that still throws
+  the occasional monster = alive; a book that stops producing tail winners = dead. Candidate auditor
+  upgrade (not yet built): track per-module skew + tail-winner frequency, not just rolling avg R.
+- **Family graveyard (matches our reject pile — don't re-hunt):** structurally dead for retail =
+  simple/latency arb, news straddles, tiny-TP scalping, martingale/grid, naked short-vol,
+  inverse-VIX, overfit indicator bots; decayed = naive pairs/stat-arb/mean-reversion; mixed/niche =
+  ORB, London/Asian breakout, S/R, chart patterns. **Our book = "alive but painful"** (diversified
+  trend/momentum + sizing discipline) — the best bucket a real strategy honestly gets.
+- **5-number live death dashboard (ADOPT — the operational juice):** (1) rolling 30-50-trade
+  expectancy vs backtest distribution — REDUCE below 25th pct, PAUSE below 5th pct, KILL if negative a
+  full window; (2) live-vs-backtest gap — REDUCE at live <50% of backtest, KILL if live negative while
+  backtest strongly positive (pure curve-fit); (3) drought vs **Monte-Carlo worst case** (reshuffle
+  trade order for expected worst DD + longest losing streak) — calm inside it, PAUSE past the 95th pct,
+  KILL on breaching the absolute MC max (distribution changed); (4) **costs as % of gross edge** —
+  REDUCE frequency >30%, KILL/rebuild >50% (broker is the only winner); (5) **per-regime expectancy** —
+  if the whole edge is one hot regime it's a BET on that regime; **segment 2024-25 gold out of every
+  eval** (matches our gold-dependence audit — [[gold-winloss-filter-rejected]]).
+- **Kill-or-keep tree (<5 min):** loss inside MC worst-case DD+streak? -> keep, don't touch. Else live
+  <50% of backtest? -> recompute with FULL real costs (+ a triple-swap day); still positive -> reduce +
+  keep, else cost-death -> kill/rebuild. Breached MC max? -> segment by regime; edge outside the one hot
+  regime? NO -> regime bet, cut/kill; YES -> negative-skew (grid/martingale/fade/scalp)? YES -> KILL NOW
+  before the detonation you haven't seen; NO -> survivable drought, keep, hold size, don't quit at the bottom.
+- **CFD financing reality (model per trade):** long gold + long index CFDs bleed **~6-7%/yr one-way**
+  (~0.3-0.5% of notional per 20-day hold); gold triple-swap = **Wednesday**, index = **Friday**, every
+  5-20d hold crosses >=1; FX-major financing trivial/credit. Won't kill a genuine multi-%/trade edge but
+  flips MARGINAL systems negative — model it per trade + add a triple-swap day to any 5-20d hold.
+  >> DESK: use OUR BlackBull swap (0.97x spec, Wed-3x gold/FX, Fri-3x index, gold ~-5.7%/yr), NOT the
+  report's generic Pepperstone/OANDA table (ballpark cross-check only). **REJECT its "prefer shorts for
+  financing credit"** — reversing gold longs = +3,009R -> -851R ([[reverse-signal-fallacy]]); our sizing
+  = MODULE_RISK_PCT + global dial, never a blanket 0.25-1%/trade.
+- **Negative skew + leverage is THE account-killer, not signal decay** (LTCM 25:1; Aug-2007 unwind;
+  carry 2008 + 2024 ¥40T; Volmageddon XIV -96% in a day): steady win rate + rare catastrophic loss kills
+  via SIZING, not because the idea was wrong. Precompute Monte-Carlo worst-case DD + longest losing
+  streak BEFORE live so you can tell normal pain from death. Open question vs us: TSMOM's headline alpha
+  is partly VOL-SCALING not the raw signal (Kim et al.) — we size uniformly, worth a check someday.
+- **Independently reproduces our own 2026-07 kills:** the news-edge NULL (cites the same Chordia
+  microstructure result — see [[news-event-edge-null]]), the gold pre-entry filter curve-fit REJECT
+  (huge in-sample / dead OOS = their "backtest illusion" — see [[gold-winloss-filter-rejected]]),
+  and "the edge is in sizing not the signal." An 80-paper survey landing where our backtests did =
+  a real not-fooling-ourselves signal.
+
+*Source notes: F8 (Trading Strategy Graveyard survey, CFD-swing edition). Overlaps F7 heavily — kept
+the additive taxonomy + fingerprint test + family list + the operational juice (5-number death
+dashboard w/ thresholds, kill-or-keep tree, CFD financing reality, negative-skew/Monte-Carlo framing);
+skipped the redundant governance narrative. Full verbatim dump: `docs/STRATEGY_GRAVEYARD_CFD.md`.*
+
+---
+
 ## Future Decision Checklist
 
 Run before accepting ANY new strategy idea:
@@ -158,8 +288,9 @@ Run before accepting ANY new strategy idea:
 - [ ] Is this a real standalone family, or just a **feature** (e.g. sweeps) that belongs inside one?
 - [ ] **Which regime is its sweet-spot** — and is that a regime the book is currently WEAK in (chop/low-vol/fakeout), or another version of the momentum engine we already over-own? [F6]
 - [ ] Does it lower correlation to the book **within the weak regime specifically** (not just on the full curve)? A new driver must earn its place in the regime we're guilty in. [F6]
+- [ ] **Decay governance pre-registered BEFORE deploy:** expectancy/win-rate uncertainty bands, minimum track record for judgement, which sequential detector watches it live, and what the TWO independent layers are that would justify a pause. [F7]
 
-*Source notes: synthesis of F1 + F2 (+ F4/F5 traps + F6 regime-fit).*
+*Source notes: synthesis of F1 + F2 (+ F4/F5 traps + F6 regime-fit + F7 decay governance).*
 
 ---
 

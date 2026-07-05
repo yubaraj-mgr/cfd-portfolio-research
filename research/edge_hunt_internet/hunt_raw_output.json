@@ -1,0 +1,831 @@
+{
+  "summary": "Internet-wide hunt for realistic, CFD-viable edge families not already owned/killed by the desk",
+  "agentCount": 12,
+  "logs": [
+    "Sweeping 6 angles of the internet in parallel",
+    "Sweep done: 21 raw candidates - merging",
+    "Merged to 16 distinct candidates - adversarial verify",
+    "Verdicts: 7 testable-now / 2 parked / 7 dead - running completeness critic"
+  ],
+  "result": {
+    "master": [
+      {
+        "name": "Market intraday momentum on equity indices (day-so-far return predicts the last 30-60 minutes; gamma/leveraged-ETF close rebalancing)",
+        "family": "Mechanical hedging-flow / close-auction rebalancing front-running (intraday time-series momentum, close-anchored)",
+        "mechanism": "Options market makers who are short gamma and leveraged/inverse ETF issuers MUST rebalance in the direction of the day's move into the close, regardless of price - contractual, price-insensitive flow. Institutional VWAP/close-benchmark execution adds to it. The payer is a mechanically constrained hedger paying for immediacy at the close - they keep paying because their hedging mandate (delta neutrality, constant leverage ratio) is contractual, not discretionary. Baltussen et al. show the effect scales with measured gamma exposure and lev-ETF rebalancing demand, and that it REVERTS over following days - i.e., it is priced liquidity demand, not risk-premium continuation. That reversal is the fingerprint distinguishing it from the desk's multi-day breakout momentum. Flag honestly: it IS a momentum-shaped P&L with a different money-arrival (mandate-bound rebalancer, close window) - the desk must check P&L correlation vs the existing momentum/ORB book before believing it is a new family.",
+        "evidence": "Gao, Han, Li, Zhou, 'Market Intraday Momentum', JFE 2018 (SPY 1993-2013): first-half-hour signal times last half hour, 6.67%/yr gross on ~252 half-hour exposures (~2.6bp/trade), Sharpe 1.08, success 54.4%, skew +0.90; NET of measured SPY costs 4.46%/yr (~1.8bp/trade). Confirmed in 10 other ETFs and in China. Baltussen, Da, Lammers, Martens, 'Hedging Demand and Market Intraday Momentum', JFE 2021: 60+ futures (equities, bonds, FX, commodities) 1974-2020, effect everywhere and tied causally to gamma/lev-ETF hedging demand - the deep-history support the desk demands. Post-publication status MIXED: one replication finds the overnight-signal variant decays OOS, and at least one academic OOS replication (2024 theses using Markov-switching) finds the ORIGINAL Gao signal's predictability disappears out-of-sample - only threshold/conditional versions survive. Practitioner work: Zarattini/Aziz/Barbon SSRN 4824172 (2024, Concretum) refit with 'noise-area' bands + trailing stops, SPY 2007-2024, +1,985% total, 19.6%/yr, Sharpe 1.33 NET of modeled commissions/slippage; multiple independent blog/GitHub replications broadly confirm the backtest, though independent replications get less - and the authors run a trading-education/prop business (conflict flag); a refit-after-decay is the classic overfit-repair pattern. Post-2020 formal OOS is unverified - that is the first thing the gauntlet must establish.",
+        "hold_time": "30 minutes (15:30-16:00 ET) in the original spec; minutes to hours in threshold/refit variants - always flat at/by the cash close, zero overnight risk, zero swap",
+        "trades_per_year": "~100-250 per index (daily signal; fewer under threshold versions or the two-signal r1&r12 filter, which had 77% success rate)",
+        "instruments": "US500 and NAS100 CFDs (primary - deepest gamma/lev-ETF complex; use the .f futures-CFDs at the 0.007-0.01% spread end of the measured range - everything wider at this broker is too wide for an intraday edge); DAX40 as a secondary confirmation market",
+        "why_cfd_viable": "Entirely intraday so the swap problem (the killer of most CFD holds) does not exist. Cost = one spread per day: at BlackBull's measured 0.01-0.02% on US500 that is ~1-2bp round trip vs ~2.6bp/trade gross (Gao) and ~5-20bp under threshold versions - thin but positive at the tight end, and the desk can condition on the high-vol/high-volume days where the paper shows the effect is strongest (bigger per-trade edge, same cost). Dukascopy tick data lets the desk build M30 bars for US500/NAS100 from ~2011 (~3,500+ events) - the same M15-class data already used for the ORB research. This is the marginal case the desk's park-not-kill 2x-cost rule exists for: it plausibly passes at measured spread and plausibly parks at 2x - pin it to live-measured US500.f spread in the 15:30-16:00 ET window specifically (spreads widen into the close). NOTE: live execution needs an intraday index feed and a close-time execution loop the current H1 engine doesn't have; the stop-audit already flagged that US500/USTEC ORB have no live M15 path, so wiring cost is shared with an existing known gap.",
+        "risks": "(1) Post-2020 OOS unverified in the academic sample - the desk's 2011-2026 test IS the referee; if 2021-2026 is flat, park. (2) Cost-margin is 40-80% of gross at CFD spreads - judge at the measured close-window spread, not the day average. (3) Shorts on down days = shorting rallies in an index that drifts up - check the long/short legs separately; if only the long leg survives, it may partially overlap the ORB long book. (4) Momentum costume risk - mandatory correlation check vs the existing momentum sleeve before counting it as diversification; if the drought bleeds both, it adds nothing. (5) 0DTE options growth (40-50% of SPX volume by 2023-25) changes the gamma landscape - could strengthen or kill it; only recent-window data answers this. (6) The original academic signal is documented dead OOS; the desk would be trading the practitioner refit - pre-register exact rules from the paper, no re-tuning. (7) Engine cost: needs an M1-M15 intraday path and close-time execution loop. (8) Dukascopy US-index M1 depth is ~2013+, short of the 26yr bar - the 1974-2020 Baltussen futures evidence is the deep prior, but the desk's own deep-data gate can only partially run; per precedent that may mean PARK. (9) Slippage in the last minutes is the whole game; demo fills will flatter it.",
+        "origins": [
+          "academic",
+          "retail-verified"
+        ],
+        "sources": [
+          "https://www.sciencedirect.com/science/article/abs/pii/S0304405X18301351",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2440866",
+          "https://www.sciencedirect.com/science/article/abs/pii/S0304405X21001598",
+          "https://academicweb.nd.edu/~zda/intramom.pdf",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=4824172",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3760365",
+          "https://concretumgroup.com/beat-the-market-an-effective-intraday-momentum-strategy-for-sp500-etf-spy/",
+          "https://netlibrary.aau.at/obvuklhs/download/pdf/7301728",
+          "https://www.diva-portal.org/smash/get/diva2:1878991/FULLTEXT01.pdf"
+        ],
+        "documented_performance": "Gross Sharpe 1.08, 6.67%/yr while in-market 30min/day, ~64% directional accuracy (SPY 1993-2013); 4.46%/yr net of measured costs; positive skew +0.90; pervasive across 60+ futures 1974-2020 (Baltussen). Zarattini refit: 19.6%/yr, Sharpe 1.33, 2007-2024 net (practitioner-authored)."
+      },
+      {
+        "name": "Macroeconomic announcement-day premium (hold equity index only over scheduled FOMC/CPI/NFP/GDP/ISM days)",
+        "family": "Event-risk premium harvesting (uncertainty-resolution compensation) - long-only, time-selective beta",
+        "mechanism": "Investors who cannot tolerate macro-announcement risk de-risk before scheduled releases and pay a premium to those willing to hold through the uncertainty resolution. Ai-Bansal formalize this: any preference with 'generalized risk sensitivity' MUST pay a premium at information revelation, not just when risk materializes. The payer is the risk-averse institution reducing exposure into known event dates - they keep paying because the discomfort is structural (VaR limits, career risk on event-day losses), and the premium is compensation, not mispricing, so it need not arbitrage away. Critically, realized volatility in pre-announcement hours is LOWER than on normal days (Ai-Bansal-Guo Table 2) - high return, low vol.",
+        "evidence": "Savor-Wilson JFQA 2013 (1958-2009): 11.4bp on announcement days vs 1.1bp other days. Ai, Bansal, Guo, NBER WP 31923 (Dec 2023) EXTENDS THE SAMPLE TO 2023: 10.68bp on ~44 announcement days/yr vs 0.93bp on non-announcement days; the 44 days deliver 4.65%/yr = ~71% of the entire equity premium - magnitudes essentially unchanged six decades in, i.e., NO post-publication decay through 2023 for the day-of premium. Confirmed internationally (Brusa-Savor-Wilson: foreign markets earn it on US FOMC days, not their own central banks' days), in FX and carry (Mueller-Tahbaz-Salehi-Vedolin JF 2017), and in China. CAPM holds only on these days (beta-sorted SML slope +6.81bp vs -1.27bp). IMPORTANT HONESTY NOTE: the famous pre-FOMC 24h DRIFT (Lucca-Moench 2015, 49bp) is DEAD post-2015 (Kurov-Wolfe-Gilbert, Finance Research Letters 2021) - this candidate is the DAY-OF premium across all top announcements, which is the component that did not die; Ernst-Gilbert-Hrdlicka 2019 critique day classification, so the desk must use a pre-registered announcement list (top-5 Bloomberg-attention: FOMC, CPI/PPI, NFP, GDP, ISM), not a fitted one.",
+        "hold_time": "~24 hours: enter previous session close, exit announcement-day close (or intraday variants around the release)",
+        "trades_per_year": "~40-44 event-days per year",
+        "instruments": "US500 CFD (primary); optional same-family FX expression (carry pairs on FOMC days per Mueller et al.) as a later extension - do not bundle into the first test",
+        "why_cfd_viable": "Edge ~10.7bp/day vs cost of ~1-2bp spread + one night's swap (US500 long swap at the measured -0.3% to -7.6%/yr = 0.1-2bp/night; ~44 nights/yr) - gross 4.65%/yr vs total cost ~0.5-1.8%/yr leaves a real net margin, unusual for a calendar-window CFD trade because the in-market time is tiny. Announcement calendars (Fed, BLS, BEA, ISM) are public and pre-scheduled years ahead - fully mechanical, no data infrastructure. Testable on the desk's Dukascopy US500 H1 from ~2011 AND sanity-checkable against 60 years of published moments; 44 events/yr x 15yr = ~660 events.",
+        "risks": "(1) It IS long equity beta on ~17% of days - in a crash that lands on a CPI day you eat it; the premium is compensation for exactly that tail. Correlation to the US500 ORB/structure longs on overlapping days must be measured; worst case it is a timing overlay on beta the book already owns. (2) Day-classification researcher degrees of freedom (Ernst et al.) - pre-register the announcement set before running. (3) Wednesday FOMC days can cross triple-swap rollover depending on entry time - model the actual rollover. (4) 2011-2026 window is one macro regime (mostly easing then one hiking cycle); the 1961-2023 published moments partially compensate but are not the desk's own ledger. (5) If the desk's seasonality/calendar null from the drought hunt already swept announcement-day conditioning, cite it and stop - my read of the memory is it tested month/day-of-week seasonality, not event-calendar conditioning, but that check is step zero.",
+        "origins": [
+          "academic"
+        ],
+        "sources": [
+          "https://www.nber.org/system/files/working_papers/w31923/w31923.pdf",
+          "https://www.sciencedirect.com/science/article/abs/pii/S0304405X14000890",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC7525326/",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3134546",
+          "https://jacobslevycenter.wharton.upenn.edu/wp-content/uploads/2019/04/The-Macroeconomic-Announcement-Premium.pdf"
+        ],
+        "documented_performance": "10.68bp/day on announcement days vs 0.93bp otherwise (1961-2023); 4.65%/yr earned in ~44 days of exposure; announcement-day Sharpe several times the unconditional; stable across six decades"
+      },
+      {
+        "name": "Month-end London 4pm WMR fix rebalancing drift in FX (equity-hedging flow anticipation, pre-fix leg + post-fix reversal leg)",
+        "family": "Benchmark-fix flow anticipation / liquidity provision to price-insensitive institutional hedge rebalancing (dealer-intermediated, direction forecastable)",
+        "mechanism": "Index-tracking and currency-hedged global equity/bond portfolios MUST rebalance hedge ratios at the WM/Refinitiv 4pm London fix on the LAST business day of the month, executing AT the benchmark price regardless of level - fix-window volume runs up to 10x normal. The flow direction is FORECASTABLE in advance from month-to-date cross-border asset returns: if US equities outperformed over the month, foreign hedgers are over-exposed to USD and must SELL USD forward at the fix (and vice versa; if foreign equities outperformed, they sell that currency). Price drifts toward the fix for the hours before 4pm London with a documented partial reversal after. The payer is the benchmark-tracked asset manager paying market impact for tracking-error minimization - they keep paying because their mandate prices tracking error, not execution cost, and their size (documented billion-dollar daily swings) dwarfs retail. Two harvestable legs: ride the pre-fix pressure (hours before 4pm London), and/or fade the dislocation after the fix.",
+        "evidence": "Melvin & Prins (Journal of Empirical Finance 2015, 'Equity hedging and exchange rates at the London 4pm fix'; ECB workshop version 2013): the equity-hedging channel - month-end fix flows conditioned on equity performance significantly move G10 rates for the 8 most liquid pairs (2004-2013), with temporary impact and partial post-fix (next-day) reversion. Evans, 'Forex Trading and the WMR Fix' (JBF 2018): pre-fix drift and post-fix reversals inconsistent with fundamentals-only pricing. Ito & Yamada (NBER w23327, 'Did the Reform Fix the London Fix Problem?'): pre-fix drift and end-of-fix reversal PERSIST after the 2015 window-widening reform (reversal at ~4:02pm), strongest at month-end. Norges Bank / Panagiotou (2017) and LSEG's own market analysis: month-end fix activity and price behavior persist post-reform (2015-2021 'similar trends'). Benenchia/Galati/Lepone (Pacific-Basin Finance Journal 2024/2025, pre-registered, Refinitiv HF data): re-confirms fix dynamics post-reform; the reform did not eliminate the structural role of the fix. Krohn-Mueller-Whelan JF 2024 documents the general around-fix return pattern over 21 years of high-frequency data. Practitioner confirmation the flow STILL operates: BNY iFlow publishes live monthly month-end rebalancing forecasts (2025-26); every major FX desk/sell-side model still publishes month-end rebalancing estimates (Spectra/bank desks - the models survive commercially); BIS Quarterly Review Dec 2025 documents the growing FX hedging channel. GAP TO REPORT HONESTLY: no formal post-publication decay study and no clean public long-history net-of-cost equity curve exists - the desk must build the conditional signal (month-to-date US vs foreign equity/bond returns from its own index data) and measure per-event bp magnitude at today's liquidity on its own Dukascopy data as the required first step.",
+        "hold_time": "Pre-fix leg: 1-8 hours into the 4pm London fix on the last business day of the month (strictly intraday; swap engineered to zero). Optional post-fix reversal leg: fade the fix move, hours to 1-3 days (holds over month-end night - one night of marked-up swap, include it).",
+        "trades_per_year": "12 month-ends/yr x 2-8 pairs = ~24-100 events/yr aggregated (quarter-ends emphasized - flows largest); ~270 month-ends per pair on 2003-2026 Dukascopy data, ~900-1,500 pooled events over the deep sample",
+        "instruments": "EURUSD, GBPUSD, USDJPY, AUDUSD, USDCAD, USDCHF, NZDUSD CFDs (deepest fix flows, tightest spreads); conditioning signal = month-to-date S&P 500 / US500 / DAX / UK100 / JPN225 relative equity (and bond) performance - index data the desk already has",
+        "why_cfd_viable": "FX majors at 0.5-1 pip = ~0.35-1bp round trip vs conditional fix-window moves an order of magnitude larger (~10-25bp typical on signal days, tens of bp on big-rebalance months) - cost eats <10% of the gross edge. Intraday pre-fix hold avoids the broker's swap markup entirely (the thing that killed the carry family here). Event-study design on Dukascopy M1/H1 FX (available from ~2003) with no lookahead risk (equity MTD return is known days before the fix); signal computes once a month from daily data - no infrastructure beyond the existing engine; no options/futures/order-flow data needed; fix time and month-end dates are public. Position only on months where the predicted flow is large (big equity moves), which concentrates the edge and reduces trade count in noise months. Execution caveat: BlackBull spread may widen into the 4pm fix itself - exit a few minutes before or after, and measure live spread at 15:55-16:05 London before trusting the backtest. This is the one candidate family where the desk's own memory has no adjacent corpse: not momentum, not MR-across-assets, not carry, not a date-unconditional calendar bet - it is selling immediacy to a scheduled, direction-predictable institutional flow.",
+        "risks": "(1) Magnitude risk: academic work proves impact exists and reverts but does not hand over a per-event bp number at today's liquidity - if the desk's event study shows <5bp conditional means, costs eat half and it parks. (2) The 2015 fix reform (window widened 1 to 5 minutes) and algorithmic execution have plausibly shrunk impact over time - pre-2015 backtest numbers will overstate; test post-2015 and post-2020 breaks explicitly (long-train geometry, material-loss holdout per the gate calibration); do not let 2004-2014 carry the stats. (3) Signal direction and spec must be pre-registered from the Melvin-Prins hedging logic (equity gains -> USD selling at fix by foreign hedgers), ONE spec, not fitted per pair; a lazy unconditional 'always short USD at month-end' version is a strawman - test the conditional version. Signal-construction degrees of freedom (which assets, hedge-ratio assumptions) = overfitting surface. (4) 12 events/yr/pair is thin - only the pooled multi-pair, 20-year panel has power; a regime window shorter than the >=5yr/100-trade veto bar can only park it, not kill. (5) Fade-the-fix leg holds over month-end night - one night of marked-up swap, include it. (6) Crowding by bank desks/CTAs since ~2015 may have shifted the move earlier in the day; crowded month-ends occasionally reverse early (front-runners front-running front-runners) - the entry-hour choice is the fragile parameter. (7) Panel should read the 2024 pre-registered Pacific-Basin study ('To fix or not to fix') before approving. (8) Brushes the desk's seasonality-calendar null, but differs: direction is flow-conditional, not date-unconditional - state this to the review panel explicitly.",
+        "origins": [
+          "academic",
+          "practitioner",
+          "fx-micro"
+        ],
+        "sources": [
+          "https://www.ecb.europa.eu/events/pdf/conferences/131216/Third_FX_Workshop_MELVIN_PRINS_Equity%20hedging%20and%20exchange%20rates%20Nov%202013.pdf",
+          "https://www.semanticscholar.org/paper/Equity-hedging-and-exchange-rates-at-the-London-fix-Melvin-Prins/289ec7d32e018a306d964039adb497c4183c99ee",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2019274",
+          "https://www.sciencedirect.com/science/article/abs/pii/S1386418114000779",
+          "https://www.researchgate.net/publication/320021956_Forex_Trading_and_the_WMR_Fix_forthcoming_Journal_of_Banking_and_Finance",
+          "https://www.nber.org/system/files/working_papers/w23327/w23327.pdf",
+          "https://www.norges-bank.no/contentassets/619c8b75e1ed4ba691e8ad6a006855e6/39-panagiotou---the-wmr-fix-and-its-impact-on-currency-markets-.pdf",
+          "https://www.sciencedirect.com/science/article/pii/S0927538X24004049",
+          "https://www.lseg.com/content/dam/ftse-russell/en_us/documents/factsheets/wmr-spot-rates-market-analysis.pdf",
+          "https://onlinelibrary.wiley.com/doi/full/10.1111/jofi.13306",
+          "https://www.bny.com/corporate/global/en/solutions/capital-markets-execution-services/iflow/fx-g10-em/month-end-rebalancing-analysis-march.html",
+          "https://www.bis.org/publ/qtrpdf/r_qt2512b.htm",
+          "https://investinglive.com/Education/!/how-month-end-rebalancing-works-20191128",
+          "https://www.investing.com/analysis/for-the-traders-monthend-rebalancing-time-200681149"
+        ],
+        "documented_performance": "Impact statistically/economically significant with partial post-fix reversal (Melvin-Prins; Evans JBF 2018); fix-window volume up to 10x normal at month-end; month-end pre-fix moves typically ~10-25bp on signal days, reaching tens of bp on big-rebalance months; KMW-implied daily swings > $1bn on spot volumes. No published post-2015 net Sharpe - per-event bp magnitude at current liquidity NOT published, must be measured on desk data. This candidate is a mechanism-first build, not a copy-trade."
+      },
+      {
+        "name": "FOMC-cycle even-week equity exposure (weeks 0/2/4/6 in FOMC-cycle time)",
+        "family": "Central-bank information-flow premium (policy-cycle timing, long-only beta)",
+        "mechanism": "Cieslak-Morse-Vissing-Jorgensen: since 1994 the ENTIRE equity premium accrues in even weeks of the FOMC cycle (week 0 = days -1..3 around the meeting, then 2, 4, 6). Causally tied to the Fed via intermeeting policy news, fed funds futures moves, and Board of Governors meeting timing; channel = systematic informal Fed communication (speeches, media, financial-sector contacts) clustered biweekly after meetings, plus the Fed-put response to bad news. The payer is whoever de-risks between information pulses; the premium concentrates when policy news arrives. Weaker-form mechanism than the other candidates - it depends on the Fed's communication HABITS, which have changed.",
+        "evidence": "Journal of Finance 2019 (one of the most-cited calendar-adjacent anomalies); 1994-2016: even-week-only strategy Sharpe 0.92 vs 0.46 buy-and-hold; even-week excess +0.33% to +0.60%/week vs odd weeks -0.09% to -0.18%; day-level spread 10-14bp/day. Robustness: pattern absent pre-1994 (when the FOMC calendar/communication regime differed) - good falsification pedigree. POST-PUBLICATION STATUS: genuinely unresolved. The cousin anomaly (pre-FOMC 24h drift) demonstrably died post-2015; one 2023 study finds the biweekly pattern still visible in low-risk-anomaly portfolios, but no clean 2017-2026 replication of the headline even-week result exists. Since 2019 every meeting has a press conference and blackout rules were formalized (2017) - the informal-communication channel is plausibly structurally diminished. This is the weakest candidate here and is offered because the falsification test is nearly free.",
+        "hold_time": "5 trading days per even week; in-market ~50% of the time in alternating weeks",
+        "trades_per_year": "~26 entries/exits per year (8 FOMC cycles x ~3-4 even weeks)",
+        "instruments": "US500 CFD (paper shows it is a market-level phenomenon; NAS100 as confirmation)",
+        "why_cfd_viable": "~26 round trips/yr at 1-2bp spread = ~0.3-0.5%/yr cost, plus ~2.5 nights/week swap on half the weeks (~0.5-1.3%/yr at measured index swap) against a documented gross spread of several %/yr between even and odd weeks - cost does not decide this one; OOS persistence does. FOMC meeting calendar is public back to 1936; the desk can test on free SPX daily data 1994-2026 in an afternoon and only then touch CFD-specific costs on Dukascopy US500 2011+.",
+        "risks": "(1) HIGH decay probability: communication-regime change post-2017/2019 attacks the exact mechanism; treat 2017-2026 OOS as the kill gate before any other work. (2) Long-only beta half the time - overlaps the announcement-day candidate (week 0 contains the FOMC announcement day); if both survive, they must be tested jointly to avoid double-counting the same premium. (3) Data-mining critique: biweekly pattern in cycle time is exactly the shape of artifact McLean-Pontiff decay hits hardest post-publication. (4) The desk's regime-luck trap applies: 1994-2016 in-sample includes two Fed-put decades; the 2022 hiking cycle is the stress test. Recommendation to the panel: cheap test, kill fast, no attachment.",
+        "origins": [
+          "academic"
+        ],
+        "sources": [
+          "https://onlinelibrary.wiley.com/doi/abs/10.1111/jofi.12818",
+          "https://faculty.haas.berkeley.edu/morse/research/papers/cycle_paper_cieslak_morse_vissingjorgensen.pdf",
+          "https://rpc.cfainstitute.org/research/cfa-digest/2020/05/dig-v50-n5-2",
+          "https://www.sciencedirect.com/science/article/abs/pii/S154461232300870X",
+          "https://pmc.ncbi.nlm.nih.gov/articles/PMC7525326/"
+        ],
+        "documented_performance": "Even-week-only Sharpe 0.92 vs 0.46 buy-and-hold (1994-2016); even-week +0.33-0.60%/wk vs odd-week negative; post-2016 headline replication absent - unverified OOS"
+      },
+      {
+        "name": "Equity index short-horizon mean reversion (IBS / RSI-2 / low-close fade family - long-side liquidity provision, 1-7 day holds)",
+        "family": "Short-horizon equity index mean reversion - liquidity provision to end-of-day forced flows (NOT momentum)",
+        "mechanism": "When an index closes near its daily low, the close was distorted by price-insensitive end-of-day flows: MOC auction imbalances, leveraged-ETF daily rebalancing (which mechanically sells into down closes), margin calls, vol-target and risk-parity deleveraging, risk-limit-driven selling, and mutual-fund NAV-timed redemptions. These sellers MUST trade at/near the close regardless of price; whoever absorbs that inventory overnight gets paid via the next 1-5 days' bounce. This is the inventory-risk channel the NY Fed formalized (expected return = order imbalance x variance / risk-bearing capacity), and it is ASYMMETRIC: robust after selloffs (longs), weak after rallies (shorts don't work). Next-day returns after low-IBS closes are abnormally positive, after high-IBS closes abnormally negative. The payer is the forced rebalancer/panicked closer; they keep paying because the rebalancing is mandated (fund mechanics), not discretionary. Money arrives as a fee for bearing overnight inventory risk - the opposite side of the desk's momentum book, not trend diffusion.",
+        "evidence": "Strongest post-publication record of any retail-accessible non-momentum family. Pagonidis, 'The IBS Effect: Mean Reversion in Equity ETFs' (NAAIM 2013/14): IBS<0.20 -> avg next-day +0.35%, IBS>0.80 -> -0.13%, across ~30 US and country equity index ETFs, decades of data. Pandey & Joshi arXiv 2306.12434 (2023): IBS mean reversion confirmed across country ETFs over a 10-year sample - independent recent confirmation. Connors RSI-2 in the public domain since ~2004-2010; independent backtests (QuantifiedStrategies, Trade2Win replication, MQL5 2024 article) show it kept working on S&P AFTER publication - rare and load-bearing; 2025 practitioner reviews note 'slight decay post-2015 but retains a profitable edge'. Practitioner replications: Quantified Strategies (data through early 2026) - simple IBS buy<0.1/sell>0.9 on SPY avg +0.8%/trade at 78% win rate, QQQ +0.9%/trade at 70%; Alvarez Quant Trading - low IBS (<0.25) adds +21-58% to avg P&L of stock MR trades, win rate 71% in lowest decile. SKEPTIC SIDE (report to panel): Jonathan Kinlay's walk-forward test of an IBS+RSI(3) QQQ system found OOS efficiency only ~55% of in-sample and 'distinctly less encouraging' after real costs - expect roughly half the backtest edge; suspected weakening since ~2013 not statistically confirmed; win rates collapse below 60% in 2008/2020-style bear regimes (left tail is real). Retail sweep: equity-MR swing systems are one of only two systematic styles that recur among long-lived (non-grid) retail track records.",
+        "hold_time": "1-7 days: enter at/near cash close, exit on strength (RSI2>70-80, IBS>0.8, or close above prior high) or fixed 1-3 day timeout",
+        "trades_per_year": "~15-60 per index at strict thresholds; ~60-250/yr across a 3-5 index basket - plenty for the 100-trade regime-veto gate",
+        "instruments": "US500, NAS100, US30, DAX(GER40), UK100, JPN225 - daily bars built from Dukascopy H1 (deep to 2000-2011, passes the deep-data demand); prefer the .f no-swap futures-CFDs for the multi-day holds if their spread is within ~2-3bp of cash",
+        "why_cfd_viable": "Best cost-coverage ratio of anything found in this sweep: avg documented trade is 30-90bp gross vs a 1-8bp (measured range 2-16bp) round-trip index spread paid ONCE per multi-day hold, and zero swap on .f contracts (cash CFDs' -0.3 to -7.6%/yr long swap is avoidable; pro-rated 0.1-6bp/night for 1-3 night holds otherwise). Even at 2x cost stress and a 50% Kinlay haircut, a 40bp net trade clears. No intraday precision needed - signals compute on the daily close, which fits the desk's H1 engine.",
+        "risks": "(1) It buys into cascades - MR left tail; losses cluster exactly in 2008/2011/2020/2022-style events; size for correlated multi-index losers, don't filter it (desk precedent: filters fail). (2) Portfolio-level MR concentration with the existing EURUSD dip-fade module - MR sleeves correlate in risk-off; this is a new instrument family for an owned family, not a wholly new family. (3) Desk graveyard adjacency: 'cross-asset mean reversion didn't travel' was an FX-travel null (USDCHF fade) - equity index MR has independent academic support since ~1998, but the panel must rule the distinction, not assume it; do not extend to FX/metals. (4) CLOSE-timing matters: QS shows delaying entry to next open cuts avg trade from 0.41% to 0.31% - the CFD 24h close vs cash close must be pinned down. (5) Kinlay's 55% OOS efficiency says the popular backtests overstate; post-2013 the effect runs at ~half published strength - demand the desk's own gauntlet numbers. (6) Dukascopy index depth is ~13-15yrs for some indices, shy of the 26yr bar. (7) Do NOT trade the short side (documented weak; also rhymes with the dead gold short).",
+        "origins": [
+          "practitioner",
+          "retail-verified"
+        ],
+        "sources": [
+          "https://www.naaim.org/wp-content/uploads/2014/04/00V_Alexander_Pagonidis_The-IBS-Effect-Mean-Reversion-in-Equity-ETFs-1.pdf",
+          "https://arxiv.org/abs/2306.12434",
+          "https://arxiv.org/pdf/2306.12434",
+          "https://www.quantifiedstrategies.com/internal-bar-strength-ibs-indicator-strategy/",
+          "https://alvarezquanttrading.com/blog/internal-bar-strength-for-mean-reversion/",
+          "https://jonathankinlay.com/2019/07/the-internal-bar-strength-indicator/",
+          "https://www.quantifiedstrategies.com/rsi-2-strategy/",
+          "https://www.mql5.com/en/articles/17636",
+          "https://www.trade2win.com/threads/backtest-results-for-connors-rsi2-strategy.242688/",
+          "https://www.newyorkfed.org/medialibrary/media/research/staff_reports/sr917.pdf"
+        ],
+        "documented_performance": "SPY IBS 0.1/0.9: avg +0.8%/trade, 78% win, ~20-40 trades/yr (QS, through early 2026); QQQ +0.9%/trade, 70% win. SPY RSI-2 (1993-2024, near-zero-cost assumption): ~0.9% avg gain/trade, ~65-75% win rate, ~9% CAGR while invested only ~28% of time, maxDD ~-34%. IBS quintile long-short spread ~0.4-0.5%/day gross; long-side-only is the tradeable half. Haircut expectation per Kinlay WFO: assume ~50% of backtest edge survives live."
+      },
+      {
+        "name": "Tokyo 9:55am fix gotobi pre-fix drift in USDJPY (Japanese importer settlement flow)",
+        "family": "Benchmark-fix flow anticipation - front-running mandated, price-insensitive Japanese corporate settlement demand at the Tokyo fix",
+        "mechanism": "Japanese importers/corporates settle USD invoices at the 9:55am JST Tokyo fix, concentrated on 'gotobi' calendar days (dates divisible by 5) and month-ends. Their USD demand is unconditional - they buy at the fix whatever the price, by settlement convention. Dealer banks know this predictable one-sided demand and pre-hedge/pre-buy USDJPY in the hours before the fix, so USDJPY drifts up into 9:55 JST on gotobi days and partially reverses after. Ito-Yamada also show banks historically set fix prices ABOVE the window's median transaction price - customers systematically overpay. The payer is the fix-benchmarked corporate customer; they keep paying because invoice settlement at the fix is an operational/business convention - changing settlement practice is an organizational cost, not a trading decision.",
+        "evidence": "Ito & Yamada (NBER w22820, 2016; Journal of International Economics 2017, 'Puzzles in the Tokyo fixing'): price spikes at the Tokyo fix despite high liquidity and more frequent than London; customer order flow predictably biased toward USD buying; effects largest on gotobi/month-end; bank fix pricing biased upward pre-2008 and still above median post-2008. Krohn, Mueller & Whelan, JOURNAL OF FINANCE 2024 ('FX Fixings and Returns Around the Clock'): across 21 years and 9 major currencies, USD appreciates into fixes and reverses after - pre-Tokyo-fix drift ~+5.3% annualized (~2.1bp/day on average days, larger on gotobi), pattern 'present every day of the week, month of the year, and during each of the 20 years in our sample'. Peer-review quality is the best of this slate. DECAY/CROWDING FLAG: the most crowded item on the list - popular in Japanese retail with multiple MT4/MT5 gotobi EAs on sale; Bessho/Sugimoto/Suzuki arXiv 2301.13204 (2023) warn that backtest-optimal parameters differ from forward values and study strategy validity conditional on the anomaly being widely known; Japanese forward-test bloggers document retail brokers now widening USDJPY spreads at 9:53-9:54 JST on gotobi days - the retail brokers have already repriced the window. JF sample ends ~2019-21; treat published post-2020 profitability claims (EA marketing) as noise; post-2021 persistence is the desk's first gauntlet question (Dukascopy USDJPY covers it).",
+        "hold_time": "1-6 hours, strictly intraday: enter Tokyo morning (accumulation window ~01:00-09:00 JST; e.g. 08:00-09:00 JST in the tight variant), exit at/just before the 9:55 JST fix on gotobi days (skip when gotobi falls on a Japanese holiday - settlement shifts). Optional second leg: fade the post-fix reversal. No overnight swap ever.",
+        "trades_per_year": "~60-72 gotobi days/yr (5th/10th/15th/20th/25th/30th, business-day adjusted) plus ~12 month-ends; ~2,000+ events over the 26-year deep data - sample size is not a problem",
+        "instruments": "USDJPY (BlackBull spread ~0.5-1 pip; Dukascopy tick/H1 to 2000 - deep-data gate satisfied; the multi-hour drift window is H1-tradeable, no HFT infrastructure needed). Secondary: AUDJPY same-clock check.",
+        "why_cfd_viable": "USDJPY spread 0.5-1 pip = ~0.3-0.7bp round trip vs a multi-bp (~3-7bp) conditional gotobi drift over an hours-long window - cost is a small fraction of the documented gross, unlike sub-minute fix scalps. Intraday only, so zero swap and no broker carry markup exposure. Signal is pure clock+calendar (gotobi dates + tick timestamps): trivially robust to implementation in the Python engine. BOTH the move's post-2016 existence AND BlackBull's spread at 09:50-09:55 JST must be measured, not assumed - the documented 9:53-9:54 retail spread-widening is exactly the desk's gold-spread lesson again.",
+        "risks": "(1) Highest decay risk on the list: heavily publicized since 2016, retail-crowded (EAs on sale), JF paper published 2024 with the working paper circulating since 2020, and the trade window is exactly where brokers widen spreads - the post-2021 Dukascopy holdout net of MEASURED fix-time spread is the make-or-break test; expect it to fail the post-publication subsample and die honestly (included because it is cheap to test and the desk's data is ideal for a clean verdict). (2) Fix-reform regime risk: Tokyo fix conventions changed after the 2008-era bank-bias era Ito-Yamada documented; WMR window widened 2015. (3) Desk graveyard adjacency: the 'seasonality/calendar NULL' was monthly/day-of-week seasonality on owned instruments - this is an intraday flow-timing effect with a named importer-settlement counterparty, but the panel must bless the distinction. (4) Effect is bp-scale: sizing needed to make it matter at $12K concentrates JPY exposure on gotobi mornings, stacking with the desk's existing USDJPY/AUDJPY momentum longs. (5) Yen intervention days (2022, 2024) land in Tokyo hours - fat left tail on a short-vol-flavored long.",
+        "origins": [
+          "practitioner",
+          "fx-micro"
+        ],
+        "sources": [
+          "https://onlinelibrary.wiley.com/doi/full/10.1111/jofi.13306",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3521370",
+          "https://www.sciencedirect.com/science/article/abs/pii/S0022199617301204",
+          "https://ideas.repec.org/a/eee/inecon/v109y2017icp214-234.html",
+          "https://www.nber.org/system/files/working_papers/w22820/w22820.pdf",
+          "https://www.nber.org/papers/w22820",
+          "https://arxiv.org/abs/2301.13204",
+          "https://note.com/tatsuya_sys/n/nd6d3695c5e84?hl=en"
+        ],
+        "documented_performance": "KMW JF 2024: pre-fix USD appreciation ~5.3% annualized over the drift window, post-fix reversal ~-5.5% annualized; statistically significant across 21 years, all majors. Ito-Yamada: gotobi-day pre-fix moves several bp (~3-7bp over the Tokyo morning) larger than normal days. No published retail net-of-cost equity curve or strategy Sharpe from a credible source - independent Japanese retail forward tests exist but are not audited; retail EA marketing claims (3-6%/month) should be ignored as hype."
+      },
+      {
+        "name": "Gold overnight/fix-cycle long (hold Asia hours, flat London/NY day)",
+        "family": "Session-structure flow asymmetry in gold - structural seller concentration in Western hours vs physical accumulation in Asian hours",
+        "mechanism": "Gold's sellers are structurally concentrated in London/NY hours: producer/miner hedging programs execute at the London fixes (maximum liquidity, price-insensitive by mandate), plus Western ETF/futures speculative supply. Asian physical demand (China/India accumulation) dominates overnight hours. Result documented for decades: day-session (AM fix to PM fix / COMEX open-to-close) returns ~zero-to-negative, overnight returns carry essentially ALL of gold's long-run appreciation. The payer is the hedging producer executing at the fix regardless of price (same 'mandated flow' logic as FX fixes), plus historically the fix-window dealers themselves (manipulation-era evidence).",
+        "evidence": "Peer-reviewed: 'Overnight versus day returns in gold and gold related assets' (Journal of Economics and Finance, 2017): overnight returns significantly POSITIVE and day returns significantly NEGATIVE across COMEX front futures, London fix spot, mining stocks, and gold ETFs - consistent across four market types. Long history: fix-to-fix analyses (LBMA Alchemist debate on PM-fix bias; Sprott 'London Bias' 1970-2024) show buying PM fix/selling AM fix captured virtually all of gold's return for 50+ years while intraday AM-to-PM lost money. Independent recent echo: 'night effect' documented in Chinese gold/silver futures (Pacific-Basin/JIMF-family paper, 2025). CRITICAL COUNTER-EVIDENCE the panel must weigh: Quantpedia showed the 30%-annualized GDX 'overnight drift' was substantially an OHLC DATA ARTIFACT - executing at real 9:31 prices with 1-min data killed much of it; AND the NY Fed just published the equity overnight drift's obituary (July 2026) proving these session premia CAN die when order flow changes. No credible post-2017 spot-gold persistence study found - persistence is unverified.",
+        "hold_time": "~16-18 hours per day (enter near London PM fix / NY afternoon, exit near London AM fix or London open), every trading day - or a concentrated variant holding only the Asian session",
+        "trades_per_year": "~250 (daily cycle); deep Dukascopy XAUUSD H1 2011-2026 gives ~3,700 events for the gauntlet",
+        "instruments": "XAUUSD spot CFD (desk already has deep clean bid/ask H1 from Dukascopy - which sidesteps the Quantpedia OHLC-artifact trap since entries/exits are marked on real quoted prices, not auction opens)",
+        "why_cfd_viable": "This is the THINNEST margin of the slate - state it plainly: cost hurdle = one round-trip/day at 0.0046% (~2.3%/yr) + full gold long swap (-5.6%/yr since a night is held every day) = ~7.9%/yr all-in. The documented historical gross overnight premium (double-digit %/yr) clears that in-sample, but only barely at 2x cost stress. It is viable ONLY because the desk's measured 0.19 spread is genuinely tight for gold and the position is always long (no short-side ask surcharge). If the gauntlet shows the post-2017 gross premium below ~10%/yr, this dies on costs - a fast, cheap kill.",
+        "risks": "1) Persistence unverified post-2017 and the equity analogue just died publicly - assume decayed until the desk's own data says otherwise. 2) OHLC artifact trap (Quantpedia GDX) - must be run on bid/ask quotes, never bar opens. 3) Swap re-rate risk: broker re-rates at discretion (11x BTC precedent); a swap move to -8%/yr kills it outright. 4) Overlaps the desk's gold H1 momentum book on the same instrument - adds gold-long exposure concentration, not orthogonal P&L in gold-crisis regimes. 5) Desk graveyard adjacency: 'seasonality/calendar NULL' and 'lower-TF gold rejected' - this is a session-hold flow effect, not an M15 signal or a calendar filter, but the panel must rule that distinction. 6) Manipulation-era data contaminates the pre-2015 sample (the fix was literally rigged); insist the edge survives 2015+ alone.",
+        "origins": [
+          "practitioner"
+        ],
+        "sources": [
+          "https://link.springer.com/article/10.1007/s12197-017-9403-0",
+          "https://www.lbma.org.uk/alchemist/issue-73/has-there-been-a-decade-of-london-pm-gold-fixing-manipulation",
+          "https://www.sprottmoney.com/blog/gold-manipulation-london-bias-1970-2024",
+          "https://quantpedia.com/dangers-of-relying-on-ohlc-prices-the-case-of-overnight-drift-in-gdx-etf/",
+          "https://www.sciencedirect.com/science/article/abs/pii/S1044028325000110",
+          "https://libertystreeteconomics.newyorkfed.org/2026/07/the-disappearing-overnight-drift/"
+        ],
+        "documented_performance": "Academic (through ~2016): overnight gold significantly positive, day significantly negative, all four gold market types. Fix-to-fix 1970-2024: cumulative PM-to-AM overnight return approximately equals gold's entire secular gain; AM-to-PM cumulative return negative. Historical gross overnight premium is double-digit %/yr in most eras - but NO published net-of-retail-cost, post-2017 verification exists."
+      },
+      {
+        "name": "Turn-of-month payment-cycle long (T-1 to T+3 window)",
+        "family": "Calendar flow effect (institutional payment cycle)",
+        "mechanism": "Pension funds, mutual funds, and corporates must raise CASH before month-end for contractual payment dates (pensions, dividends, payroll) - the 'dash for cash' - which depresses equity prices in the last days of the month; new-month inflows (401k paycheck contributions, pension benefit reinvestment, fund subscriptions) then mechanically buy in the first days, lifting prices. Who pays: liquidity-demanding institutions whose payment dates are CONTRACTUAL - they cannot time them, and slow-moving arbitrage capital does not fully absorb the flow (Etula et al. show month-end reversals are 2-3x larger when the last trading day is a Friday, i.e. it is a funding/settlement phenomenon, not sentiment). This is flow-anticipation, not momentum: the trade profits from a predictable liquidity-driven V-shape, not from trend continuation.",
+        "evidence": "Deep and cross-validated: Lakonishok-Smidt (DJIA 1897-1986); McConnell-Xu (J. Finance 2008): 1926-2005, virtually ALL equity excess return accrues in the 4-day TOM window (~0.15%/day, long-only Sharpe ~1.04 at 33% market exposure, maxDD -21% vs -56% B&H); Etula-Rinne-Suominen-Vaittinen 'Dash for Cash' (Review of Financial Studies 2020) supplies the causal mechanism and shows the pattern is pervasive across 30+ countries and three decades; a 2026 J. Int. Fin. Markets paper is still documenting it; Goldman Sachs still publishes month-end pension rebalancing flow estimates (Apr 2026: ~$23B). Decay status: weakened vs the pre-1990 era and some evidence the window has shifted slightly earlier (2005-2014 subsample study), but no published full-disappearance result - unlike the overnight and pre-FOMC drifts, which ARE published as dead. Desk can verify directly on its own Dukascopy US500/DAX/UK100 H1 data back to 2003-2011.",
+        "hold_time": "4-6 trading days per event (enter close of T-1 or T-4, exit close of T+3)",
+        "trades_per_year": "12 (plus optional quarter-end emphasis)",
+        "instruments": "US500 primary; DAX40, UK100 as cross-market confirmation (effect is documented internationally); use .F no-swap index futures-CFDs if their spread is competitive, else cash CFD",
+        "why_cfd_viable": "Gross ~20-60bps/event vs round-trip spread 1-6bps on US500 (0.01-0.03%) plus ~5 nights of swap (at -0.3% to -3%/yr = 0.4-4bps) - total cost ~2-10bps, under 20% of even the pessimistic gross. Survives the desk's 2x cost stress with room. Only 12 events/yr so spread paid rarely. The .F contracts remove swap entirely if their spread is sane.",
+        "risks": "(1) The desk's drought-hunt already returned a 'seasonality/calendar' NULL - MUST diff this against research/ kill scripts before running; that null was in the drought-insurance context, and TOM is a return diversifier, but if the same window was tested, stop. (2) Post-2000 magnitude is materially below the 1926-2005 headline; if recent gross is <15bps/event it dies on noise. (3) Window-shift risk: evidence the effect has migrated a day earlier - a fixed-day rule can straddle the wrong days (test T-4..T+3 sub-windows honestly, no cherry-picking the best sub-window in-sample). (4) It is long-equity-only: adds beta to a book already long risk assets in month-turn crashes (Aug 2015, Mar 2020 month-ends). (5) Delete-a-regime trap: check it isn't carried by 2009+ QE month-ends.",
+        "origins": [
+          "calendar"
+        ],
+        "sources": [
+          "https://academic.oup.com/rfs/article/33/1/75/5494694",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2528692",
+          "https://quantpedia.com/strategies/turn-of-the-month-in-equity-indexes",
+          "https://www.sciencedirect.com/science/article/abs/pii/S1042443126000259",
+          "https://scholarworks.uark.edu/finnuht/10/",
+          "https://finance.biggo.com/news/qGYFvJ0BrdTHlKtCcBzy"
+        ],
+        "documented_performance": "1926-2005 SPX: ~0.5-0.6% gross per 4-day event, all of the market's excess return; long-only version since 1960: 6.8% CAGR at 33% exposure vs 7.4% B&H with half the drawdown (Sharpe-superior). Assume recent-decade gross is thinner (~0.2-0.4%/event) until the desk measures it."
+      },
+      {
+        "name": "Month-end pension rebalancing front-run (equity leg, conditional direction)",
+        "family": "Calendar + flow-anticipation (mechanical institutional rebalancing)",
+        "mechanism": "Multi-trillion-dollar pensions/target-date funds rebalance to fixed policy weights (e.g. 60/40) on calendar month/quarter-ends and when drift exceeds thresholds. Direction and timing are PREDICTABLE from public data: if equities outperformed bonds month-to-date, they must SELL equities into month-end (and vice versa). Harvey-Mazzoleni-Melone measure ~17bps next-day equity impact per rebalancing episode and ~$16B/yr wealth transfer from rebalancers to front-runners. Who pays: fiduciaries locked into Investment Policy Statement mandates - governance and career risk mean they keep rebalancing on schedule even though the practice is publicly documented as costly. Genuinely different money-arrival reason from the desk's momentum book: profits come from anticipating forced, information-free flow, with near-zero market beta (0.02) and POSITIVE skew (+4.5 to +7) vs the book's 18%-win-rate fat-tail profile.",
+        "evidence": "Harvey-Mazzoleni-Melone, NBER w33554 / SSRN 5122748 (Feb 2025): 1997-2023, combined threshold+calendar signal Sharpe ~0.94-1.24 trading the S&P-vs-Treasury spread. TWO independent practitioner replications within a year: QuantReturns (SPY/TLT 2007-2025: Sharpe 1.17, CAGR 15.6%, maxDD -19.7%, skew +7.07, beta 0.02, equity curve matches paper Fig. 4) and Quantitativo (Sharpe 0.94 standalone). Calendar signal's predictive power concentrates in the ~5 days before month-end. No post-publication decay yet - the paper is 17 months old (that is the main caveat, not a strength). Flows verifiably still exist: GS April 2026 estimated $23B month-end pension equity selling.",
+        "hold_time": "2-5 trading days (position in the ~4 days before month-end, exit at/after month-end; threshold-triggered episodes similar)",
+        "trades_per_year": "~12-30 (12 calendar month-ends, quarter-ends larger; plus threshold-drift triggers in volatile months)",
+        "instruments": "US500 CFD long AND short (shorts are the half the desk's book lacks); signal computed from free S&P + Treasury total-return data (Yahoo/FRED - desk already has FRED wired). No bond execution needed - bonds are only an input to the signal.",
+        "why_cfd_viable": "Per-event gross ~15-60bps over multi-day holds vs 1-6bps round-trip spread and 2-5 nights swap (short side pays little or earns). Signal needs only daily public index data, no order-flow feed. The published version needs bond futures the desk lacks, but dropping the bond hedge only converts a spread trade into a directional equity trade - the signal itself is unchanged and cost-free to compute.",
+        "risks": "(1) FRESHNESS: published Feb 2025, zero adversarial OOS time; it made industry headlines, so crowding could compress it quickly - pre-register the economic why and reconcile realized costs fast per the desk's waiver protocol. (2) Equity-leg-only performance is underived; the bond leg may carry more of the Sharpe than assumed - a clean NULL on the equity leg alone is a live possibility. (3) Short-side episodes (after equity rallies) fight the equity drift and the desk's long book only mildly hedges this. (4) Signal specification freedom (threshold delta 0-2.5%, window length) = overfitting surface; test the paper's exact spec first, no grid. (5) Partial overlap/conflict with the TOM candidate in up-months (this says short into month-end, TOM says long from T-1) - test them as ONE family with a joint calendar to avoid double-counting the same flow.",
+        "origins": [
+          "calendar"
+        ],
+        "sources": [
+          "https://www.nber.org/papers/w33554",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=5122748",
+          "https://quantreturns.com/strategy-review/front-running-the-rebalancers/",
+          "https://www.quantitativo.com/p/the-unintended-consequences-of-rebalancing",
+          "https://www.fuqua.duke.edu/duke-fuqua-insights/what-do-pensions-lose-from-rebalancing"
+        ],
+        "documented_performance": "Spread version: Sharpe 0.94-1.24, CAGR ~15-25% vol-scaled, maxDD ~-20 to -25%, skew +4.5 to +7, beta ~0. Equity-leg-only version is NOT published - the desk must derive it (the paper's 17bps/day impact estimate is on the equity side, so the equity leg should carry most of the calendar-window P&L)."
+      },
+      {
+        "name": "Pre-holiday overnight long (selected US holidays)",
+        "family": "Calendar effect (holiday illiquidity/positioning)",
+        "mechanism": "Short-covering and reduced institutional participation before exchange-closed long weekends; liquidity providers flatten shorts and de-risk into the close before a multi-day no-trade window, producing a small positive drift on the pre-holiday day. Who pays: shorts unwilling to carry gap risk over a closed market, plus institutions paying up to complete buy programs before the break. Honest assessment: this is the WEAKEST mechanism of the three - partially a residue of retail-era frictions, and per-event edge is small.",
+        "evidence": "Lakonishok-Smidt (1988): pre-holiday returns ~23x an average day, DJIA 90 years. Recent evidence is mixed-positive: a 2014-2018 NYSE study finds significant positive abnormal returns before MLK, Presidents Day, Memorial Day, Christmas; practitioner backtests find Independence Day, Thanksgiving, Christmas strongest; CXO Advisory's updated event tests (1950-2025) find the effects 'modest, noise-dominated'. Not published as dead, but clearly small. Desk can test on its own 15-26yr index data in an afternoon.",
+        "hold_time": "1 trading day (enter close two days before holiday or at prior close, exit at last pre-holiday close)",
+        "trades_per_year": "6-9",
+        "instruments": "US500 (US holiday calendar); optionally DAX/UK100 on their own exchange holidays",
+        "why_cfd_viable": "1-night hold: round-trip spread 1-6bps + 1 night swap (~1bp) vs 10-30bps gross - cost ratio fine even at 2x stress. The problem is SIZE, not cost.",
+        "risks": "(1) Desk precedent says this lands in 'validated-but-tiny' (the Friday equity drift at +18.7R/14.5yr was shelved for exactly this) - most likely outcome is a park; include ONLY as a bolt-on to the month-turn family, never a standalone module. (2) Per-holiday subsetting is a data-mining trap: pre-register the holiday list from the literature (Thanksgiving/Christmas/July 4), do not pick winners in-sample. (3) Overlaps TOM when holidays fall at month-end (Christmas/New Year) - dedupe in the joint calendar. (4) 6-9 events/yr means ~1 sigma of noise can dominate a decade.",
+        "origins": [
+          "calendar"
+        ],
+        "sources": [
+          "https://quantpedia.com/strategies/pre-holiday-effect",
+          "https://www.cxoadvisory.com/calendar-effects/stock-returns-around-christmas/",
+          "https://www.quantifiedstrategies.com/holiday-effect-trading-strategy/"
+        ],
+        "documented_performance": "~0.1-0.3% gross per event on strong holidays; ~6-9 events/yr = ~1-2%/yr unlevered gross. High win rate, small edge."
+      },
+      {
+        "name": "Around-the-clock fix reversal (W-pattern): post-fix USD depreciation windows",
+        "family": "Dealer inventory-risk premium at benchmark fixes (intraday reversal, NOT momentum)",
+        "mechanism": "There is unconditional net demand for USD executed at the three daily fixes (Tokyo 9:55 JST, ECB/Frankfurt 14:15 CET, London 16:00 UK). FX dealers pre-position (buy USD ahead of the fix) to warehouse that demand, then unwind after - so USD systematically appreciates INTO each fix and depreciates AFTER, tracing a daily W. Who pays: fix-users (asset managers, corporates) pay dealers an inventory-risk premium for guaranteed benchmark execution; they keep paying because benchmark tracking is their mandate. This is a genuinely different money source from the desk's momentum book: it is a scheduled intraday reversal harvested from intermediation rents.",
+        "evidence": "Krohn, Mueller & Whelan, Journal of Finance 2024 ('Foreign Exchange Fixings and Returns around the Clock'): top 9 USD pairs, 21 years of high-frequency data, pattern 'present every day of the week, month of the year, and during each of the 20 years' - i.e., survives every subsample including post-2015 reform. Natural experiments (fix-time changes) show the published reference rate itself determines reversal timing - strong causal identification, rare in this literature. Bank of Canada WP 2021-48 version reports post-London-fix annualized appreciation vs USD of 3.85% (CAD) to 7.22% (EUR), and an ECB-fix trade Sharpe of 0.61 on EUR. Published 2024 - post-publication decay window is short; the JF version's every-year consistency is the best available decay evidence.",
+        "hold_time": "1-4 hours per window (e.g., long EURUSD from just after the 4pm London fix into the NY afternoon; or short USD after the ECB fix). Always flat overnight = zero swap.",
+        "trades_per_year": "~250/yr per pair per window if traded daily; realistically screen to the 1-2 highest-margin windows on EURUSD/USDJPY = 250-500 trades/yr. Large N is a feature: the desk's gates get real statistical power for once.",
+        "instruments": "EURUSD first (tightest spread, largest documented post-fix drift), then USDJPY, GBPUSD. All BlackBull majors.",
+        "why_cfd_viable": "This is the marginal one on costs and must be judged that way: gross ~2-3bp/day on the post-London-fix EUR window vs ~0.5-0.9bp round-trip at BlackBull's 0.5-1 pip EURUSD spread - survives on paper at ~2-4x cost coverage, dies if the real spread is 1.5 pips at 16:05 London. Zero swap (intraday). The paper's own strategy already selected EUR for exactly this cost reason. Desk must run its real-spread tester on the specific entry/exit minutes before believing anything.",
+        "risks": "Cost-fragility is the kill risk - a 2x cost stress will be close; per the desk's gate rules that means PARK and measure live fix-time spreads, not instant kill. Requires minute-level timestamp discipline: fixes move vs GMT with DST (London fix = 15:00 or 16:00 GMT by season; Tokyo fix is fixed local) - a naive H1-bar implementation will smear the signal; use Dukascopy tick data. Pattern is public since 2020 (SSRN) / 2024 (JF) - fit only on a sample that includes 2020-2026 and check the last 3 years separately. Correlated with the month-end WMR fix, Tokyo gotobi, and session-hours seasonality candidates (same family) - deploy at most 1-2 expressions of this family, not all four.",
+        "origins": [
+          "fx-micro"
+        ],
+        "sources": [
+          "https://onlinelibrary.wiley.com/doi/10.1111/jofi.13306",
+          "https://www.bankofcanada.ca/wp-content/uploads/2021/10/swp2021-48.pdf",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=3521370",
+          "https://www.businessthink.unsw.edu.au/articles/forex-market-patterns-currency-fixing-times-us-dollar-demand"
+        ],
+        "documented_performance": "ECB-fix trade on EURUSD: Sharpe ~0.61 (paper, EUR chosen for lowest cost); post-London-fix window returns 3.85-7.22% annualized across G9 pairs (gross). Per-day per-window edge is ~1-3bp - small per trade, high frequency."
+      },
+      {
+        "name": "FOMC announcement-day short-dollar (monetary policy uncertainty premium)",
+        "family": "Macro announcement risk premium (event-day carry of uncertainty resolution) - NOT momentum, NOT a filter",
+        "mechanism": "Holding non-USD currencies through a scheduled FOMC announcement exposes you to US monetary policy uncertainty; the market pays a premium to whoever bears it. Empirically the USD depreciates against every G10 currency on scheduled FOMC days, with the effect increasing in policy uncertainty and in the currency's rate differential. Who pays: constrained financial intermediaries who shed currency risk into the announcement and re-buy after resolution - a structural risk-transfer, the FX analog of the equity pre-FOMC drift. Distinct from the desk's killed 'news filters': this is a standalone long-risk-premium position on 8 known dates/yr, not a filter on momentum entries.",
+        "evidence": "Mueller, Tahbaz-Salehi & Vedolin, Journal of Finance 2017 ('Exchange Rates and Monetary Policy Uncertainty'): short-USD/long-G9 earns significantly larger excess returns on scheduled FOMC days; robust to uncertainty conditioning. Post-publication: QuantSeeker replication (2026) on Jan 1992-Dec 2025 data finds EVERY G10 currency still shows positive FOMC-day returns vs near-zero on other days, with the effect concentrated post-2000 - i.e., ~8 years of post-publication persistence. Lin et al. (2025) extend it: currencies with higher option-implied policy sensitivity earn larger announcement-day premia. This is one of the few FX anomalies with a documented post-publication OOS confirmation.",
+        "hold_time": "~24h or less: enter London morning of the scheduled FOMC day, exit NY close after the 2pm ET announcement/presser. Crosses at most one 5pm rollover (one day's swap, ~0.5-1bp - immaterial).",
+        "trades_per_year": "8 scheduled FOMC days/yr x a basket of 5-9 pairs (executed as one basket trade) = 8 basket events/yr, ~40-70 tickets. Small N per year but 30+ years of scheduled dates (post-1994 Fed publishes the calendar) = ~250 events for the gauntlet.",
+        "instruments": "Short USD vs basket: EURUSD, GBPUSD, AUDUSD, NZDUSD long; USDJPY, USDCHF, USDCAD short. All BlackBull majors; equal-weight or rate-differential-weighted per the paper.",
+        "why_cfd_viable": "Cost is trivial: ~0.5-1bp round trip against a ~10-20bp mean event-day move; at most one day of swap. No options data needed for the base version (the uncertainty-conditioned version can proxy with realized vol). FOMC dates are public decades ahead. Fully testable on Dukascopy 2003-2026 = ~180 events including the 2022-23 hiking cycle (the natural stress test: did short-USD survive hawkish surprises?).",
+        "risks": "Concentrated event risk: a hawkish shock (e.g., some 2022 meetings) hits all basket legs at once - size as ONE bet, not seven. N=8/yr means a bad year is 8 coin flips; judge on the 20+yr event panel only. Effect is regime-linked to Fed easing bias per the paper - the 2026+ regime may pay less. Panel will ask if this is 'weekend-hold in a costume' - it is not (flat 363 days/yr), but pre-commit the exact entry/exit clock times to avoid window-shopping. Also verify BlackBull does not widen spreads/margin around FOMC (measured, not assumed).",
+        "origins": [
+          "fx-micro"
+        ],
+        "sources": [
+          "https://onlinelibrary.wiley.com/doi/abs/10.1111/jofi.12499",
+          "https://www.kellogg.northwestern.edu/faculty/alirezat/FXAnnouncements.pdf",
+          "https://www.quantseeker.com/p/the-fomc-day-puzzle-why-every-g10",
+          "https://papers.ssrn.com/sol3/papers.cfm?abstract_id=2705818"
+        ],
+        "documented_performance": "Paper reports significantly larger FOMC-day excess returns (order ~10-20bp/day across G9, larger for high-yielders); no headline Sharpe for the day-only strategy in the free sources - but 8 days/yr with double-digit-bp mean and ~60-80bp daily vol implies a high per-day information ratio, low annual R. Best used as a small basket overlay."
+      },
+      {
+        "name": "Session-hours flow seasonality (Breedon-Ranaldo local-hours depreciation)",
+        "family": "Intraday corporate-flow seasonality (dealer-intermediated commercial flow; reversal-flavored, not momentum)",
+        "mechanism": "Corporates and local institutions are net BUYERS of foreign currency during their own business hours (importers dominate observed flow), so a currency systematically depreciates during its home session and recovers outside it: EURUSD drifts down through the European morning and up through the US afternoon; USDJPY drifts down in Asian hours. Who pays: commercial hedgers who transact on their office clock, not on price - a schedule-driven liquidity demand that dealers charge for. Different money source from the desk's momentum: it is harvesting the intermediation of clock-driven commercial flow.",
+        "evidence": "Breedon & Ranaldo (J. Money, Credit & Banking 2013; SNB WP 2011): significant local-hours depreciation across currencies/time zones, 1997-2007, confirmed in order flow. Post-publication OOS: QuantRocket replication (EURUSD hourly, 2005-present): short Europe-morning / long US-afternoon = 6.2% CAGR, Sharpe 0.70 NET of IB-level costs, pattern stable across years. Brent Donnelly (Spectra Markets, April 2025) publishes 18-year cumulative charts showing the pattern persists and was unusually strong in 2025. Krohn-Mueller-Whelan 2024 gives the deeper cause: the reversals are anchored to the fixes sitting inside those sessions - so this and the around-the-clock fix-reversal candidate are two parameterizations of one phenomenon.",
+        "hold_time": "4-8 hours per leg (e.g., short EURUSD 08:00-15:00 London, long 16:00-21:00 London), flat overnight = zero swap.",
+        "trades_per_year": "~250-500/yr on EURUSD (1-2 legs/day); USDJPY Asian-session variant adds ~250. Huge N = strong gate power and fast live reconciliation.",
+        "instruments": "EURUSD (primary - tightest spread), USDJPY (Asian-hours variant). BlackBull majors only.",
+        "why_cfd_viable": "Borderline and must be said plainly: the QuantRocket net Sharpe used ~0.3bp/trade costs; BlackBull EURUSD is ~0.5-0.9bp round trip, i.e., ~1-1.8bp/day for two legs vs ~2.5-2.7bp/day gross - net edge roughly halves to ~3-4%/yr, Sharpe ~0.35-0.45 by straight-line cost math. Viable only in the one-leg (highest-margin-window) version or if measured BlackBull spreads at those hours are at the tight end. Zero swap. This is exactly the kind of candidate the desk's 2x-cost stress exists for - expect PARK-and-measure, not a free pass.",
+        "risks": "Cost-death is the base case to disprove. Heavy overlap with the around-the-clock fix-reversal candidate (fixes inside sessions) - test jointly, deploy one. Mechanism drift: Donnelly attributes 2025 strength partly to Asian central bank de-dollarization - a flow that can stop; demand every-5-year subsample stability on the 26yr Dukascopy data (the 2013-17 drought years included). DST handling: session boundaries in local time, data in GMT - a known implementation trap. Panel will call it 'intraday seasonality' - the answer is that the desk's seasonality nulls were daily/monthly calendar effects on commodities/indices, while this is flow-mechanism intraday FX with documented order-flow causation and 20yr OOS.",
+        "origins": [
+          "fx-micro"
+        ],
+        "sources": [
+          "https://onlinelibrary.wiley.com/doi/abs/10.1111/jmcb.12032",
+          "https://www.snb.ch/public/asset/en/www-snb-ch/publications/research/working-papers/2011/working_paper_2011_04/publications0_en/working_paper_2011_04.n.pdf",
+          "https://quantrocket.com/blog/business-day-forex-patterns",
+          "https://www.fxstreet.com/analysis/time-of-day-patterns-in-forex-are-surprisingly-persistent-and-more-relevant-than-ever-202504251307"
+        ],
+        "documented_performance": "Sharpe 0.70 / 6.2% CAGR net at institutional costs (2005-2020s, EURUSD, two session trades/day); Donnelly: 'a couple of million dollars per year' on small size, explicitly not scalable - which is fine at $12K."
+      },
+      {
+        "name": "Equity risk-premium sleeve via no-swap index futures-CFDs (small constant beta - a policy decision, not an alpha claim)",
+        "family": "Risk premium (beta) - structurally different money arrival",
+        "mechanism": "The equity risk premium: firms pay providers of risk capital for bearing drawdown risk; the holder collects ~4-6% real/yr over a century without anyone on the other side being 'wrong'. It is the only genuinely different, undecayable money-arrival available at a CFD-only broker with no bonds or options. Directly relevant to this desk: the 2013-17 momentum drought that bleeds ~-136wR at today's swap rates was an +80% total-return period for the S&P - a small beta sleeve is the one stream KNOWN to have paid through the book's worst regime.",
+        "evidence": "100+ years, all countries, all decades (Dimson-Marsh-Staunton yearbooks; Ibbotson). No post-publication decay concept - it is compensation, not an anomaly. Also the honest conclusion of the retail sweep: most multi-year 'verified' retail equity records are heavily beta-flattered; the desk can take the beta deliberately and cheaply instead of accidentally.",
+        "hold_time": "Months to permanent; re-established across quarterly .F rolls",
+        "trades_per_year": "~4-8 (rolls only)",
+        "instruments": "US500.f (plus optionally GER40.f/JPN225.f for currency-mixed beta) - the swap-free futures-CFDs; NOT the cash index CFDs whose -0.3 to -7.6%/yr long swap and discretionary re-rating (documented 11x BTC re-rate) would eat it",
+        "why_cfd_viable": "On .F the annual cost is ~4-8bp of spread across 4 rolls plus whatever basis markup BlackBull embeds (must be measured against real futures once); no swap, dividends embedded in futures pricing. A 0.1-0.25x-of-equity notional sleeve consumes almost no margin at 1:500 and is orthogonal to the R-based book.",
+        "risks": "(1) The panel may rule it out-of-scope ('not an edge') - that is a fair fight to have once, explicitly, because it is the only guaranteed drought-diversifier found. (2) Full index drawdowns land on the sleeve; sizing IS the strategy (0.1-0.25x notional, never averaged up). (3) Broker basis/markup on .F pricing is unmeasured - verify the .F tracks real ES/NQ futures before trusting 'no swap'. (4) Behavioral risk: leverage temptation at 1:500. (5) Adjacent memory: 'Friday-long equities = return diversifier, not deployed' and 'intl-index momentum NULL' - neither tested constant small beta; check memory files to confirm before running anything.",
+        "origins": [
+          "retail-verified"
+        ],
+        "sources": [
+          "https://libertystreeteconomics.newyorkfed.org/2026/07/the-disappearing-overnight-drift/",
+          "https://www.newyorkfed.org/research/staff_reports/sr917",
+          "https://www.quantifiedstrategies.com/mean-reversion-strategies/"
+        ],
+        "documented_performance": "US equities ~6.5% arithmetic real /yr long-run, Sharpe ~0.35-0.45, with -30% to -55% drawdowns every decade or two. No Sharpe inflation to detect because nothing is fitted."
+      },
+      {
+        "name": "Cash-deal merger/tender target spread capture (long announced cash targets, annualized-spread filtered)",
+        "family": "Event-driven risk transfer / deal-break insurance premium",
+        "mechanism": "After a definitive all-cash acquisition is announced, target holders (index funds, mutual funds, retail) sell below the deal price to lock the pop and shed binary deal-break risk NOW. Whoever warehouses the position to close collects the residual spread as an insurance premium for bearing deal-break and timeline risk. The payer is structural and keeps paying: institutions have mandate/career reasons to derisk, and arb capital is capacity-constrained (spreads WIDEN when arb funds see outflows, e.g. 2022-23 regulatory-fear era). This is a short-vol, negatively-skewed, deal-clock-driven payoff - genuinely uncorrelated to the desk's trend book and NOT a momentum costume. Long-target-only in cash deals is a single leg, so it does not re-enter the desk's killed pairs/RV drifting-beta trap.",
+        "evidence": "60+ years of post-publication persistence - the family survived being published, unlike most anomalies. Mitchell-Pulvino (JF 2001, 4,750 deals 1963-1998): ~6.2%/yr as risk-arb portfolio. Verdad (2000-2020, 835 deals): 89% close rate, +2.0% avg per closed deal, -2.8% avg per failed deal, +1.5% blended per deal; the 5-7.5% spread bucket returned +4.0% avg per deal INCLUDING breaks. Jetley-Ji: spread compressed >400bps since 2002 - decay is real but it stabilized positive, not at zero. Live OOS: HFRI ED Merger Arb +8.2% through Sep 2025, strongest since 2021; AllianceBernstein notes 2025 settlement-oriented US antitrust regime raised deal volume and predictability (headwind: 2026 spread compression as capital returns). Deal-break predictors are documented (HY credit spread +100bps -> +80bps cancel probability), giving testable filters.",
+        "hold_time": "2 weeks to 4 months (deal announcement or post-clearance entry, exit at deal close/cash settlement). Late-stage variant (enter after final regulatory clearance/shareholder vote): 2-8 weeks.",
+        "trades_per_year": "30-80 filtered cash deals/yr (Verdad criteria ~40/yr); late-stage variant similar count, shorter holds",
+        "instruments": "US large/mid-cap all-cash targets within BlackBull's ~1,300 US single-stock CFDs (long only, no acquirer short). Coverage check required - targets skew mid-cap and some won't be listed at the broker.",
+        "why_cfd_viable": "The binding cost is stock-CFD financing, measured at ~-8.5%/yr on BlackBull's CHEAPEST name (Apple) - this is the honest hurdle. It survives only with an annualized-spread filter: trade deals where gross spread annualizes to >~12% (Verdad's 5-7.5% bucket at 3-4 months = +4.0%/deal vs ~2.1-2.8% financing + 0.1-0.3% CFD spread -> ~+1-1.6% net/deal), or the late-stage variant (2-8 week holds, financing drag 0.3-0.7% vs residual spreads ~0.5-2%). Broker cash-settles CFDs at deal terms on close per standard corporate-action policy, so the capture mechanically completes. No overnight-gap stop risk in the desk's usual sense - the position IS the event.",
+        "risks": "(1) Fat LEFT tail: single breaks can be -15% to -40% vs +2% average wins; must cap per-deal notional so one break costs <=2-3% of the $12K account (5-8 concurrent positions max). (2) Broker corporate-action discretion - CFD may be force-closed pre-close on halts/complex terms; and financing re-rate risk is documented at this broker (11x BTC re-rate without notice) - a re-rate mid-deal changes the math. (3) Post-clearance residual spreads may collapse to basis points the moment clearance prints - the late-stage variant's edge size is THE thing the panel must verify empirically. (4) No Dukascopy deep data: backtest needs an external deal database (EDGAR DEFM14A/SC TO-T filings + announcement lists), 2017-2026 gives ~350-700 filtered events - decent event count but shallow-data park risk under desk precedent. (5) 2026 spread compression as arb capital returns.",
+        "origins": [
+          "stock-events"
+        ],
+        "sources": [
+          "https://verdadcap.com/archive/merger-arbitrage",
+          "https://www.analysisgroup.com/globalassets/uploadedfiles/content/insights/ag_features/merger_arbitrage_spread_-_still_shrinking/jetley_and_ji_shrinking_merger_arbitrage_spread.pdf",
+          "https://en.wikipedia.org/wiki/Risk_arbitrage",
+          "https://www.alliancebernstein.com/americas/en/institutions/insights/investment-insights/merger-arbitrage-riding-the-wave-into-2026.html",
+          "https://www.insidearbitrage.com/2025/04/merger-arbitrage-risk-analysis/",
+          "https://www.oanda.com/bvi-en/cfds/share-cfds/corporate-actions/",
+          "https://brokerchooser.com/broker-reviews/blackbull-markets-review/cfd-financing-rate"
+        ],
+        "documented_performance": "Blended +1.5%/deal over 2000-2020 (Verdad, 835 deals); +4.0%/deal in the 5-7.5% spread bucket incl. breaks; Mitchell-Pulvino ~6.2%/yr 1963-98; HFRI Merger Arb +8.2% through Sep 2025. Expected CFD-net at $12K: roughly +3-6%/yr on deployed capital, near-zero correlation to the momentum book."
+      },
+      {
+        "name": "Opportunistic insider CLUSTER-buy drift, 1-month hold (park-leaning; cheap falsification test)",
+        "family": "Legal information asymmetry / informed-trading drift",
+        "mechanism": "Corporate insiders buying with their own money on irregular (non-routine) schedules - especially 2+ insiders within days of each other - trade on genuine private information about fundamentals. The market underreacts for weeks because Form 4 attention is limited and the info is soft/diffuse. The payer: uninformed sellers transacting against legally-informed buyers before the news diffuses. This is an information edge, not a trend edge - a genuinely different reason money arrives, with FREE data (SEC EDGAR Form 4).",
+        "evidence": "Cohen-Malloy-Pomorski (JF 2012): opportunistic (non-routine) insider buys carry ~5.2% 6-month alpha vs near-zero for routine/10b5-1 trades. Cluster purchases (within 2 days of a peer insider) earn +2.1%/month abnormal vs +1.2% for solitary buys (1986-2014 US open-market data). Lakonishok-Lee (2002): +4.8%/12mo. HOWEVER: McLean-Pontiff post-publication decay averages 58% gross (up to ~93% net of costs), and the freshest OOS evidence (2018-2024, 17,237 purchases) finds the strong effect in $30-500M MICROCAPS - below the BlackBull CFD universe. Signal strength on investable large/mid caps post-2015 is UNVERIFIED - that is exactly the cheap test to run.",
+        "hold_time": "20-30 calendar days from Form 4 filing (front-loaded drift; longer holds die on financing)",
+        "trades_per_year": "~100-300 investable cluster events/yr on the liquid CFD universe (must be measured - if it is <100 the idea parks on trade count alone)",
+        "instruments": "BlackBull's ~1,300 US/UK/EU large- and mid-cap stock CFDs, long only, filtered to opportunistic multi-insider clusters (officer/CFO/CEO open-market buys, exclude 10b5-1 routine trades)",
+        "why_cfd_viable": "ONLY the 1-month-hold version: financing ~-0.7%/event (at -8.5%/yr) + 0.1-0.3% CFD spread = ~0.8-1.0% total cost vs +2.1%/mo documented gross (pre-decay). Even after 58% publication decay (~0.9%/mo) it is thin-but-positive; after 93% net-of-cost decay it is dead - which of those applies to the cluster variant on liquid names is the open empirical question. Free EDGAR data means the falsification test costs a few days of work, not money.",
+        "risks": "HIGH park probability - flagged honestly: (1) the effect is concentrated in microcaps outside the CFD universe; megacap insiders rarely open-market buy, so investable event count may be only ~100-300/yr; (2) only 2017+ price data = shallow-data park precedent (BTC rule); (3) crowding - insider-tracking products (2iQ, InsiderScore, retail apps) have industrialized the signal since the source studies; (4) expected net edge ~0.1-0.3%/event is fragile to any spread/financing slippage; (5) drift can take >1 month to accrue, and extending the hold reintroduces the financing tax.",
+        "origins": [
+          "stock-events"
+        ],
+        "sources": [
+          "https://quantdecoded.com/en/insider-trading-signals-informative-trades",
+          "https://arxiv.org/pdf/2602.06198",
+          "https://www.2iqresearch.com/blog/profiting-from-insider-transactions-a-review-of-the-academic-research",
+          "https://en.wikipedia.org/wiki/Insider_investment_strategy",
+          "https://www.researchgate.net/publication/315421495_Does_Academic_Research_Destroy_Stock_Return_Predictability"
+        ],
+        "documented_performance": "+2.1%/mo abnormal after cluster buys vs +1.2% solitary (1986-2014); opportunistic-insider alpha ~5.2%/6mo (CMP 2012); 2018-2024 microcap OOS: +6.3% CAR on the strongest sub-signal - but in caps below the tradeable universe. Investable-universe net: UNPROVEN, plausibly 0-4%/yr."
+      }
+    ],
+    "verdicts": [
+      {
+        "name": "Market intraday momentum on equity indices (day-so-far return predicts the last 30-60 minutes)",
+        "verdict": "DEAD",
+        "reason": "Cost-dead on the pre-registered spec at measured BB numbers: Gao's documented gross is ~2.6bp/trade vs ~1-2bp round-trip on US500/.f (and spreads WIDEN into the 15:30-16:00 ET window, the only window that matters) — fails the desk's 3x-cost gate at 1x, so the 2x-stress park rule never engages. The only living version is the Zarattini/Concretum refit, which by the candidate's own evidence is a refit-AFTER-documented-OOS-decay by authors running a trading-education business — the classic overfit-repair / backtest-porn pattern the desk bans. Compounding kills: Dukascopy US-index M1 depth ~2013+ fails the deep-data bar; the long leg overlaps the owned US500 ORB/structure momentum book (drought bleeds both); and the stop audit already flagged there is NO live intraday index path — a new engine build for a sub-3x edge is negative-EV work.",
+        "first_test": "None — do not build. Cite the 3x-cost failure on the original spec and the documented OOS death of the academic signal; a conflicted practitioner refit is not admissible evidence at this desk."
+      },
+      {
+        "name": "Macroeconomic announcement-day premium (FOMC/CPI/NFP/GDP/ISM day-of equity hold)",
+        "verdict": "PARK",
+        "reason": "The mechanism is real — the desk's own drought-edge-hunt2 calendar agent independently confirmed the FOMC slice (pre-FOMC drift: t~2.0-2.3, all 3 blocks positive, survives 3x cost) — but that same hunt PARKED it as sub-scale (+0.033R/trade x 8/yr, +0.6R per 5 drought years, NAS100 leg unfloored at $12K) and closed the calendar-equity family at this broker/capital. Announcement-day at ~44 events/yr is the same money at ~5x the event count: still ~1-2R/yr against a 4,726R book, still one swap-charged night per event on cash CFDs (the exact carry line that killed TOM in the same hunt), still min-lot-floored at $12K. Real premium, blocked by scale and venue — the memory file's own revisit condition ('much more capital or a cheaper venue') applies verbatim.",
+        "first_test": "Unlock = materially more capital (event-day notionals sizing cleanly above min-lot on both US500 and NAS100) PLUS a verified .f no-swap US500 spread <= ~4bp to dodge the TOM carry-killer. On unlock: pre-register the top-5 announcement list (FOMC/CPI-PPI/NFP/GDP/ISM), merge with the saved trades_FOMC_*.csv ledger, and run day-of returns on Dukascopy US500 2011-2026 net of measured spread + actual rollover (incl. Wednesday triple-swap)."
+      },
+      {
+        "name": "Month-end London 4pm WMR fix rebalancing drift in FX (conditional pre-fix leg)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Only candidate in the batch with no adjacent corpse: the desk's calendar null was equity TOM/FOMC/quarter-end holding, not flow-conditional FX fix anticipation — direction here is forecast from month-to-date cross-border equity returns (Melvin-Prins), not a date-unconditional bet, so it clears the seasonality graveyard on mechanism. Cost arithmetic passes with room: FX majors at BB ~0.35-1bp round trip vs documented conditional fix-window moves ~10-25bp = >3x even after a post-2015-reform haircut; the pre-fix leg is strictly intraday so the broker swap markup (the carry-family killer) never applies. Dukascopy FX from ~2003 gives ~270 month-ends/pair, ~900-1,500 pooled events — passes the deep-data bar and the 100-trade regime-veto floor. The known unknown (per-event bp at today's liquidity) is exactly what the first test measures.",
+        "first_test": "Pre-registered ONE-spec event study, no per-pair fitting: signal = month-to-date US-vs-foreign equity relative return (US500/DAX/UK100/JPN225 daily data already on desk, known days before the fix — no lookahead); predicted flow per Melvin-Prins (US equities outperformed -> foreign hedgers sell USD at the fix). Measure the signed pre-fix return (entry 4h before, exit 15:55 London) pooled across EURUSD/GBPUSD/USDJPY/AUDUSD/USDCAD/USDCHF/NZDUSD month-ends 2004-2026 on Dukascopy M1/H1, net of 1bp. KILL if the post-2015 subsample conditional mean < 3x spread or the sign flips vs pre-2015 (long-train geometry, material-loss holdout per gate calibration); verify the post-fix partial-reversal fingerprint; before any deploy, live-measure BB spread 15:45-16:05 London on a real month-end."
+      },
+      {
+        "name": "FOMC-cycle even-week equity exposure (weeks 0/2/4/6)",
+        "verdict": "DEAD",
+        "reason": "Graveyard family match + mechanism structurally removed. This is calendar-equity conditioning in FOMC-cycle time — the exact family drought-edge-hunt2 closed at this broker/capital ('don't re-run'), and it inherits both of that family's killers at scale: ~130 swap-charged nights/yr of cash-CFD index longs (TOM died on precisely this carry line at ~50-60 nights/yr) and the sub-scale finding on the FOMC slice. Independently, the documented mechanism (informal biweekly Fed communication) was structurally dismantled by the 2017 blackout formalization and 2019 every-meeting press conferences; the cousin anomaly (Lucca-Moench pre-FOMC drift) is proven dead post-2015, no clean 2017-2026 replication of the headline result exists, and the biweekly-in-cycle-time shape is the McLean-Pontiff decay archetype. The candidate's own evidence section concedes it is the weakest — a cheap test is not a reason to run a test the memory already answers.",
+        "first_test": "None — cite drought-edge-hunt2-8null (calendar-equity closure, TOM carry kill, pre-FOMC sub-scale park) and stop. If the user ever insists, the free 5-minute check is the 2017-2026 even/odd-week spread on daily SPX — but the desk should not spend gauntlet time on it."
+      },
+      {
+        "name": "Equity index short-horizon mean reversion (IBS / RSI-2 / low-close fade, long side, 1-7 day holds)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Best cost-coverage in the batch (documented 30-90bp gross/trade vs 1-8bp index spread paid once per multi-day hold, swap avoidable on .f = >3x with a 50% Kinlay haircut applied) and a genuinely different money-arrival (paid for absorbing mandated end-of-day selling — the inventory-risk channel, opposite side of the momentum book). BUT it has a live graveyard adjacency the candidate didn't know about: regime-edge-hunt-6null's chop agent already ran single-asset MR (RSI2/z-score/Bollinger) across the 9 deep assets and got 'gross-positive but < spread, net-negative every block.' That tested spec was H1/regime-gated (an 80bp/trade daily-close signal cannot be sub-spread, so the daily unconditional variant was almost certainly not in that grid) — the distinction is plausible, not assumed, so this passes to the gauntlet with reconciliation as step zero, not straight to belief. Long side only; the short leg is documented weak and rhymes with the dead gold short. Note honestly: this deepens the owned MR sleeve (EURUSD dip-fade), it is not a wholly new family — MR sleeves correlate in risk-off.",
+        "first_test": "Step zero: open the regime-hunt chop ledger (scratchpad/regime_label.py era artifacts + research/ trials) and confirm daily-close unconditional IBS/RSI-2 on index dailies was NOT in the tested grid — if it was, cite and stop. Then ONE pre-registered spec, no threshold shopping: long-only IBS<0.2 at daily close on Dukascopy-built daily bars for US500/USTEC/GER40/JPN225 (2010/2011-2026), exit IBS>0.8 or 3-day timeout, net of measured per-index spread (2-16bp) + actual swap (or verified .f no-swap). KILL if net avg/trade < 3x cost, if the gross-< spread chop finding replicates on dailies, or on a material-loss holdout fail; then the mandatory checks — correlation vs the EURUSD dip-fade and momentum sleeves, and loss clustering in 2011/2015/2018Q4/2020/2022 windows (size for correlated multi-index losers, never filter — desk precedent: filters fail)."
+      },
+      {
+        "name": "Tokyo 9:55am fix gotobi pre-fix drift in USDJPY (Japanese importer settlement flow)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "No graveyard match: the desk's seasonality/calendar nulls (drought-edge-hunt2-8null item 6, loss-clustering session/TOM tests) were equity/commodity calendar and own-trade conditioning — no FX fix-flow test exists in memory. Not a momentum costume: profit source is anticipation of mandated, price-insensitive settlement flow with a post-fix REVERSAL, the opposite shape of the book's trend runners. Cost arithmetic clears at measured BB numbers: USDJPY 0.5-1 pip ~ 0.35-0.7bp round trip vs documented 3-7bp gotobi pre-fix gross = 4-10x cost, above the 3x gate, and strictly intraday so zero swap (swap-decode rule not applicable). Peer review is the best of the slate (Ito-Yamada JIE 2017, Krohn-Mueller-Whelan JF 2024) and the deep-data gate is satisfied (Dukascopy USDJPY to 2000, ~2,000 events). The honest expectation is a post-publication decay kill — but that is exactly what the desk's data can adjudicate cheaply, and a clean NULL is a complete answer. Two mandatory traps: (a) the documented 09:53-09:54 JST retail spread-widening is the gold-spread lesson again — BB's fix-window spread must be MEASURED on live gotobi mornings, never assumed from the daytime 0.5-1 pip; (b) Dukascopy timestamps are UTC and broker server time differs (dukascopy-deep-backtest caveat) — the JST window mapping must be verified before any P&L is believed. Sizing note if it survives: gotobi-morning JPY longs stack on the owned USDJPY/AUDJPY momentum longs and MoF intervention days land in Tokyo hours — cap the module small.",
+        "first_test": "On Dukascopy USDJPY 2000-2026 (UTC->JST mapped explicitly, JST has no DST; skip Japanese holidays), go long at 08:00 JST and exit at 09:55 JST on business-day-adjusted gotobi days only, net of a MEASURED BB fix-window spread (first co-work task: capture BB USDJPY spread at 09:50-09:55 JST on 2+ live gotobi mornings). Pre-register the split: pre-2016 (pre-publication), 2016-2021, post-2021. KILL if the post-2021 subsample net mean is <= 0 or the holdout blocks fail on material loss (sum < -5R or avg < -0.02R per gate calibration) — the pre-2016 in-sample counts as zero evidence for deployment."
+      },
+      {
+        "name": "Gold overnight/fix-cycle long (hold Asia hours, flat London/NY day)",
+        "verdict": "DEAD",
+        "reason": "Cost-dead on paper arithmetic at the measured BB numbers, before any backtest: one round trip/day at 0.0046% (~2.3%/yr) + gold long swap -5.6%/yr charged EVERY night = ~7.9%/yr all-in. The desk's 3x stress gate demands ~24%/yr sustained gross overnight premium; the documented historical gross is 'double-digit %/yr in most eras' (~10-15%) and the post-2017 gross is UNVERIFIED with the direct equity analogue just published dead (NY Fed 2026). Best plausible test outcome still cannot clear the gate, so the test is not worth a slot — this is an arithmetic kill, not a 2x-stress park (the spread is already the genuinely-tight measured 0.19 and the swap is the measured broker line; there is nothing to re-measure that changes the answer). Aggravators: half the cost line is broker swap at documented discretionary re-rate (11x BTC precedent) — the mirror image of the swap-decode rule, the broker controls the P&L; graveyard adjacency to the killed gold weekend-hold (exit-rules-rejected: best-case +0.87%/yr unlevered) and standalone weekend-hold; and it stacks more always-long gold exposure onto the instrument that already dominates the book — concentration, not a new edge family.",
+        "first_test": "None — killed on cost arithmetic. Would only reopen if BB's gold long swap moved to ~0 AND a bid/ask-marked post-2017 gross premium above ~10%/yr were independently documented; neither is in the desk's control."
+      },
+      {
+        "name": "Turn-of-month payment-cycle long (T-1 to T+3 window)",
+        "verdict": "DEAD",
+        "reason": "Direct graveyard match — the candidate's own risk (1) asks whether this exact window was tested, and it was: drought-edge-hunt2-8null item 6 (2026-07-02, 296-trial hunt at real BB costs): 'turn-of-month exists GROSS but negative carry eats it (closes the 2026-06-28 TOM watchlist as REJECTED). Quarter-end: no signature.' The candidate's 'diversifier vs drought-insurance context' distinction does not save it: the kill was net-of-cost on the desk's own index data, not a drought-payer framing failure, and the standing rule is 'none of these 8 families gets re-hunted at this broker/capital — cite this file and stop.' The .F no-swap wrinkle does not reopen a settled null either — the burden would be a materially different cost structure PLUS a reason the gross survived, and the same hunt found no quarter-end signature where the flows are largest. Re-testing a settled null is the named number-one way to waste a session.",
+        "first_test": "None — cite C:\\Users\\yubar\\.claude\\projects\\...\\memory\\drought-edge-hunt2-8null.md item 6 and research/drought_hunt2/ kill scripts and stop."
+      },
+      {
+        "name": "Month-end pension rebalancing front-run (equity leg, conditional direction)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Survives the graveyard diff on a real methodological distinction: the closed calendar-equity family tested UNCONDITIONAL TOM/FOMC/quarter-end longs; this signal's direction FLIPS on month-to-date equity-vs-bond relative performance, and an unconditional test of offsetting long/short episodes averaging to zero is exactly consistent with the desk's 'quarter-end: no signature' null — so the prior null neither confirms nor kills it, it must be decomposed. Mechanism quality is high (Harvey-Mazzoleni-Melone NBER w33554, two independent practitioner replications, flows verifiably ongoing per GS estimates), and it is genuinely non-momentum: forced information-free flow, beta ~0, POSITIVE skew vs the book's 18%-win fat-tail profile — the different-money-arrival-reason the mission asks for. Cost arithmetic clears: 15-60bp/event gross vs 1-6bp US500 spread + 2-5 nights swap (short episodes pay little or earn, dodging the carry that killed unconditional TOM). Caveats that gate the test: the published Sharpe lives in the equity-Treasury SPREAD and BB has NO bonds — the equity-leg-only version is underived and a clean NULL is a live outcome; 17 months post-publication = zero adversarial OOS, so any acceptance falls under the sub-0.95 waiver protocol (pre-registered why + realized-cost reconcile within weeks); and it must be tested as ONE family with the rejected TOM calendar to avoid re-admitting the dead trade through a costume.",
+        "first_test": "Step 0: diff research/drought_hunt2/ calendar-equity kill scripts to confirm the conditional-direction spec was not among the 296 trials; stop if it was. Then replicate the paper's EXACT calendar signal (no grid, no threshold sweep): MTD S&P-vs-Treasury total-return spread from FRED/Yahoo decides direction, trade US500 CFD only, ~4 days pre month-end to month-end, Dukascopy US500 H1 full available depth (2011-2026) net of measured BB spread + real per-night long/short swap. KILL if the equity-leg-only net fails material-loss holdout geometry, if P&L concentrates in the LONG episodes (then it is just rejected TOM in a costume), or if the conditional decomposition cannot explain the desk's prior unconditional quarter-end null."
+      },
+      {
+        "name": "Pre-holiday overnight long (selected US holidays)",
+        "verdict": "DEAD",
+        "reason": "Double kill. (1) Graveyard family match: calendar-equity was closed at this broker/capital (drought-edge-hunt2-8null), and day-of-week/calendar conditioning was separately found to be mostly DSR~0 data-mining noise (nonmomentum-friday-edge: 70+ configs). (2) Validated-but-tiny precedent applies with room to spare: the desk shelved the Friday equity drift at +18.7R over 14.5 years with ~52 events/yr; this is 6-9 events/yr at ~1-2%/yr unlevered gross — strictly smaller than an edge already ruled immaterial, and the candidate's own submission concedes it should never be a standalone module. CXO's 'modest, noise-dominated' is the honest prior, and at 6-9 events/yr one sigma of noise dominates a decade, so even a positive backtest could not be distinguished from luck within the desk's gates. The weakest mechanism on the slate feeding into a size that cannot matter at any capital = dead, not parked.",
+        "first_test": "None — size-dead independent of capital. The only conceivable revival is as a bolt-on day inside a future month-turn family, and that family is itself rejected (see TOM verdict)."
+      },
+      {
+        "name": "Around-the-clock fix reversal (W-pattern): post-fix USD depreciation windows",
+        "verdict": "TESTABLE_NOW",
+        "reason": "No graveyard match: the desk's seasonality nulls were daily/monthly calendar effects on commodities/indices, and the killed 'liquidity sweep'/ICT families are price-pattern stories — this is a scheduled intraday REVERSAL with order-flow causation (JF 2024, natural-experiment identification), i.e. a genuinely different money source from the momentum book. Cost arithmetic survives on paper only at the top window: ~2-3bp gross post-London-fix EUR vs ~0.5-0.9bp RT = ~2.5-4x coverage — above the 3x bar at the documented end, and per the gate-calibration rules a near-miss on 2x stress is PARK-and-measure, not kill. Two honest caveats baked into the verdict: (a) desk deep data is H1, which smears a fix-anchored signal — the test requires Dukascopy minute/tick download (same vendor, pipeline exists, so not a data-depth park); (b) this and the session-hours candidate are one phenomenon — one family test, at most one deployment.",
+        "first_test": "Download Dukascopy EURUSD minute data 2005-2026. Pre-register the exact window (long EURUSD 16:05->20:00 London, DST-correct: London fix = 15:00/16:00 GMT by season). Compute per-day net return at 0.9bp RT and at 2x cost; kill if the every-5yr subsamples (including 2013-17 and the post-publication 2020-2026 block) don't all clear cost, per the >=5yr regime-veto rule. In parallel, measure BlackBull's LIVE EURUSD spread at 16:05 London for 2 weeks — if it's 1.5 pips at that minute, the edge is cost-dead regardless of the backtest."
+      },
+      {
+        "name": "FOMC announcement-day short-dollar (monetary policy uncertainty premium)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Not the killed 'news filters' (those were filters ON momentum entries; this is a standalone long-risk-premium basket on 8 pre-published dates/yr) and not weekend-hold (flat ~357 days/yr). Cost is trivially survivable: ~0.5-1bp RT vs ~10-20bp documented mean event move = >10x coverage. Rare post-publication OOS confirmation (2026 replication through Dec 2025). The binding precedent is the desk's OWN pre-FOMC equity park: REAL but sub-scale (+0.6R/5yr drought contribution) — the FX version escapes that park's specific block (the NAS100 min-lot floor; FX majors size fine at $12K in 0.01 lots) but must pre-register a materiality bar or it lands in the same sub-scale bin. Fully testable on desk Dukascopy H1 2003-2026 (~180 events incl. the 2022-23 hawkish stress).",
+        "first_test": "On Dukascopy H1 2003-2026, build the ~180-event panel: equal-weight short-USD 7-major basket, enter 08:00 London on scheduled FOMC days, exit 21:00 GMT after the presser, sized as ONE bet. Pre-register the kill lines before running: (a) FOMC-day mean must beat non-FOMC-day mean net of 1bp RT with the 2022-23 hiking-cycle meetings included (no delete-a-regime), (b) materiality floor of >=1.5R/yr expected contribution at normal sizing — below that it joins the pre-FOMC park, don't deploy. Also measure BlackBull's actual spread/margin behavior across one live FOMC before trusting the cost line."
+      },
+      {
+        "name": "Session-hours flow seasonality (Breedon-Ranaldo local-hours depreciation)",
+        "verdict": "DEAD",
+        "reason": "Cost-dead at the measured BlackBull numbers on its own documented version, by the candidate's own arithmetic: ~2.5-2.7bp/day gross vs ~1-1.8bp/day for the two-leg round trips = ~1.5-2.5x coverage, below the desk's ~3x gross-to-cost bar, and the cited net Sharpe 0.70 was earned at ~0.3bp institutional costs the desk cannot get. The only version that survives the math — the single highest-margin post-fix window — is not this candidate: per Krohn-Mueller-Whelan the session pattern is anchored to the fixes, so the surviving parameterization IS the fix-reversal candidate already ruled TESTABLE_NOW in this batch. Running both would be window-shopping one phenomenon twice; the family gets one test and one slot.",
+        "first_test": "None as a standalone. Its information content is absorbed into the fix-reversal test: if the fix-window test runs, add the full-session leg as a comparison column only — if the session version ever beats the fix window net of BB costs by a material margin, that result (not this candidate) reopens the question."
+      },
+      {
+        "name": "Equity risk-premium sleeve via no-swap index futures-CFDs (small constant beta)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Not a graveyard match — Friday-long (validated-tiny, cut) and intl-index momentum (NULL) never tested constant small beta, and it is the only candidate KNOWN to have paid through the 2013-17 drought that is now net-negative (-136wR) at honest costs. It is a policy decision, not an alpha claim, and must be gated as one: sized 0.1-0.25x notional off the R-book, user sign-off required (same class as the RISK_SCALE re-confirm). The kill risk is the desk's own swap-decode precedent: commodity .F 'positive swap' was a synthetic curve-drift illusion, so 'no swap' on US500.f is presumed guilty — index futures basis legitimately embeds financing-minus-dividends (~2-3%/yr today), which halves the ERP but does not zero it; any BROKER markup on top of fair basis is the thing to measure. Deep index data exists on the desk; the arithmetic is testable this week.",
+        "first_test": "Swap-decode first, before any backtest: log US500.f vs the real ES front-month (and vs US500 cash index + fair basis = rate minus dividend yield) daily across one full quarterly roll; if BlackBull's embedded drift exceeds fair basis by more than ~1%/yr, the 'no swap' is the commodity-carry illusion again — kill. If it tracks, run the honest 26yr sim of a constant 0.15x sleeve with fair-basis financing charged, overlay it on the drought-years ledger, and put the 0.1-0.25x policy decision to the user explicitly."
+      },
+      {
+        "name": "Cash-deal merger/tender target spread capture (long announced cash targets)",
+        "verdict": "PARK",
+        "reason": "Real, 60-year-persistent, genuinely non-momentum family — but blocked three ways at this desk today: (1) the binding cost (stock-CFD financing, ~-8.5%/yr measured on the cheapest name) plus the documented broker discretion (11x swap re-rate without notice, corporate-action force-close rights) means the edge lives or dies on BlackBull terms that are currently UNKNOWN/unwritten — a mid-deal re-rate breaks the math structurally; (2) no desk data: needs an external deal database, and the broker-tradable backtest window is 2017+ = shallow-data park under the BTC precedent; (3) unverified that BB even lists the mid-cap targets and cash-settles CFDs at deal terms. Per the swap-decode rule the financing line is the broker's discretionary income — presumed against you until measured.",
+        "first_test": "Unlock = three written/measured facts, in order: (a) BlackBull's corporate-action policy for cash mergers/tenders IN WRITING (does the CFD cash-settle at deal price, or force-close at market?); (b) measured spread + financing on 10 live mid-cap deal targets at BB (are they even listed?); (c) an external deal dataset 2000-2026 (EDGAR DEFM14A/SC TO-T) giving 800+ filtered cash-deal events so the panel clears the shallow-data bar. Only if all three land does this graduate to a gauntlet run on the late-stage (2-8 week) variant."
+      },
+      {
+        "name": "Opportunistic insider CLUSTER-buy drift, 1-month hold (park-leaning; cheap falsification test)",
+        "verdict": "DEAD",
+        "reason": "Killed on the BB cost arithmetic — the paper gate TESTABLE_NOW requires. Cost per event at a 25-day hold: financing ~-8.5%/yr x 25/365 = ~0.58% + single-stock CFD spread 0.1-0.3% = ~0.7-0.9% round trip; the 3x stress gate demands ~2.1-2.7% documented gross per event. The ONLY number that clears that band is the pre-decay, microcap-inflated headline (+2.1%/mo, 1986-2014, effect concentrated in $30-500M names that do not exist in BlackBull's ~1,300 large/mid-cap CFD universe) — and even it sits below 3x at the high-cost end. Apply the candidate's own McLean-Pontiff decay (58% gross, up to 93% net): ~0.9%/mo gross = ~1x cost, nowhere near 3x. On the actually tradeable universe the documented figure is literally 'UNPROVEN, plausibly 0-4%/yr' (<=0.33%/mo) — below cost itself. That is 'evidence for the tradeable vehicle is absent' + cost-dead, the same kill shape as the graveyard's exotic-FX-carry entry: a sub-1%-margin edge riding a broker financing line the broker re-rates at discretion (documented 11x BTC swap re-rate) plus unknown stock-CFD spreads and dividend adjustments. Even if the cost math were survivable, the shallow-data park (stock prices 2017+ only, BTC precedent) and the industrialized crowding (2iQ/InsiderScore/retail apps since the source studies) would block it. Not a graveyard duplicate and genuinely a different edge family — but a different reason money arrives is worthless when the documented per-event gross is thinner than the broker's discretionary financing tax. To be clear on the honest-no: this is DEAD, not PARK, because PARK is for a REAL edge blocked by capital/data/vehicle — here the edge on the tradeable universe has never been documented at all; the real, documented version lives in microcaps this broker does not offer.",
+        "first_test": "n/a — killed on paper. The only resurrection path (not recommended, do not run on desk time): an external, free-data study (EDGAR Form 4 2003+, free daily US prices) showing opportunistic 2+ insider clusters on BB-listable large/mid caps deliver >=2.5% gross per 25-day event with >=100 events/yr through 2015-2024 (post-crowding window). No cited source claims this; absent that documented number the desk has nothing to falsify."
+      }
+    ],
+    "testable": [
+      {
+        "name": "Month-end London 4pm WMR fix rebalancing drift in FX (conditional pre-fix leg)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Only candidate in the batch with no adjacent corpse: the desk's calendar null was equity TOM/FOMC/quarter-end holding, not flow-conditional FX fix anticipation — direction here is forecast from month-to-date cross-border equity returns (Melvin-Prins), not a date-unconditional bet, so it clears the seasonality graveyard on mechanism. Cost arithmetic passes with room: FX majors at BB ~0.35-1bp round trip vs documented conditional fix-window moves ~10-25bp = >3x even after a post-2015-reform haircut; the pre-fix leg is strictly intraday so the broker swap markup (the carry-family killer) never applies. Dukascopy FX from ~2003 gives ~270 month-ends/pair, ~900-1,500 pooled events — passes the deep-data bar and the 100-trade regime-veto floor. The known unknown (per-event bp at today's liquidity) is exactly what the first test measures.",
+        "first_test": "Pre-registered ONE-spec event study, no per-pair fitting: signal = month-to-date US-vs-foreign equity relative return (US500/DAX/UK100/JPN225 daily data already on desk, known days before the fix — no lookahead); predicted flow per Melvin-Prins (US equities outperformed -> foreign hedgers sell USD at the fix). Measure the signed pre-fix return (entry 4h before, exit 15:55 London) pooled across EURUSD/GBPUSD/USDJPY/AUDUSD/USDCAD/USDCHF/NZDUSD month-ends 2004-2026 on Dukascopy M1/H1, net of 1bp. KILL if the post-2015 subsample conditional mean < 3x spread or the sign flips vs pre-2015 (long-train geometry, material-loss holdout per gate calibration); verify the post-fix partial-reversal fingerprint; before any deploy, live-measure BB spread 15:45-16:05 London on a real month-end."
+      },
+      {
+        "name": "Equity index short-horizon mean reversion (IBS / RSI-2 / low-close fade, long side, 1-7 day holds)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Best cost-coverage in the batch (documented 30-90bp gross/trade vs 1-8bp index spread paid once per multi-day hold, swap avoidable on .f = >3x with a 50% Kinlay haircut applied) and a genuinely different money-arrival (paid for absorbing mandated end-of-day selling — the inventory-risk channel, opposite side of the momentum book). BUT it has a live graveyard adjacency the candidate didn't know about: regime-edge-hunt-6null's chop agent already ran single-asset MR (RSI2/z-score/Bollinger) across the 9 deep assets and got 'gross-positive but < spread, net-negative every block.' That tested spec was H1/regime-gated (an 80bp/trade daily-close signal cannot be sub-spread, so the daily unconditional variant was almost certainly not in that grid) — the distinction is plausible, not assumed, so this passes to the gauntlet with reconciliation as step zero, not straight to belief. Long side only; the short leg is documented weak and rhymes with the dead gold short. Note honestly: this deepens the owned MR sleeve (EURUSD dip-fade), it is not a wholly new family — MR sleeves correlate in risk-off.",
+        "first_test": "Step zero: open the regime-hunt chop ledger (scratchpad/regime_label.py era artifacts + research/ trials) and confirm daily-close unconditional IBS/RSI-2 on index dailies was NOT in the tested grid — if it was, cite and stop. Then ONE pre-registered spec, no threshold shopping: long-only IBS<0.2 at daily close on Dukascopy-built daily bars for US500/USTEC/GER40/JPN225 (2010/2011-2026), exit IBS>0.8 or 3-day timeout, net of measured per-index spread (2-16bp) + actual swap (or verified .f no-swap). KILL if net avg/trade < 3x cost, if the gross-< spread chop finding replicates on dailies, or on a material-loss holdout fail; then the mandatory checks — correlation vs the EURUSD dip-fade and momentum sleeves, and loss clustering in 2011/2015/2018Q4/2020/2022 windows (size for correlated multi-index losers, never filter — desk precedent: filters fail)."
+      },
+      {
+        "name": "Tokyo 9:55am fix gotobi pre-fix drift in USDJPY (Japanese importer settlement flow)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "No graveyard match: the desk's seasonality/calendar nulls (drought-edge-hunt2-8null item 6, loss-clustering session/TOM tests) were equity/commodity calendar and own-trade conditioning — no FX fix-flow test exists in memory. Not a momentum costume: profit source is anticipation of mandated, price-insensitive settlement flow with a post-fix REVERSAL, the opposite shape of the book's trend runners. Cost arithmetic clears at measured BB numbers: USDJPY 0.5-1 pip ~ 0.35-0.7bp round trip vs documented 3-7bp gotobi pre-fix gross = 4-10x cost, above the 3x gate, and strictly intraday so zero swap (swap-decode rule not applicable). Peer review is the best of the slate (Ito-Yamada JIE 2017, Krohn-Mueller-Whelan JF 2024) and the deep-data gate is satisfied (Dukascopy USDJPY to 2000, ~2,000 events). The honest expectation is a post-publication decay kill — but that is exactly what the desk's data can adjudicate cheaply, and a clean NULL is a complete answer. Two mandatory traps: (a) the documented 09:53-09:54 JST retail spread-widening is the gold-spread lesson again — BB's fix-window spread must be MEASURED on live gotobi mornings, never assumed from the daytime 0.5-1 pip; (b) Dukascopy timestamps are UTC and broker server time differs (dukascopy-deep-backtest caveat) — the JST window mapping must be verified before any P&L is believed. Sizing note if it survives: gotobi-morning JPY longs stack on the owned USDJPY/AUDJPY momentum longs and MoF intervention days land in Tokyo hours — cap the module small.",
+        "first_test": "On Dukascopy USDJPY 2000-2026 (UTC->JST mapped explicitly, JST has no DST; skip Japanese holidays), go long at 08:00 JST and exit at 09:55 JST on business-day-adjusted gotobi days only, net of a MEASURED BB fix-window spread (first co-work task: capture BB USDJPY spread at 09:50-09:55 JST on 2+ live gotobi mornings). Pre-register the split: pre-2016 (pre-publication), 2016-2021, post-2021. KILL if the post-2021 subsample net mean is <= 0 or the holdout blocks fail on material loss (sum < -5R or avg < -0.02R per gate calibration) — the pre-2016 in-sample counts as zero evidence for deployment."
+      },
+      {
+        "name": "Month-end pension rebalancing front-run (equity leg, conditional direction)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Survives the graveyard diff on a real methodological distinction: the closed calendar-equity family tested UNCONDITIONAL TOM/FOMC/quarter-end longs; this signal's direction FLIPS on month-to-date equity-vs-bond relative performance, and an unconditional test of offsetting long/short episodes averaging to zero is exactly consistent with the desk's 'quarter-end: no signature' null — so the prior null neither confirms nor kills it, it must be decomposed. Mechanism quality is high (Harvey-Mazzoleni-Melone NBER w33554, two independent practitioner replications, flows verifiably ongoing per GS estimates), and it is genuinely non-momentum: forced information-free flow, beta ~0, POSITIVE skew vs the book's 18%-win fat-tail profile — the different-money-arrival-reason the mission asks for. Cost arithmetic clears: 15-60bp/event gross vs 1-6bp US500 spread + 2-5 nights swap (short episodes pay little or earn, dodging the carry that killed unconditional TOM). Caveats that gate the test: the published Sharpe lives in the equity-Treasury SPREAD and BB has NO bonds — the equity-leg-only version is underived and a clean NULL is a live outcome; 17 months post-publication = zero adversarial OOS, so any acceptance falls under the sub-0.95 waiver protocol (pre-registered why + realized-cost reconcile within weeks); and it must be tested as ONE family with the rejected TOM calendar to avoid re-admitting the dead trade through a costume.",
+        "first_test": "Step 0: diff research/drought_hunt2/ calendar-equity kill scripts to confirm the conditional-direction spec was not among the 296 trials; stop if it was. Then replicate the paper's EXACT calendar signal (no grid, no threshold sweep): MTD S&P-vs-Treasury total-return spread from FRED/Yahoo decides direction, trade US500 CFD only, ~4 days pre month-end to month-end, Dukascopy US500 H1 full available depth (2011-2026) net of measured BB spread + real per-night long/short swap. KILL if the equity-leg-only net fails material-loss holdout geometry, if P&L concentrates in the LONG episodes (then it is just rejected TOM in a costume), or if the conditional decomposition cannot explain the desk's prior unconditional quarter-end null."
+      },
+      {
+        "name": "Around-the-clock fix reversal (W-pattern): post-fix USD depreciation windows",
+        "verdict": "TESTABLE_NOW",
+        "reason": "No graveyard match: the desk's seasonality nulls were daily/monthly calendar effects on commodities/indices, and the killed 'liquidity sweep'/ICT families are price-pattern stories — this is a scheduled intraday REVERSAL with order-flow causation (JF 2024, natural-experiment identification), i.e. a genuinely different money source from the momentum book. Cost arithmetic survives on paper only at the top window: ~2-3bp gross post-London-fix EUR vs ~0.5-0.9bp RT = ~2.5-4x coverage — above the 3x bar at the documented end, and per the gate-calibration rules a near-miss on 2x stress is PARK-and-measure, not kill. Two honest caveats baked into the verdict: (a) desk deep data is H1, which smears a fix-anchored signal — the test requires Dukascopy minute/tick download (same vendor, pipeline exists, so not a data-depth park); (b) this and the session-hours candidate are one phenomenon — one family test, at most one deployment.",
+        "first_test": "Download Dukascopy EURUSD minute data 2005-2026. Pre-register the exact window (long EURUSD 16:05->20:00 London, DST-correct: London fix = 15:00/16:00 GMT by season). Compute per-day net return at 0.9bp RT and at 2x cost; kill if the every-5yr subsamples (including 2013-17 and the post-publication 2020-2026 block) don't all clear cost, per the >=5yr regime-veto rule. In parallel, measure BlackBull's LIVE EURUSD spread at 16:05 London for 2 weeks — if it's 1.5 pips at that minute, the edge is cost-dead regardless of the backtest."
+      },
+      {
+        "name": "FOMC announcement-day short-dollar (monetary policy uncertainty premium)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Not the killed 'news filters' (those were filters ON momentum entries; this is a standalone long-risk-premium basket on 8 pre-published dates/yr) and not weekend-hold (flat ~357 days/yr). Cost is trivially survivable: ~0.5-1bp RT vs ~10-20bp documented mean event move = >10x coverage. Rare post-publication OOS confirmation (2026 replication through Dec 2025). The binding precedent is the desk's OWN pre-FOMC equity park: REAL but sub-scale (+0.6R/5yr drought contribution) — the FX version escapes that park's specific block (the NAS100 min-lot floor; FX majors size fine at $12K in 0.01 lots) but must pre-register a materiality bar or it lands in the same sub-scale bin. Fully testable on desk Dukascopy H1 2003-2026 (~180 events incl. the 2022-23 hawkish stress).",
+        "first_test": "On Dukascopy H1 2003-2026, build the ~180-event panel: equal-weight short-USD 7-major basket, enter 08:00 London on scheduled FOMC days, exit 21:00 GMT after the presser, sized as ONE bet. Pre-register the kill lines before running: (a) FOMC-day mean must beat non-FOMC-day mean net of 1bp RT with the 2022-23 hiking-cycle meetings included (no delete-a-regime), (b) materiality floor of >=1.5R/yr expected contribution at normal sizing — below that it joins the pre-FOMC park, don't deploy. Also measure BlackBull's actual spread/margin behavior across one live FOMC before trusting the cost line."
+      },
+      {
+        "name": "Equity risk-premium sleeve via no-swap index futures-CFDs (small constant beta)",
+        "verdict": "TESTABLE_NOW",
+        "reason": "Not a graveyard match — Friday-long (validated-tiny, cut) and intl-index momentum (NULL) never tested constant small beta, and it is the only candidate KNOWN to have paid through the 2013-17 drought that is now net-negative (-136wR) at honest costs. It is a policy decision, not an alpha claim, and must be gated as one: sized 0.1-0.25x notional off the R-book, user sign-off required (same class as the RISK_SCALE re-confirm). The kill risk is the desk's own swap-decode precedent: commodity .F 'positive swap' was a synthetic curve-drift illusion, so 'no swap' on US500.f is presumed guilty — index futures basis legitimately embeds financing-minus-dividends (~2-3%/yr today), which halves the ERP but does not zero it; any BROKER markup on top of fair basis is the thing to measure. Deep index data exists on the desk; the arithmetic is testable this week.",
+        "first_test": "Swap-decode first, before any backtest: log US500.f vs the real ES front-month (and vs US500 cash index + fair basis = rate minus dividend yield) daily across one full quarterly roll; if BlackBull's embedded drift exceeds fair basis by more than ~1%/yr, the 'no swap' is the commodity-carry illusion again — kill. If it tracks, run the honest 26yr sim of a constant 0.15x sleeve with fair-basis financing charged, overlay it on the drought-years ledger, and put the 0.1-0.25x policy decision to the user explicitly."
+      }
+    ],
+    "critic": {
+      "missed_angles": [
+        "Options-market mechanical flows on index CFDs: OPEX-week / quad-witching returns, gamma-pinning around monthly expiration, and delta-hedge unwind days. The desk has no options, but it trades the underlying index CFDs that option dealers mechanically push around on pre-published dates. This is a scheduled, price-insensitive flow family (same mechanism class as the WMR fix candidates) with US index data on desk from 2011 — nobody swept it.",
+        "Positioning/sentiment DATA as a signal source: CFTC COT positioning extremes on FX/gold/indices (free weekly data back to the 1990s — clears the deep-data bar) and retail-sentiment contrarian signals. All 6 sweeps were price/calendar/flow-story angles; none searched alternative data sources the desk can get for free. Not in the graveyard (macro-trend and news-filter nulls are different mechanisms).",
+        "Equity index overnight-vs-intraday return split (the 'night moves' anomaly: close-to-open holds nearly all index return). The gold version got an explicit arithmetic kill; the equity version — a far larger literature — was never even listed to be dismissed. Likely dies on nightly swap + daily round trip like gold, but it deserves the same explicit paper-kill with a shipped artifact.",
+        "International lead-lag catch-up on 24h index CFDs: US afternoon/close return predicting JPN225/HK50/DAX next-local-session drift (time-zone information diffusion). The intl-index NULL in memory was breadth MOMENTUM on each index, not cross-market lead-lag — a different mechanism (stale-price catch-up, hours-scale holds, spread paid once).",
+        "Managed-currency structural edges: USDCNH PBOC daily fix deviation (fix vs spot predicts intraday reversion) and SNB-style band dynamics. The broker offers the exotics; the counterparty is a price-insensitive central bank — the most structurally 'different reason money arrives' available to this account, and no sweep touched managed currencies.",
+        "Macro-surprise POST-release directional drift in FX/gold (surprise-conditional, hours-scale continuation after NFP/CPI prints). Distinct from both the swept announcement-day premium (unconditional, direction-free) and the killed news filters (which were filters ON momentum entries). Needs vintage consensus data, which is obtainable free/cheap.",
+        "Single-stock CFD event families beyond the two swept: index reconstitution front-running (S&P/Russell add-delete dates), earnings-gap continuation (1-3 day, short enough to dodge the financing tax that killed insider drift), buyback announcements, IPO lockup expiries. Sweep 6 stopped at merger arb + insider clusters; the rest of the event-driven shelf was never triaged even to DEAD.",
+        "Broker-pricing-quirk hunting as a deliberate angle: the desk's biggest recent true findings were broker-cost artifacts (WTI zero-spread bug, synthetic curve-drift illusion, 0.19 gold spread). Nobody swept for exploitable quirks in the desk's favor — cash-vs-.f basis mispricing around dividend dates, stale swap re-rates, .f roll-timing gaps. This is the one hunt where the desk has PROVEN comparative advantage (it measures this broker better than anyone).",
+        "Crypto structural edges were skipped entirely rather than assessed-and-parked: BTC weekend/CME-gap effects, ETF-flow days, Asia-vs-US session asymmetry. The shallow-data precedent (2017+) is the likely verdict, but a sweep should establish the park explicitly — 9 years of data is now near the desk's own index-CFD depth (2011+), so the 'unprovable' line is thinner than it was.",
+        "FX Sunday-open weekend gap fade: the graveyard covers standalone weekend-HOLD and weekend-FLAT rules, not gap-fade at the Sunday reopen. Almost certainly spread-dead at Sunday-open liquidity, but it is a named, popular retail-CFD edge that a 'verified retail CFD traders' sweep should have produced and killed on measured Sunday-open spreads."
+      ],
+      "challenges": [
+        "Every DEAD verdict violates the desk's own kill-artifact rule: CLAUDE.md mandates 'every kill ships its kill script under research/ — scratchpad-only kills are banned', yet six verdicts say 'first_test: None — do not build'. Argued kills with no shipped artifact are exactly how settled nulls get re-litigated in six months. Each paper-kill needs at minimum a research/ note with the arithmetic, and where the data is already on desk (gold Asia-session hold: 30 minutes on existing H1 gold) the measurement is cheaper than the argument — run it.",
+        "The 3x-cost gate was applied inconsistently and with ex-post window selection: session-hours was killed at 1.5-2.5x coverage, while fix-reversal-W passed at '2.5-4x' quoted ONLY at the best-documented window of the same paper (Krohn-Mueller-Whelan) describing the same phenomenon. Picking the top window from the source study before any desk test IS window-shopping; held to the session-hours standard, fix-reversal at its low end (2.5x) is below the bar.",
+        "No uniform materiality floor: only FOMC short-dollar pre-registered an R/yr bar (1.5R/yr). WMR fix (12 events/yr/pair), gotobi (~60/yr), and pension rebalance (12/yr) are all event-count-limited and can be paper-mathed for expected R/yr contribution BEFORE spending gauntlet slots — the desk's own pre-FOMC park (+0.6R per 5 drought years, real-but-immaterial) is the controlling precedent and it was applied to only one of the four event-flow candidates.",
+        "Four of the five TESTABLE_NOW verdicts are arguably ONE meta-family — benchmark-fix / month-end institutional flow (WMR fix, gotobi, fix-reversal-W, pension rebalance) — sharing literature (K-M-W cited for two), event dates, and risk-off correlation. Session-hours was correctly merged into fix-reversal, but the same one-family-one-slot logic was not extended: the batch implicitly books four deployment slots for one phenomenon class, and their event-day losses will cluster.",
+        "Execution-feasibility blind spot applied asymmetrically: intraday index momentum was partly killed for having 'no live intraday path', yet gotobi (exit 09:55 JST), WMR (entry/exit around 15:55 London), and fix-reversal (16:05 entry) ALL require minute-precision timed execution that the current 30s-poll H1/D1 live engine does not have — none of those TESTABLE_NOW verdicts flagged the identical infrastructure cost. Either minute-timed execution is a build the desk will fund (then it can't be a kill factor for candidate 1) or it isn't (then it gates candidates 3, 6, 11 too).",
+        "Fill-quality, not just spread, is the live risk at fix minutes on a dealer-desk CFD broker: every event-window first_test measures SPREAD only. A book that was burned twice by realized-vs-intended cost mismatches should demand a live fill-slippage measurement (demo orders at the exact fix minute for 2 weeks) as part of any fix-family unlock, since dealer widening/requotes at 15:55-16:05 London or 09:50 JST is exactly where a CFD desk defends itself.",
+        "The sweep set itself has a structural gap: all six angles hunt PRICE-pattern or CALENDAR stories. No angle hunted data-source edges (COT/sentiment/macro-surprise vintages), no angle hunted broker-microstructure quirks, and 'academic anomalies' plus 'practitioner community' overlap heavily (both produced the same fix/announcement candidates). Two of the six sweeps were substantially redundant with each other."
+      ],
+      "verdict_disputes": [
+        "Gold overnight/fix-cycle long — DEAD is the wrong grade for the process even if the conclusion holds: (a) the '~24%/yr required gross' applies a 3x stress to the TOTAL cost line including swap, but the desk's gate calibration stresses SPREAD (2x = PARK + re-measure, not kill) and swap is a measured, broker-discretionary line that has re-rated 11x on BTC — it can move either way; (b) the post-2017 gross is admitted UNVERIFIED while the H1 gold data to verify it sits on desk — a 30-minute Asia-session mean-return measurement converts an argued kill into a measured kill and ships the mandated artifact. Verdict should be 'measure on desk data this week, expected kill' — not an evidence-free DEAD.",
+        "Fix-reversal W-pattern — TESTABLE_NOW is too generous as ordered: the cost coverage (2.5-4x) is quoted at the ex-post best window of the same paper whose full-session version was killed at 1.5-2.5x, and the verdict's own first_test admits a single live spread reading at 16:05 London could kill it regardless of any backtest. The cheap, decisive measurement (2 weeks of live BB spread capture at the fix minute) should be the UNLOCK GATE before the 20-year minute-data download and study — i.e., this is PARK-pending-live-spread, sharing one family slot with WMR/gotobi, not a fifth independent green light.",
+        "FOMC announcement-day short-dollar — TESTABLE_NOW should be PARK or merged into the announcement-day PARK: the materiality math is computable on paper before any panel is built. 8 events/yr at a documented 10-20bp mean move against ~40-60bp event vol is roughly 1-1.5R/yr at honest event sizing — straddling its own pre-registered 1.5R/yr floor and landing in exactly the sub-scale bin that parked the desk's own pre-FOMC equity drift. Same dates, same uncertainty-resolution money as the PARKED macro-announcement candidate; splitting them into different verdicts double-counts one family.",
+        "Market intraday momentum — the cost kill stands, but two of the three stated kill legs are bad precedent: (a) 'no live intraday path' cannot be a kill factor here while gotobi/WMR/fix-reversal get TESTABLE_NOW despite needing the same minute-timed execution build (and the owned US500/USTEC ORB itself has no live path per the stop audit and wasn't killed for it); (b) dismissing the Zarattini refit because the authors run a trading-education business is ad hominem, not evidence — the admissible objection is refit-after-documented-OOS-decay, which suffices alone. Trim the verdict to the cost arithmetic so the weak legs don't get cited as precedent later.",
+        "Equity index short-horizon MR — verdict direction is right, but the first_test's data spec quietly waives the desk's deep-data demand asymmetrically: USTEC/GER40/JPN225 dailies from 2010/2011 (~15yr) are accepted here while merger arb was parked partly on a 2017+ (~9yr) window. The real distinction is event count, not years — say so explicitly (index MR generates hundreds of trades in 15yr; deal events don't), otherwise the shallow-data precedent becomes arbitrary and future candidates will be graded by whichever precedent is convenient."
+      ]
+    }
+  },
+  "workflowProgress": [
+    {
+      "type": "workflow_phase",
+      "index": 1,
+      "title": "Sweep"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 2,
+      "title": "Merge"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 3,
+      "title": "Verify"
+    },
+    {
+      "type": "workflow_phase",
+      "index": 4,
+      "title": "Critic"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 1,
+      "label": "academic",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "ad7f2432745f9b3d3",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117835,
+      "queuedAt": 1783174117822,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "SEARCH SCOPE: factor/anomaly literature (JFE/RFS/JF/NBER/SS…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174946140,
+      "tokens": 96258,
+      "toolCalls": 29,
+      "durationMs": 828305,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Market intraday momentum (day-so-far return predicts the last 30 minutes)\",\"family\":\"Mechanical hedging-flow / close-auction rebalancing (intraday time-series)\",\"mechanism\":\"Options market makers who are short gamma and leveraged/inverse ETF issuers MUST rebalance in the direction of the day's move into the close, regardless of price. Institutional VWAP/close-benchmark exec…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 2,
+      "label": "practitioner",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "aba064afffcabd2fa",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117836,
+      "queuedAt": 1783174117822,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "SWEEP SCOPE: Quantocracy-sphere, Quantified Strategies, Alv…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174701806,
+      "tokens": 80445,
+      "toolCalls": 26,
+      "durationMs": 583970,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Equity index end-of-day mean reversion (IBS / low-close fade)\",\"family\":\"Short-horizon equity index mean reversion — liquidity provision to end-of-day forced flows (NOT momentum)\",\"mechanism\":\"When an index closes near its daily low, the close was distorted by price-insensitive end-of-day flows: MOC auction imbalances, leveraged-ETF daily rebalancing (which mechanically sel…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 3,
+      "label": "calendar",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "a2c0f86ed8921e1a0",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117836,
+      "queuedAt": 1783174117823,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "ASSIGNED-TOPIC VERDICTS NOT SUBMITTED AS CANDIDATES (all fo…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174706289,
+      "tokens": 78136,
+      "toolCalls": 28,
+      "durationMs": 588453,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Turn-of-month payment-cycle long (T-1 to T+3 window)\",\"family\":\"Calendar flow effect (institutional payment cycle)\",\"mechanism\":\"Pension funds, mutual funds, and corporates must raise CASH before month-end for contractual payment dates (pensions, dividends, payroll) - the 'dash for cash' - which depresses equity prices in the last days of the month; new-month inflows (401k …"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 4,
+      "label": "fx-micro",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "aa0be7531f5050784",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117837,
+      "queuedAt": 1783174117823,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "Honest structure of this list: it is TWO genuinely new edge…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174571290,
+      "tokens": 73189,
+      "toolCalls": 25,
+      "durationMs": 453453,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Month-end London 4pm fix rebalancing trade (equity-hedge flow anticipation)\",\"family\":\"Scheduled-flow anticipation / benchmark-fix front-running (dealer-intermediated institutional flow)\",\"mechanism\":\"Passive institutional equity managers hedge FX exposure and re-strike hedges at the WM/R 4pm London fix on the LAST business day of the month, executing AT the benchmark price…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 5,
+      "label": "retail-verified",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "a4daefce8c924277e",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117837,
+      "queuedAt": 1783174117823,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "SWEEP METHOD: Darwinex long-track DARWINs, Collective2 old-…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174774254,
+      "tokens": 87523,
+      "toolCalls": 29,
+      "durationMs": 656416,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Equity-index liquidity-provision mean reversion (IBS / RSI-2 / cumulative-RSI family, LONG-only, multi-day)\",\"family\":\"Short-term mean reversion / liquidity provision on equity indices\",\"mechanism\":\"Institutions that MUST de-risk into weakness (margin calls, vol-target and risk-parity deleveraging, mutual-fund redemptions, end-of-day rebalancers) sell at/near the close rega…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 6,
+      "label": "stock-events",
+      "phaseIndex": 1,
+      "phaseTitle": "Sweep",
+      "agentId": "ae95ad4dd3b9cee6f",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174117838,
+      "queuedAt": 1783174117823,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "lastToolSummary": "DELIBERATELY RETURNING 2 CANDIDATES, NOT 3-8. Every other f…",
+      "promptPreview": "You are hunting tradeable edges for a skeptical systematic desk. Load web tools FIRST via ToolSearch query \"select:WebSearch,WebFetch\". Search hard - multiple query angles, follow the good threads, read actual pages (not just snippets). Be ruthless about evidence quality: prefer published papers with post-publication decay studies, verified OOS track records, and practitioner replications over blo…",
+      "lastProgressAt": 1783174583641,
+      "tokens": 73280,
+      "toolCalls": 21,
+      "durationMs": 465803,
+      "resultPreview": "{\"candidates\":[{\"name\":\"Cash-deal merger/tender target spread capture (long announced cash targets, annualized-spread filtered)\",\"family\":\"Event-driven risk transfer / deal-break insurance premium\",\"mechanism\":\"After a definitive all-cash acquisition is announced, target holders (index funds, mutual funds, retail) sell below the deal price to lock the pop and shed binary deal-break risk NOW. Whoev…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 7,
+      "label": "merge-dedupe",
+      "phaseIndex": 2,
+      "phaseTitle": "Merge",
+      "agentId": "a9b5ed4b96ae3b438",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783174946169,
+      "queuedAt": 1783174946158,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the research librarian for a trading desk. Below are 21 edge candidates from 6 independent internet sweeps. MERGE duplicates (same underlying effect found by different sweeps = ONE entry, union of sources/origins, keep the strongest evidence text), keep genuinely distinct effects separate, and drop only exact duplicates - do NOT editorialize or filter quality (the adversarial panel does th…",
+      "lastProgressAt": 1783175364708,
+      "tokens": 69375,
+      "toolCalls": 1,
+      "durationMs": 418538,
+      "resultPreview": "{\"merged\":[{\"name\":\"Market intraday momentum on equity indices (day-so-far return predicts the last 30-60 minutes; gamma/leveraged-ETF close rebalancing)\",\"family\":\"Mechanical hedging-flow / close-auction rebalancing front-running (intraday time-series momentum, close-anchored)\",\"mechanism\":\"Options market makers who are short gamma and leveraged/inverse ETF issuers MUST rebalance in the direction…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 8,
+      "label": "verify-batch1",
+      "phaseIndex": 3,
+      "phaseTitle": "Verify",
+      "agentId": "af5afa22cb19cb775",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783175364736,
+      "queuedAt": 1783175364722,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the adversarial gatekeeper of a falsify-first trading desk. \nDESK PROFILE (the client for this research):\n- Retail systematic desk, $12,000 demo at BlackBull Markets (MT5 CFDs), 1:500 leverage, Python engine.\n- Currently OWNS: trend/breakout/structure momentum longs (gold H1, USDJPY/AUDJPY/GBPJPY, US500 ORB + structure), one mean-reversion module (EURUSD dip-fade long). ~95% of P&L is ONE …",
+      "lastProgressAt": 1783175562715,
+      "tokens": 59960,
+      "toolCalls": 5,
+      "durationMs": 197979,
+      "resultPreview": "{\"verdicts\":[{\"name\":\"Market intraday momentum on equity indices (day-so-far return predicts the last 30-60 minutes)\",\"verdict\":\"DEAD\",\"reason\":\"Cost-dead on the pre-registered spec at measured BB numbers: Gao's documented gross is ~2.6bp/trade vs ~1-2bp round-trip on US500/.f (and spreads WIDEN into the 15:30-16:00 ET window, the only window that matters) — fails the desk's 3x-cost gate at 1x, so…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 9,
+      "label": "verify-batch2",
+      "phaseIndex": 3,
+      "phaseTitle": "Verify",
+      "agentId": "a8f9620b81afd6be2",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783175364740,
+      "queuedAt": 1783175364723,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the adversarial gatekeeper of a falsify-first trading desk. \nDESK PROFILE (the client for this research):\n- Retail systematic desk, $12,000 demo at BlackBull Markets (MT5 CFDs), 1:500 leverage, Python engine.\n- Currently OWNS: trend/breakout/structure momentum longs (gold H1, USDJPY/AUDJPY/GBPJPY, US500 ORB + structure), one mean-reversion module (EURUSD dip-fade long). ~95% of P&L is ONE …",
+      "lastProgressAt": 1783175536385,
+      "tokens": 66698,
+      "toolCalls": 5,
+      "durationMs": 171645,
+      "resultPreview": "{\"verdicts\":[{\"name\":\"Tokyo 9:55am fix gotobi pre-fix drift in USDJPY (Japanese importer settlement flow)\",\"verdict\":\"TESTABLE_NOW\",\"reason\":\"No graveyard match: the desk's seasonality/calendar nulls (drought-edge-hunt2-8null item 6, loss-clustering session/TOM tests) were equity/commodity calendar and own-trade conditioning — no FX fix-flow test exists in memory. Not a momentum costume: profit so…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 10,
+      "label": "verify-batch3",
+      "phaseIndex": 3,
+      "phaseTitle": "Verify",
+      "agentId": "a33099c7bd8f35f60",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783175364741,
+      "queuedAt": 1783175364724,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the adversarial gatekeeper of a falsify-first trading desk. \nDESK PROFILE (the client for this research):\n- Retail systematic desk, $12,000 demo at BlackBull Markets (MT5 CFDs), 1:500 leverage, Python engine.\n- Currently OWNS: trend/breakout/structure momentum longs (gold H1, USDJPY/AUDJPY/GBPJPY, US500 ORB + structure), one mean-reversion module (EURUSD dip-fade long). ~95% of P&L is ONE …",
+      "lastProgressAt": 1783175495002,
+      "tokens": 54479,
+      "toolCalls": 3,
+      "durationMs": 130260,
+      "resultPreview": "{\"verdicts\":[{\"name\":\"Around-the-clock fix reversal (W-pattern): post-fix USD depreciation windows\",\"verdict\":\"TESTABLE_NOW\",\"reason\":\"No graveyard match: the desk's seasonality nulls were daily/monthly calendar effects on commodities/indices, and the killed 'liquidity sweep'/ICT families are price-pattern stories — this is a scheduled intraday REVERSAL with order-flow causation (JF 2024, natural-…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 11,
+      "label": "verify-batch4",
+      "phaseIndex": 3,
+      "phaseTitle": "Verify",
+      "agentId": "ae7c14a1c4612db4b",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783175364742,
+      "queuedAt": 1783175364724,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the adversarial gatekeeper of a falsify-first trading desk. \nDESK PROFILE (the client for this research):\n- Retail systematic desk, $12,000 demo at BlackBull Markets (MT5 CFDs), 1:500 leverage, Python engine.\n- Currently OWNS: trend/breakout/structure momentum longs (gold H1, USDJPY/AUDJPY/GBPJPY, US500 ORB + structure), one mean-reversion module (EURUSD dip-fade long). ~95% of P&L is ONE …",
+      "lastProgressAt": 1783175429702,
+      "tokens": 36549,
+      "toolCalls": 1,
+      "durationMs": 64960,
+      "resultPreview": "{\"verdicts\":[{\"name\":\"Opportunistic insider CLUSTER-buy drift, 1-month hold (park-leaning; cheap falsification test)\",\"verdict\":\"DEAD\",\"reason\":\"Killed on the BB cost arithmetic — the paper gate TESTABLE_NOW requires. Cost per event at a 25-day hold: financing ~-8.5%/yr x 25/365 = ~0.58% + single-stock CFD spread 0.1-0.3% = ~0.7-0.9% round trip; the 3x stress gate demands ~2.1-2.7% documented gros…"
+    },
+    {
+      "type": "workflow_agent",
+      "index": 12,
+      "label": "completeness-critic",
+      "phaseIndex": 4,
+      "phaseTitle": "Critic",
+      "agentId": "a4d69dddf4f9fa0c5",
+      "model": "claude-fable-5",
+      "state": "done",
+      "startedAt": 1783175562737,
+      "queuedAt": 1783175562722,
+      "attempt": 1,
+      "lastToolName": "StructuredOutput",
+      "promptPreview": "You are the completeness critic for an internet-wide edge hunt. \nDESK PROFILE (the client for this research):\n- Retail systematic desk, $12,000 demo at BlackBull Markets (MT5 CFDs), 1:500 leverage, Python engine.\n- Currently OWNS: trend/breakout/structure momentum longs (gold H1, USDJPY/AUDJPY/GBPJPY, US500 ORB + structure), one mean-reversion module (EURUSD dip-fade long). ~95% of P&L is ONE mome…",
+      "lastProgressAt": 1783175765499,
+      "tokens": 46734,
+      "toolCalls": 1,
+      "durationMs": 202762,
+      "resultPreview": "{\"missed_angles\":[\"Options-market mechanical flows on index CFDs: OPEX-week / quad-witching returns, gamma-pinning around monthly expiration, and delta-hedge unwind days. The desk has no options, but it trades the underlying index CFDs that option dealers mechanically push around on pre-published dates. This is a scheduled, price-insensitive flow family (same mechanism class as the WMR fix candida…"
+    }
+  ],
+  "totalTokens": 822626,
+  "totalToolCalls": 174
+}

@@ -1,5 +1,105 @@
 # PROJECT STATE
 
+## ✅ DONE (2026-07-05): PROP-FIRM FEASIBILITY — VERDICT in research/prop_firm/FINDINGS.md
+Gold-core x scale 0.20 on FTMO $100K 2-Step SWING: ~98% funded (audit-corrected),
+~550d median, E ~$27-28K per EUR540; drought starts = STALL (0% at 0.20) -> a
+capped-loss option on the gold regime. Bust cliff at scale 0.234 — NEVER above 0.20.
+Adversarially audited (F1 teleport bug quantified; sim fix owed before re-use).
+AWAITING USER GO (fee spend + size + scale); then build the engine challenge profile.
+Memory: prop-firm-study. (original plan below)
+
+## (was) IN FLIGHT: PROP-FIRM FEASIBILITY STUDY (research/prop_firm/)
+User: "find the best way to pass prop firms." Plan: (1) web workflow -> 2026 rules
+matrix for EA/swing-friendly CFD firms (FTMO/FundedNext/FundingPips/The5ers/E8:
+targets, daily-loss + max-loss DEFINITIONS incl. floating, time limits, fees,
+splits, payout history); (2) local sim: regenerate mini v5 ROOT trades WITH prices
+via research/mini_v5/mini_v5.py, build daily mark-to-market equity (floating R via
+daily H/L adverse extremes = conservative intraday trough), run ALL overlapping
+challenge windows 2018-2026 at RISK_SCALE 0.1-0.5 x module subsets (full/gold-core)
+-> P(pass P1/P2), P(bust funded), EV per fee $; (3) adversarial verify of the sim
+(floating-DD definition, daily-loss anchor, consistency rules); (4) FINDINGS.md +
+recommendation. KEY RISK TO MODEL HONESTLY: floating DD on 18%-win fat-tail book +
+weekend gaps vs 5% daily-loss; drought months = burned fees.
+
+## ✅ DONE (2026-07-04, post-compact): the whole remaining hunt queue burned down in one pass
+1. **Deep-data manifest** (research/data_quality/): auto-scan of all 43 research CSVs ->
+   DEEP_DATA_MANIFEST.md trust windows. NEW dirt beyond the known two: BTC H1/H4 =
+   daily backfill 2021-22; US500 synth 2011-13 (D1 clean 2014); BRENT/WTI/COPPER/NATGAS
+   dirty early years. STANDING RULE: check clean_from before any study (memory:
+   deep-data-manifest). Live-book flags (not re-litigated): US500_BOS/CHOCH deep window
+   includes synth 2011-12. (EQ_Friday was flagged too but is CUT — in CUT_MODULES
+   since the mini flip — so its USTEC-leg hole only matters on re-admission.)
+2. **Fix/month-end family CLOSED** (research/fix_family/FINDINGS.md): pension 0.1-0.6 R/yr
+   + FOMC 0.3-2.0 R/yr die on the NEW STANDING MATERIALITY FLOOR = 5 R/yr (avg live slot
+   ~14 R/yr, measured); WMR borderline -> settled empirically: best offset +2.2bp t=1.30
+   (K1 needed >=3bp & t>=2), decay 2014-19 +3.5 -> 2020+ +1.2bp, post-fix reversal t=-3.0
+   (flow trace real, harvest gone — gotobi's exact autopsy). Fix-reversal W closed with
+   the family. Queue items 1,3,4,6,7 all dead.
+3. **US500.f beta-sleeve gate armed**: US500.f + USTEC.f EXIST on BB (swap 0.0/0.0,
+   Futures\Index Futures). "US500f_BasisLogger" Windows Scheduled Task (weekdays 20:00,
+   research/beta_sleeve/run_logger.bat -> log_us500f_basis.py -> basis_log.csv) logs .f
+   vs cash price+swap. Decode after the ~Sep-2026 quarterly roll (corn-decode precedent),
+   then USER SIGN-OFF. Remove: schtasks /Delete /TN US500f_BasisLogger /F.
+4. **USTEC repaired + IBS park CONFIRMED** (research/ibs/): 2023 hole filled from the
+   MEX cache (seam 1.00014), synth 2011-13 dropped -> USTEC.a_Daily_repaired.csv (original
+   untouched). Re-cut 2014+: n=365 +31.9R PF 1.69, all blocks ok, bootstrap 100th pct
+   z=+3.29 -> alpha survives clean data; data-repair debt CLEARED; unlock ~$32K @0.30%.
+v5 untouched, 11 modules. NEXT (nothing in flight): beta-sleeve decode ~Sep; critic's
+missed angles = future hunt.
+
+## ✅ DONE (2026-07-05): WATCH BOT live + dirty-window re-validation resolved + playbook/rulebook docs
+- **DESK AUDITOR** (user-commissioned; renamed from watch_bot 2026-07-05 to avoid the
+  watchdog name collision): tools/desk_auditor.py + "TradingDeskAuditor" Scheduled Task
+  daily 21:30. Binding rules A0-A5 in its docstring (per [F7]); TOO-GOOD flag added
+  (z>=+3.0/n30 = verify accounting, the RV lesson). Report-only (never trades/cuts — auto-cut = falsified loss-clustering
+  filter). Realized-R ledger (logs/watch_ledger.csv), rule-18 risk reconcile (±30%),
+  no-SL/calc-fail alerts, module-health z vs research/stop_audit refs (WATCH -1.5/n20,
+  MATERIAL -2.5/n30 = "user review"). Hardened by 3-lens adversarial workflow
+  (wf_74ae0745, 22 findings fixed: flat-only booking, VWAP multi-fill, calc-fail
+  deferral, Telegram-confirmed dedupe stamping, crash guard, server-time stamps).
+  First run independently re-found the historical $7.59-vs-$12 sizing-bug trade.
+- Dirty-window re-validation (spawned session): US500_BOS/CHOCH verdicts HOLD on clean
+  2013+; EQ_Friday hole-fabricated +40.2R found but module is CUT (correction: earlier
+  flag wrongly called it live). NEW WATCH: US500_BOS_Long forward-block bleed 2025-26
+  both ledgers (-10R/-12.4R, n=45, ~1.7sigma) — variance-plausible, book frozen, user
+  informed, watch bot now tracks it live.
+- Docs: docs/PARKED_EDGES_PLAYBOOK.md (USTEC-IBS ~$32K unlock checklist; futures carry
+  $50-100K NOT validated; full capital-blocked graveyard audit — capital fixes sizing
+  floors, never small edges). docs/BACKTEST_REALISM_RULEBOOK.md (all 18 realism rules
+  incl. new mid-file-hole span guard). All of 2026-07-04/05 work UNCOMMITTED.
+- Telegram split into 3 feeds (notify.py channel routing, .env TELEGRAM_CHAT_ID_*):
+  Signals group (entries) / Results group (TP-SL, emoji removed) / original chat = ops
+  + desk audit. tools/telegram_channels.py = discovery/wiring. Engine restarted
+  2026-07-05 01:21 and verified (demo, reconcile 2 carry wind-down positions). [F7]
+  distilled into docs/PROJECT_TRADING_RESEARCH_MEMORY.md (edge-death governance).
+
+## ✅ CLOSED (2026-07-04 late night): IBS index MR — US500 KILLED (beta costume), USTEC
+REAL ALPHA but PARKED on capital (~$25-41K unlock). research/ibs/FINDINGS.md has the full
+arc (stage-1 -> stage-2 -> adversarial retraction). Key lesson institutionalized: random-
+entry bootstrap with the identical engine is now the mandatory K2 for any index-long MR;
+pooled two-symbol PSR/DSR banned (same-day double-counting). v5 unchanged, 11 modules.
+Capital-unlock roadmap now: USTEC-IBS (~$25-41K), futures carry (~$50-100K).
+
+## ✅ DONE (2026-07-04 late night): gotobi USDJPY = KILLED at Stage 1 (research/gotobi/FINDINGS.md)
+Post-2021 net ~0 at every timezone assumption (best +0.51bp, t=0.66); published 3-7bp decayed
+below one spread. K1 pre-registered kill fired. DATA GOTCHAS logged: deep USDJPY H1 = daily
+backfill pre-Nov-2022; Dukascopy-MT5 server clock shifts across years. Next queue items (IBS
+index MR step-zero diff; WMR/pension materiality paper-math) NOT started.
+
+## (superseded) was: gotobi study in flight
+Session did: IB-removal eval (KEEP, memory tier1-mini-book), weekend-flat + weekend-hold +
+news-filter nulls (research/weekend_flat/), broker-reality sim (research/broker_reality/, v5
+broker-exact below ~$250K), live MT5 verification (swap 0.97x spec, Wed-3x, real lot caps),
+commodity-carry CFD kill (research/commodity_carry/), internet edge hunt (research/
+edge_hunt_internet/FINDINGS.md — priority queue). User re-confirmed RISK_SCALE=1.0 demo
+(memory golive-gates). NOW: gotobi USDJPY pre-fix drift event study per FINDINGS queue item 1.
+Pre-registered: long 08:00->09:55 JST on business-day-adjusted gotobi (prev-bday primary);
+kill if post-2021 net <= 0, or indistinguishable from non-gotobi control (session-effect =
+killed family), or holdout material loss. DATA CONSTRAINT: deep USDJPY = 2018-01→2026-06 ONLY
+(~500 events); plan = test kill lines on existing data first, fetch pre-2018 Dukascopy only if
+it survives. Files: research/gotobi/ (to be created). Timezone of Dukascopy CSVs must be
+verified empirically (weekend-gap pattern) before trusting JST mapping.
+
 ## 🚀 PHASE 3 DONE (2026-07-04 night): the 5 structure longs are LIVE — mini v5 = 11/11 executable
 The k-pivot structure builder is live: `pbf.build_structure_trades(struct=None, live_overlap=False)`
 + STRUCT_SPECS, ported VERBATIM from the frozen runner research/mini_v5/mini_v5.py. LIVE-ONLY

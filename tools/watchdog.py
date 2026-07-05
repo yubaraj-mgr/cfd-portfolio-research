@@ -50,7 +50,7 @@ def send(msg, dedupe_key=None):
             pass
     try:
         import notify
-        notify.send(msg)
+        notify.send(msg, channel="ops")
     except Exception:
         pass                        # alerting must never crash the watchdog
 

@@ -1,0 +1,89 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8">
+<title>MINI v5 - portfolio scorecard</title>
+<style>
+  :root { color-scheme: dark; }
+  body { font-family: -apple-system, Segoe UI, Roboto, sans-serif; background:#0d1117;
+         color:#e6edf3; margin:0; padding:32px; }
+  h1 { font-size:26px; margin:0 0 4px; }
+  .sub { color:#8b949e; margin-bottom:28px; font-size:14px; }
+  .era { margin-bottom:40px; }
+  h2 { font-size:18px; border-bottom:1px solid #30363d; padding-bottom:8px; color:#58a6ff; }
+  .cards { display:flex; flex-wrap:wrap; gap:12px; margin:18px 0 20px; }
+  .card { background:#161b22; border:1px solid #30363d; border-radius:10px;
+          padding:12px 16px; min-width:120px; }
+  .k { color:#8b949e; font-size:12px; text-transform:uppercase; letter-spacing:.04em; }
+  .v { font-size:22px; font-weight:600; margin-top:4px; }
+  table { border-collapse:collapse; width:100%; font-size:14px; }
+  th, td { padding:9px 12px; text-align:left; border-bottom:1px solid #21262d; }
+  th { color:#8b949e; font-weight:500; font-size:12px; text-transform:uppercase; }
+  td.num { text-align:right; font-variant-numeric:tabular-nums; }
+  td.mod { font-weight:600; }
+  tr.struct td.mod { color:#d2a8ff; }
+  tr.core td.mod { color:#7ee787; }
+  .pos { color:#3fb950; } .neg { color:#f85149; } .warn { color:#d29922; }
+  .legend { color:#8b949e; font-size:12px; margin-top:8px; }
+</style></head><body>
+  <h1>MINI v5 &mdash; portfolio scorecard</h1>
+  <div class="sub">Frozen book, 11 modules (6 core + 5 structure) &middot; $12,000 &middot;
+    generated 2026-07-04 18:58 &middot; source: research/mini_v5/mini_v5_report.py (reuses the live engine)</div>
+  
+    <section class="era">
+      <h2>ROOT 2018-2026</h2>
+      <div class="cards">
+        <div class="card"><div class="k">Profit factor</div><div class="v">1.49</div></div>
+        <div class="card"><div class="k">Total R</div><div class="v pos">+3,165R</div></div>
+        <div class="card"><div class="k">Max drawdown</div><div class="v warn">-35.9%</div></div>
+        <div class="card"><div class="k">CAGR</div><div class="v">125.8%</div></div>
+        <div class="card"><div class="k">Trades</div><div class="v">8,013</div></div>
+        <div class="card"><div class="k">Win rate</div><div class="v">25.2%</div></div>
+        <div class="card"><div class="k">Red years</div><div class="v">0/9</div></div>
+        <div class="card"><div class="k">Drought R (13-17)</div><div class="v">+0.0R</div></div>
+      </div>
+      <table>
+        <thead><tr><th>Module</th><th>Edge family</th><th>Risk</th><th>Trades</th>
+          <th>Win%</th><th>Sum R</th><th>Avg R</th></tr></thead>
+        <tbody><tr class="core"><td class="mod">XAUUSD_InsideBreakout</td><td>Gold momentum</td><td class="num">0.26%</td><td class="num">484</td><td class="num">28.7%</td><td class="num pos">+509.0</td><td class="num">+1.05</td></tr>
+<tr class="core"><td class="mod">XAUUSD_EMA20_Reclaim</td><td>Gold momentum</td><td class="num">0.10%</td><td class="num">3,952</td><td class="num">16.1%</td><td class="num pos">+1779.2</td><td class="num">+0.45</td></tr>
+<tr class="core"><td class="mod">USDJPY_Long</td><td>JPY momentum</td><td class="num">0.68%</td><td class="num">666</td><td class="num">45.8%</td><td class="num pos">+293.5</td><td class="num">+0.44</td></tr>
+<tr class="core"><td class="mod">US500_ORB_Long</td><td>Index breakout</td><td class="num">1.00%</td><td class="num">1,309</td><td class="num">36.1%</td><td class="num pos">+158.9</td><td class="num">+0.12</td></tr>
+<tr class="core"><td class="mod">AUDJPY_Long</td><td>JPY momentum</td><td class="num">0.35%</td><td class="num">684</td><td class="num">28.5%</td><td class="num pos">+186.8</td><td class="num">+0.27</td></tr>
+<tr class="core"><td class="mod">EURUSD_MR_DipFade_Long</td><td>Mean-reversion</td><td class="num">0.50%</td><td class="num">301</td><td class="num">47.8%</td><td class="num pos">+50.2</td><td class="num">+0.17</td></tr>
+<tr class="struct"><td class="mod">US500_BOS_Long</td><td>Structure (k3)</td><td class="num">0.30%</td><td class="num">218</td><td class="num">19.7%</td><td class="num pos">+34.5</td><td class="num">+0.16</td></tr>
+<tr class="struct"><td class="mod">US500_CHOCH_Long</td><td>Structure (k3)</td><td class="num">0.30%</td><td class="num">164</td><td class="num">21.3%</td><td class="num pos">+39.2</td><td class="num">+0.24</td></tr>
+<tr class="struct"><td class="mod">GBPJPY_CHOCH_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">88</td><td class="num">27.3%</td><td class="num pos">+57.2</td><td class="num">+0.65</td></tr>
+<tr class="struct"><td class="mod">GBPJPY_BOS_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">73</td><td class="num">17.8%</td><td class="num pos">+37.1</td><td class="num">+0.51</td></tr>
+<tr class="struct"><td class="mod">AUDJPY_CHOCH_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">74</td><td class="num">20.3%</td><td class="num pos">+19.3</td><td class="num">+0.26</td></tr></tbody>
+      </table>
+    </section>
+    <section class="era">
+      <h2>DEEP 2000/11-2026</h2>
+      <div class="cards">
+        <div class="card"><div class="k">Profit factor</div><div class="v">1.29</div></div>
+        <div class="card"><div class="k">Total R</div><div class="v pos">+3,969R</div></div>
+        <div class="card"><div class="k">Max drawdown</div><div class="v neg">-44.3%</div></div>
+        <div class="card"><div class="k">CAGR</div><div class="v">30.1%</div></div>
+        <div class="card"><div class="k">Trades</div><div class="v">16,030</div></div>
+        <div class="card"><div class="k">Win rate</div><div class="v">21.7%</div></div>
+        <div class="card"><div class="k">Red years</div><div class="v">10/27</div></div>
+        <div class="card"><div class="k">Drought R (13-17)</div><div class="v">-192.4R</div></div>
+      </div>
+      <table>
+        <thead><tr><th>Module</th><th>Edge family</th><th>Risk</th><th>Trades</th>
+          <th>Win%</th><th>Sum R</th><th>Avg R</th></tr></thead>
+        <tbody><tr class="core"><td class="mod">XAUUSD_InsideBreakout</td><td>Gold momentum</td><td class="num">0.26%</td><td class="num">1,140</td><td class="num">23.9%</td><td class="num pos">+772.0</td><td class="num">+0.68</td></tr>
+<tr class="core"><td class="mod">XAUUSD_EMA20_Reclaim</td><td>Gold momentum</td><td class="num">0.10%</td><td class="num">8,817</td><td class="num">14.3%</td><td class="num pos">+2230.9</td><td class="num">+0.25</td></tr>
+<tr class="core"><td class="mod">USDJPY_Long</td><td>JPY momentum</td><td class="num">0.68%</td><td class="num">391</td><td class="num">45.5%</td><td class="num pos">+117.2</td><td class="num">+0.30</td></tr>
+<tr class="core"><td class="mod">US500_ORB_Long</td><td>Index breakout</td><td class="num">1.00%</td><td class="num">1,705</td><td class="num">37.6%</td><td class="num pos">+134.9</td><td class="num">+0.08</td></tr>
+<tr class="core"><td class="mod">AUDJPY_Long</td><td>JPY momentum</td><td class="num">0.35%</td><td class="num">2,235</td><td class="num">27.0%</td><td class="num pos">+201.3</td><td class="num">+0.09</td></tr>
+<tr class="core"><td class="mod">EURUSD_MR_DipFade_Long</td><td>Mean-reversion</td><td class="num">0.50%</td><td class="num">600</td><td class="num">46.2%</td><td class="num pos">+80.7</td><td class="num">+0.13</td></tr>
+<tr class="struct"><td class="mod">US500_BOS_Long</td><td>Structure (k3)</td><td class="num">0.30%</td><td class="num">287</td><td class="num">22.0%</td><td class="num pos">+77.8</td><td class="num">+0.27</td></tr>
+<tr class="struct"><td class="mod">US500_CHOCH_Long</td><td>Structure (k3)</td><td class="num">0.30%</td><td class="num">232</td><td class="num">24.1%</td><td class="num pos">+91.3</td><td class="num">+0.39</td></tr>
+<tr class="struct"><td class="mod">GBPJPY_CHOCH_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">250</td><td class="num">23.6%</td><td class="num pos">+114.8</td><td class="num">+0.46</td></tr>
+<tr class="struct"><td class="mod">GBPJPY_BOS_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">185</td><td class="num">16.8%</td><td class="num pos">+79.3</td><td class="num">+0.43</td></tr>
+<tr class="struct"><td class="mod">AUDJPY_CHOCH_Long</td><td>Structure (k8)</td><td class="num">0.30%</td><td class="num">188</td><td class="num">21.3%</td><td class="num pos">+68.4</td><td class="num">+0.36</td></tr></tbody>
+      </table>
+    </section>
+  <div class="legend">Green = core module &middot; purple = structure long &middot;
+    ROOT = 2018-2026 recent data &middot; DEEP = 2000-2026 Dukascopy (includes the 2013-17 drought,
+    the honest picture).</div>
+</body></html>

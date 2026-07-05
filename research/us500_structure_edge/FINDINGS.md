@@ -1,5 +1,11 @@
 # US500 market-structure edge hunt — REAL CANDIDATE, strongest find of the campaign (2026-07-03)
 
+> **DATA-QUALITY CORRECTION 2026-07-05** (`research/data_quality/DIRTY_WINDOW_REVALIDATION.md`):
+> the deep window below includes synthetic 2011-2012 US500.a H1 bars (manifest clean_from=2013).
+> Clean re-run: bos k3 rr5 +77.8R -> +59.6R (PF 1.26), choch k3 rr5 +91.3R -> +79.5R (PF 1.44);
+> drought claim survives (+25.2R / +24.4R). Verdict HOLDS. Separate watch flag: BOS fails the
+> canonical forward block 2025-26 on both ledgers (deep -10.0R / root -12.4R) — not data-related.
+
 Same protocol as `research/gold_structure_edge/`: 6 families x k=3/8 x RR 3/5/7 through
 `pbf.sim` + `apply_costs`, structural stops, screen = both root halves positive, then deep gate.
 

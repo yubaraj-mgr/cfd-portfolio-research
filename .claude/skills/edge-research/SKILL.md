@@ -99,6 +99,18 @@ findings, portfolio-impact through the real engine, honest caveats, recommendati
 structure of `XAUUSD_USTEC_Edge_Report.md`. **Report PSR + DSR** (now built in — `src/research/psr.py`,
 surfaced by the lab and `validate_edge.py`). State what was NOT done (e.g. walk-forward).
 
+**MANDATORY — the PRESSURE dashboard (with its DYNAMIC realism ledger) is a DEFAULT output of
+EVERY backtest/report** (user directive 2026-07-05), included even when the user asks for other
+things and in the institutional report. One call renders it:
+`tools/pressure_report.build_report(trades_df, out_html, subtitle=...)` — turns any pbf trade
+ledger into the self-contained HTML (live replay, full strip, streak heatmap, pain leaderboard,
+honest money = fixed + broker-capped compound, and the realism-rulebook ledger). The ledger emits
+for each rule of `docs/BACKTEST_REALISM_RULEBOOK.md` a **measured proof-number from the actual run**
+(not a hand-typed tick — static is cheating: spread/swap split via `cost_in_r`, gap-through-SL = SL
+with `r_gross < -1`, `vol_max` caps, min-lot skips, `clean_from` flags); rules that cannot fire are
+labelled INACTIVE / STRUCTURAL / LIVE-ONLY, never faked as passing. Mini-book example:
+`research/mini_v5/build_pressure.py`. Only skip if the user explicitly says to.
+
 ## Helper
 `scripts/validate_edge.py` — copy, plug in your build function + module name, run. It capture-wraps
 `pbf.sim`, applies costs, and prints the 3-block survivor verdict. Run with

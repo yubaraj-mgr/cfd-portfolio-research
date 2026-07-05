@@ -96,7 +96,7 @@ def test_manual_close_does_not_alert(monkeypatch):
 def test_sltp_hit_formatting(monkeypatch):
     sent = {}
     fake = types.SimpleNamespace(
-        send=lambda text, parse_mode=None: sent.__setitem__("text", text) or True,
+        send=lambda text, parse_mode=None, channel=None: sent.__setitem__("text", text) or True,
         send_animation=lambda *a, **k: sent.__setitem__("gif", a[0]) or True,
         _cfg=lambda key: None)
     monkeypatch.setattr(alerts, "_notify", fake)
@@ -104,4 +104,4 @@ def test_sltp_hit_formatting(monkeypatch):
                     pnl_usd=123.45, r_mult=6.8, entry=4000.0, close=4068.0, ticket=1)
     assert "TAKE PROFIT HIT" in sent["text"] and "WIN" in sent["text"]
     assert "+6.80R" in sent["text"] and "123.45" in sent["text"]
-    assert "gif" in sent                                          # a win GIF was attempted
+    assert "gif" not in sent                                      # GIFs removed 2026-07-05
