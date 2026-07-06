@@ -170,6 +170,20 @@ def failed(mode, module, retcode, comment=""):
     return _send_plain("\n".join(lines), channel="ops")
 
 
+def algo_state(mode, on):
+    """Alert when the terminal's 'Algo Trading' button flips. OFF = MT5 rejects every
+    order (retcode 10027); the engine HOLDS fresh signals (never drops them) until it
+    is turned back on. Fires the instant it goes off, then throttled by the engine."""
+    if on:
+        lines = ["✅ ALGO TRADING RESTORED - orders will execute again", _tag(mode)]
+    else:
+        lines = ["\U0001F6A8 ALGO TRADING IS OFF \U0001F6A8",
+                 "MT5 will REJECT every order (retcode 10027).",
+                 "Signals are HELD, not lost - turn the 'Algo Trading' button ON in MT5.",
+                 _tag(mode)]
+    return _send_plain("\n".join(lines), channel="ops")
+
+
 def drawdown(equity, peak, dd_pct, threshold):
     """A drawdown-band alert."""
     return _safe(lambda: _notify.drawdown_alert(equity, peak, dd_pct, threshold))

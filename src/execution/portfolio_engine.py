@@ -73,6 +73,8 @@ class LivePortfolioEngine:
         self.h1_bars, self.d1_bars, self.h4_bars = h1_bars, d1_bars, h4_bars
         self.send_orders = (mode == "demo")
         self.last_bar = None
+        self._algo_ok = True        # terminal 'Algo Trading' state (demo only); False => HOLD signals
+        self._algo_alert_t = 0.0    # last Algo-Trading-OFF alert time (throttle to 30 min)
         self._dd_band = 0           # highest 10%-drawdown band already alerted
         self._tracked = None        # {ticket: snapshot} of open positions, for SL/TP-close detection
         self._rogue_alerted = set() # tickets already alarmed as NOT-ours (zombie EA / manual)
@@ -293,6 +295,10 @@ class LivePortfolioEngine:
             if self._last_acted.get(key) == cur:
                 self.log.info("SKIP_STALE %s %s: bar %s already acted on", sym, tf, cur)
                 continue
+            if not self._algo_ok:               # Algo Trading OFF: HOLD, do NOT consume the signal
+                self.log.warning("HOLD_ALGO_OFF %s %s: fresh signal on bar %s held (Algo Trading "
+                                 "off) - not dropped, will act when re-enabled", sym, tf, cur)
+                continue                         # no try_order, no last_acted -> recovers on re-enable
             for s in sigs:
                 self.try_order(s)
             self._last_acted[key] = cur
@@ -398,6 +404,34 @@ class LivePortfolioEngine:
         except Exception:
             self.log.debug("startup ping skipped", exc_info=True)
 
+    def _check_algo_trading(self):
+        """Watch the terminal's 'Algo Trading' button (demo only). The instant it goes
+        OFF, alert LOUDLY (orders would otherwise be silently rejected, retcode 10027)
+        and repeat every 30 min while it stays off; alert once when restored. Sets
+        self._algo_ok so evaluate_and_act HOLDS fresh signals instead of dropping them.
+        Never crashes the loop and never false-alarms on a transient read error."""
+        if self.mode != "demo" or self.c.mt5 is None:
+            self._algo_ok = True
+            return
+        try:
+            on = self.c.algo_trading_on()
+        except Exception:
+            self.log.debug("algo-trading check failed", exc_info=True)
+            return                              # keep prior state; a read glitch is not an OFF
+        if on:
+            if not self._algo_ok:               # OFF -> ON
+                self.log.info("ALGO_TRADING restored")
+                alerts.algo_state(self.mode, True)
+            self._algo_ok = True
+            self._algo_alert_t = 0.0
+        else:
+            now = time.time()
+            if self._algo_ok or (now - self._algo_alert_t) >= 1800:   # first OFF, then every 30 min
+                self.log.error("ALGO_TRADING is OFF - orders rejected (10027); holding signals")
+                alerts.algo_state(self.mode, False)
+                self._algo_alert_t = now
+            self._algo_ok = False
+
     def _check_drawdown(self):
         """Ping once each time equity crosses a new 10% drawdown band from its peak."""
         try:
@@ -422,6 +456,7 @@ class LivePortfolioEngine:
         self.reconcile()
         self._startup_ping()
         self._beat()
+        self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
         self._detect_closes()       # seed tracked positions (no alert on first pass)
         self.manage_timeouts()
         self.last_bar = self._gate_bars()
@@ -442,6 +477,7 @@ class LivePortfolioEngine:
                 self._check_rogue()         # zombie-EA / manual-position alarm
                 self.manage_timeouts()
                 self._check_drawdown()
+                self._check_algo_trading()  # alert if the Algo Trading button is off (before we act)
                 t = self._gate_bars()
                 if self.last_bar is None:
                     self.refresh()                    # warm data; don't act on the bar in progress

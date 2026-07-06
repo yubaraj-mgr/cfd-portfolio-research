@@ -59,6 +59,14 @@ class MT5Client:
         acct = self.mt5.account_info()
         return acct is not None and acct.trade_mode == self.mt5.ACCOUNT_TRADE_MODE_DEMO
 
+    def algo_trading_on(self):
+        """Is the terminal's 'Algo Trading' button enabled? When OFF, order_send is
+        rejected with retcode 10027 (AutoTrading disabled by client) and every signal
+        is silently lost. READ-ONLY: the MetaTrader5 package cannot flip this switch —
+        only the user can (the GUI button / Ctrl+E)."""
+        term = self.mt5.terminal_info()
+        return bool(term is not None and getattr(term, "trade_allowed", False))
+
     def equity(self):
         acct = self.mt5.account_info()
         if acct is None:

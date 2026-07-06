@@ -44,15 +44,20 @@ class FakeClient:
     """Minimal MT5 client fake: closed_bars/tick/symbol_info/equity/positions +
     a .mt5 namespace with positions_get (mirrors tests/test_sltp_alerts.py)."""
 
-    def __init__(self, bars=None, all_positions=(), pos_by_symbol=None, equity=12000.0):
+    def __init__(self, bars=None, all_positions=(), pos_by_symbol=None, equity=12000.0,
+                 algo_on=True):
         self._bars = dict(bars or {})            # symbol -> latest closed H1 Timestamp
         self._all = list(all_positions)          # every open position on the account
         self._by_sym = dict(pos_by_symbol or {}) # symbol -> [positions] (ours)
         self._equity = equity
+        self._algo_on = algo_on                  # terminal 'Algo Trading' button state
         self.mt5 = types.SimpleNamespace(
             positions_get=lambda: tuple(self._all),
             TRADE_RETCODE_DONE=10009,
         )
+
+    def algo_trading_on(self):
+        return self._algo_on
 
     def tf_h1(self):
         return "H1"
@@ -98,6 +103,8 @@ def _engine(client):
     e._rogue_alerted = set()
     e._last_acted = {}
     e._feed_fail = {}
+    e._algo_ok = True         # Algo Trading assumed enabled unless a test flips it
+    e._algo_alert_t = 0.0
     e._acted_path = None      # persistence is a no-op in loop tests (guarded best-effort)
     return e
 
@@ -335,3 +342,57 @@ def test_carry_closes_delisted_pair_only(monkeypatch):
     assert closes == [(99, "carry_delisted_pair")], \
         "exactly the de-listed ticket is closed, listed legs stay"
     assert opens == [], "sizing was rejected -> no new carry legs may open"
+
+
+# -- 7. Algo Trading off: HOLD signals (don't drop) + alert on transitions -------------
+def test_algo_off_holds_signal_then_recovers_when_on(monkeypatch):
+    """The silent-drop fix: a fresh signal that fires while Algo Trading is OFF must be
+    HELD, not consumed — once the button is back on, the same bar's signal fires. (The
+    old path tried the order, got 10027, and STILL stamped last_acted, losing the trade.)"""
+    bar = pd.Timestamp("2026-07-06 08:00:00")
+    eng = _engine(FakeClient())
+    eng._algo_ok = False                                  # button OFF
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("GBPJPY_BOS_Long", "GBPJPY.a", bar_dt=bar)])
+    eng.evaluate_and_act()
+    assert taken == [], "no order may be placed while Algo Trading is off"
+    assert ("GBPJPY.a", "H1") not in eng._last_acted, "an off-button signal must NOT be consumed"
+
+    eng._algo_ok = True                                   # user flips it back on
+    taken2 = _wire_eval(monkeypatch, eng, [
+        _sig("GBPJPY_BOS_Long", "GBPJPY.a", bar_dt=bar)]) # same bar is still the latest
+    eng.evaluate_and_act()
+    assert [s["module"] for s in taken2] == ["GBPJPY_BOS_Long"], "held signal fires once re-enabled"
+    assert eng._last_acted[("GBPJPY.a", "H1")] == bar
+
+
+def test_check_algo_trading_alerts_off_then_restore(monkeypatch):
+    client = FakeClient(algo_on=True)
+    eng = _engine(client)
+    states = []
+    monkeypatch.setattr(alerts, "algo_state", lambda mode, on: states.append(on))
+
+    eng._check_algo_trading()                             # on -> no alert
+    assert states == [] and eng._algo_ok is True
+
+    client._algo_on = False
+    eng._check_algo_trading()                             # first OFF -> one alert, hold-mode on
+    assert states == [False] and eng._algo_ok is False
+
+    eng._check_algo_trading()                             # still off within 30 min -> throttled
+    assert states == [False], "off-alert must not repeat within 30 min"
+
+    client._algo_on = True
+    eng._check_algo_trading()                             # restored -> exactly one on-alert
+    assert states == [False, True] and eng._algo_ok is True
+
+
+def test_check_algo_trading_is_noop_outside_demo(monkeypatch):
+    """dry-run / offline never gate on the button (no MT5 trading there)."""
+    eng = _engine(FakeClient(algo_on=False))
+    eng.mode = "dry"
+    eng._algo_ok = False                                  # pretend a stale False
+    called = []
+    monkeypatch.setattr(alerts, "algo_state", lambda *a: called.append(a))
+    eng._check_algo_trading()
+    assert eng._algo_ok is True and called == [], "non-demo must not gate on Algo Trading"
