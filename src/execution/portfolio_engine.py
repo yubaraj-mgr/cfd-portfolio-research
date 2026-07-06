@@ -299,6 +299,11 @@ class LivePortfolioEngine:
                 self.log.warning("HOLD_ALGO_OFF %s %s: fresh signal on bar %s held (Algo Trading "
                                  "off) - not dropped, will act when re-enabled", sym, tf, cur)
                 continue                         # no try_order, no last_acted -> recovers on re-enable
+            if not self.c.can_open(sym):        # symbol CLOSE-ONLY / DISABLED (e.g. an index CFD
+                self.log.warning("HOLD_CLOSED %s %s: fresh signal on bar %s held (symbol not open "
+                                 "for new positions - retcode 10044 settlement window) - not "
+                                 "dropped, retries when it reopens", sym, tf, cur)
+                continue                         # no try_order, no last_acted -> recovers on reopen
             for s in sigs:
                 self.try_order(s)
             self._last_acted[key] = cur

@@ -67,6 +67,24 @@ class MT5Client:
         term = self.mt5.terminal_info()
         return bool(term is not None and getattr(term, "trade_allowed", False))
 
+    def can_open(self, symbol):
+        """Can the broker OPEN a new position on this symbol right now? False when the
+        symbol is CLOSE-ONLY or DISABLED — e.g. an index CFD inside its end-of-day
+        settlement window, where order_send returns retcode 10044 'Only position closing
+        is allowed'. Our book is long-only, so FULL and LONGONLY both pass. READ-ONLY;
+        mt5 absent or lookup error -> True (fail open, so a genuine rejection still shows)."""
+        if self.mt5 is None:
+            return True
+        try:
+            si = self.symbol_info(symbol)
+        except Exception:
+            self.log.debug("can_open(%s) lookup failed", symbol, exc_info=True)
+            return True
+        mode = getattr(si, "trade_mode", None)
+        allowed = {getattr(self.mt5, "SYMBOL_TRADE_MODE_FULL", 4),
+                   getattr(self.mt5, "SYMBOL_TRADE_MODE_LONGONLY", 1)}
+        return mode is None or mode in allowed
+
     def equity(self):
         acct = self.mt5.account_info()
         if acct is None:

@@ -45,12 +45,13 @@ class FakeClient:
     a .mt5 namespace with positions_get (mirrors tests/test_sltp_alerts.py)."""
 
     def __init__(self, bars=None, all_positions=(), pos_by_symbol=None, equity=12000.0,
-                 algo_on=True):
+                 algo_on=True, close_only=()):
         self._bars = dict(bars or {})            # symbol -> latest closed H1 Timestamp
         self._all = list(all_positions)          # every open position on the account
         self._by_sym = dict(pos_by_symbol or {}) # symbol -> [positions] (ours)
         self._equity = equity
         self._algo_on = algo_on                  # terminal 'Algo Trading' button state
+        self._close_only = set(close_only)       # symbols the broker won't OPEN (close-only)
         self.mt5 = types.SimpleNamespace(
             positions_get=lambda: tuple(self._all),
             TRADE_RETCODE_DONE=10009,
@@ -58,6 +59,9 @@ class FakeClient:
 
     def algo_trading_on(self):
         return self._algo_on
+
+    def can_open(self, symbol):
+        return symbol not in self._close_only
 
     def tf_h1(self):
         return "H1"
@@ -396,3 +400,37 @@ def test_check_algo_trading_is_noop_outside_demo(monkeypatch):
     monkeypatch.setattr(alerts, "algo_state", lambda *a: called.append(a))
     eng._check_algo_trading()
     assert eng._algo_ok is True and called == [], "non-demo must not gate on Algo Trading"
+
+
+# -- 8. symbol CLOSE-ONLY (index EOD settlement, retcode 10044): HOLD, don't drop -------
+def test_close_only_symbol_holds_signal_then_fires_on_reopen(monkeypatch):
+    """The US500 fix: a signal on a symbol the broker won't OPEN (CLOSE-ONLY window ->
+    retcode 10044) must be HELD, not sent-and-dropped. When the symbol reopens, the still
+    fresh bar fires. Other symbols in the same evaluation are unaffected."""
+    bar = pd.Timestamp("2026-07-06 22:30:00")
+    eng = _engine(FakeClient(close_only=("US500.a",)))
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("US500_ORB_Long", "US500.a", bar_dt=bar, tf="M15")])
+    eng.evaluate_and_act()
+    assert taken == [], "no order may be sent while the symbol is close-only"
+    assert ("US500.a", "M15") not in eng._last_acted, "a close-only signal must NOT be consumed"
+
+    eng.c._close_only = set()                             # settlement window ends, symbol reopens
+    taken2 = _wire_eval(monkeypatch, eng, [
+        _sig("US500_ORB_Long", "US500.a", bar_dt=bar, tf="M15")])  # same bar still latest
+    eng.evaluate_and_act()
+    assert [s["module"] for s in taken2] == ["US500_ORB_Long"], "held signal fires once reopened"
+    assert eng._last_acted[("US500.a", "M15")] == bar
+
+
+def test_close_only_does_not_block_other_symbols(monkeypatch):
+    """A close-only index must not hold up an open FX/gold symbol in the same evaluation."""
+    bar = pd.Timestamp("2026-07-06 22:30:00")
+    eng = _engine(FakeClient(close_only=("US500.a",)))
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("US500_ORB_Long", "US500.a", bar_dt=bar, tf="M15"),
+        _sig("GBPJPY_BOS_Long", "GBPJPY.a", bar_dt=bar, tf="H1")])
+    eng.evaluate_and_act()
+    assert [s["module"] for s in taken] == ["GBPJPY_BOS_Long"], "open symbol fires; close-only held"
+    assert ("US500.a", "M15") not in eng._last_acted
+    assert eng._last_acted.get(("GBPJPY.a", "H1")) == bar
