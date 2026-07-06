@@ -22,9 +22,10 @@ zero-range bars, sustained through the end of the file.
 | US500.a_M15.csv | dukascopy | M15 | 2015-01-02..2026-06-26 | 2015 | CLEAN |
 | USDCHF.a_Daily.csv | dukascopy | D | 2000-01-03..2026-06-26 | 2000 | CLEAN |
 | USDCHF.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-06-26 | 2000 | CLEAN |
-| USDJPY.a_Daily.csv | dukascopy | D | 2018-01-24..2026-06-26 | 2018 | CLEAN |
-| USDJPY.a_H1.csv | dukascopy | H1 | 2018-01-24..2026-06-26 | 2023 | BACKFILL 2018-2022 |
+| USDJPY.a_Daily.csv | dukascopy | D | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+| USDJPY.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-07-06 | 2000 | CLEAN |
 | USTEC.a_Daily.csv | dukascopy | D | 2011-09-18..2026-06-26 | 2024 | HOLE 2023(54bd); SYNTH 2011(33.3%),2012(15.6%),2013(6.3%) |
+| USTEC.a_Daily_repaired.csv | dukascopy | D | 2013-06-03..2026-06-26 | 2013 | CLEAN |
 | USTEC.a_H1.csv | dukascopy | H1 | 2011-09-18..2026-06-26 | 2024 | HOLE 2023(54bd); SYNTH 2011(8.8%),2012(10.3%) |
 | USTEC.a_M15.csv | dukascopy | M15 | 2015-01-02..2026-06-26 | 2024 | HOLE 2023(54bd) |
 | XAUUSD.a_Daily.csv | dukascopy | D | 2004-06-11..2026-06-26 | 2004 | CLEAN |

@@ -1,0 +1,4 @@
+USDJPY.a_H1.csv + USDJPY.a_Daily.csv sourced from ICMarketsAU-Demo (login 23009617) on 2026-07-06.
+Replaces the truncated Dukascopy MT5 pull (started 2018-01-24, 2018-2022 backfill/synthetic).
+IC Markets = clean deep 2000-01-03..2026-07-06, ~6200 H1 bars/yr, zero-range 0.03%.
+Old files kept as *.dukascopy_trunc_bak.
