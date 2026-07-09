@@ -1,0 +1,5 @@
+set TELEGRAM_CHAT_ID_SIGNALS
+set TELEGRAM_CHAT_ID_RESULTS
+test -> signals: delivered
+test -> results: delivered
+EXITCODE=0 

@@ -1,0 +1,5 @@
+chats the bot can currently see (id -> name):
+  -5560422073    Desk Signals (group)
+
+wire them with: python tools/telegram_channels.py --set signals=<id> results=<id> [ops=<id>]
+EXITCODE=0 

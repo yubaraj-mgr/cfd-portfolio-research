@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>The Gold Gate — Visual Autopsy</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.js"></script>
+<style>
+  :root{
+    --bg:#0e1014; --card:#171a21; --card2:#1e222b; --line:#2a2f3a;
+    --tx:#e6e8ec; --mut:#9aa3b2; --dim:#6b7280;
+    --gold:#e0a92e; --gold2:#f2c765; --blue:#3d8bf0; --teal:#25c19a;
+    --red:#e5544b; --green:#25b06b; --amber:#e0952e; --purple:#8b7cf0;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    line-height:1.65;font-size:16px}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 22px 80px}
+  h1{font-size:30px;font-weight:600;margin:0 0 6px;letter-spacing:-.02em}
+  h2{font-size:22px;font-weight:600;margin:52px 0 4px;letter-spacing:-.01em;
+    padding-top:20px;border-top:1px solid var(--line)}
+  h3{font-size:17px;font-weight:600;margin:26px 0 8px;color:var(--gold2)}
+  p{margin:12px 0;color:#d4d8de}
+  .sub{color:var(--mut);font-size:15px;margin-top:0}
+  .lead{font-size:17px}
+  b,strong{color:#fff;font-weight:600}
+  .tag{display:inline-block;font-size:12px;font-weight:600;padding:3px 10px;border-radius:20px;
+    letter-spacing:.03em;text-transform:uppercase}
+  .tag.win{background:rgba(37,176,107,.15);color:#4cd08a}
+  .tag.lose{background:rgba(229,84,75,.15);color:#f0837b}
+  .grid{display:grid;gap:14px;margin:18px 0}
+  .g2{grid-template-columns:1fr 1fr}
+  .g3{grid-template-columns:1fr 1fr 1fr}
+  @media(max-width:640px){.g2,.g3{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px}
+  .stat{background:var(--card2);border-radius:12px;padding:14px 16px}
+  .stat .l{font-size:12.5px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+  .stat .v{font-size:26px;font-weight:600;margin-top:4px;font-variant-numeric:tabular-nums}
+  .v.red{color:#f0837b}.v.green{color:#4cd08a}.v.gold{color:var(--gold2)}.v.blue{color:#6aa9f5}
+  .chartbox{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px 20px 22px;margin:18px 0}
+  .chartbox .cap{font-size:13px;color:var(--mut);margin:0 0 12px}
+  .cwrap{position:relative;width:100%;height:320px}
+  .cwrap.tall{height:400px}
+  .callout{border-left:3px solid var(--gold);background:rgba(224,169,46,.06);
+    padding:14px 18px;border-radius:0 10px 10px 0;margin:18px 0}
+  .callout.key{border-color:var(--teal);background:rgba(37,193,154,.07)}
+  .callout.warn{border-color:var(--red);background:rgba(229,84,75,.07)}
+  .callout .h{font-weight:600;color:#fff;margin-bottom:4px;font-size:15px}
+  table{width:100%;border-collapse:collapse;margin:16px 0;font-size:14.5px;font-variant-numeric:tabular-nums}
+  th,td{padding:9px 12px;text-align:right;border-bottom:1px solid var(--line)}
+  th:first-child,td:first-child{text-align:left}
+  th{color:var(--mut);font-weight:600;font-size:12.5px;text-transform:uppercase;letter-spacing:.03em}
+  tr.hi td{background:rgba(61,139,240,.08)}
+  .pos{color:#4cd08a}.neg{color:#f0837b}
+  .verdict{background:linear-gradient(180deg,#1a1d25,#15181f);border:1px solid var(--line);
+    border-radius:16px;padding:24px 26px;margin:22px 0}
+  .verdict h2{border:0;margin:0 0 10px;padding:0}
+  .foot{color:var(--dim);font-size:12.5px;margin-top:60px;border-top:1px solid var(--line);padding-top:18px}
+  .em{color:var(--gold2);font-style:normal;font-weight:600}
+  ul{color:#d4d8de}li{margin:6px 0}
+  .big{font-size:20px}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>The Gold Gate — a visual autopsy</h1>
+<p class="sub">Why a filter that <b>crushes it on gold alone</b> got <b>reverted from the book</b>. &nbsp;•&nbsp; Deep Dukascopy 2004–2026 &nbsp;•&nbsp; 2026-07-07</p>
+
+<div class="verdict">
+  <h2>The one-paragraph answer</h2>
+  <p class="lead" style="margin-top:6px">The gate (sit gold out unless it's in a fast daily uptrend) makes <b>gold by itself</b> far better — it nearly halves gold's drawdown, and sized up to equal risk it makes more money. <span class="tag win">gold alone: gate wins</span></p>
+  <p class="lead">But in your <b>11-module book</b> it makes <b>less money at basically the same drawdown</b>, so it was reverted. <span class="tag lose">in the book: ungated wins</span> The reason isn't an opinion — it's arithmetic: the book's drawdown is set by the <b>other 9 modules</b> (they alone drought to −38.9%), so making gold safer barely moves the book, while the gate's money cost hits at full strength.</p>
+</div>
+
+<h2>1 &nbsp; What the gate actually is</h2>
+<p>Both gold modules already require a daily uptrend: <span class="em">close &gt; EMA200 &amp; EMA200 rising</span>. The gate <b>adds a faster filter</b> on top:</p>
+<div class="card"><p style="margin:0" class="big"><span class="em">+ close &gt; EMA20 &nbsp;&amp;&nbsp; EMA20 &gt; EMA50</span> &nbsp;(on the daily)</p>
+<p style="margin:8px 0 0;color:var(--mut)">Translation: only trade gold when it's in a <b>strong, fast</b> uptrend — skip the choppy / weak-uptrend gold. It was applied to <b>gold only</b> (InsideBreakout + EMA20_Reclaim). Nothing else was touched.</p></div>
+
+<h2>2 &nbsp; Gold alone — the gate looks like a gift</h2>
+<div class="grid g3">
+  <div class="stat"><div class="l">Gold drawdown</div><div class="v red">−68% → −44%</div></div>
+  <div class="stat"><div class="l">Per-trade quality</div><div class="v green">+0.68R → +0.90R</div></div>
+  <div class="stat"><div class="l">But total money</div><div class="v gold">424R → 319R</div></div>
+</div>
+<p>The gate slashes gold's drawdown and lifts trade quality. It <b>does</b> make less raw money (fewer trades) — but here's your key insight, and it's correct: with half the drawdown, you can <b>size it up</b> until the drawdowns match, then compare money at <b>equal risk</b>. Watch:</p>
+
+<div class="chartbox">
+  <p class="cap">Money (compounded ×) vs drawdown, gold traded standalone. Deeper = further right. The gated curve sits <b>above and left</b> of the un-gated dot — more money for less risk, all along the line.</p>
+  <div class="cwrap"><canvas id="c_goldlev" role="img" aria-label="Gold alone: gated levered makes more money at every drawdown level than ungated"></canvas></div>
+</div>
+<div class="callout key"><div class="h">On gold alone, you win the argument.</div>
+Gated ×1.3 makes the <b>same money as un-gated with 15 fewer points of drawdown</b>; sized toward −68% it makes <b>2×+</b>. Lower-variance streams lever more efficiently — that's real, and it's exactly right. <span class="tag win">verdict: gate wins on gold alone</span></div>
+
+<h2>3 &nbsp; The whole book — it flips</h2>
+<p>Now put gold back among its 10 teammates and run the <b>same equal-risk test</b> — size the gold sleeve up until the <b>book's</b> drawdown matches:</p>
+<div class="chartbox">
+  <p class="cap">Same chart, but now it's the <b>book's</b> money vs the <b>book's</b> drawdown. The un-gated dot is <b>above</b> the gated curve at equal drawdown — the exact opposite of gold alone.</p>
+  <div class="cwrap"><canvas id="c_booklev" role="img" aria-label="In the book, ungated makes more money at equal drawdown than gated levered"></canvas></div>
+</div>
+<div class="grid g3">
+  <div class="stat"><div class="l">Book, un-gated</div><div class="v blue">×1,209</div><div class="l" style="margin-top:4px">DD −44.3%</div></div>
+  <div class="stat"><div class="l">Book, gated (DD-matched)</div><div class="v">≈ ×830</div><div class="l" style="margin-top:4px">DD −44.3%</div></div>
+  <div class="stat"><div class="l">Winner at equal risk</div><div class="v green">un-gated</div><div class="l" style="margin-top:4px">by ~46%</div></div>
+</div>
+<div class="callout warn"><div class="h">Same gate. Same test. Opposite result.</div>
+To match the book's −44% drawdown you can only size gated gold to about ×1.08 — nowhere near enough to beat un-gated. <b>Why does the exact same component flip?</b> That's the rest of this report.</div>
+
+<h2>4 &nbsp; Proof #1 — money is arithmetic, it transfers 1:1</h2>
+<p>The gate makes gold earn <b>104.8R less</b>. Return just <b>adds up</b> across modules — there's no diversification magic on the money side. So the book loses <b>exactly</b> the same 104.8R. Measured to the decimal:</p>
+<div class="chartbox">
+  <p class="cap">What the gate does to <b>return</b> — gold alone vs inside the book. Identical −104.8R. The money cost transfers penny-for-penny.</p>
+  <div class="cwrap"><canvas id="c_transfer" role="img" aria-label="Return delta is minus 104.8R for both gold alone and the book, identical"></canvas></div>
+</div>
+<p>So on money, the book is doomed to lose <b>the full</b> 104.8R. The only way gated could still win is if its <b>drawdown</b> benefit transferred just as fully. It doesn't — not even close.</p>
+
+<h2>5 &nbsp; Proof #2 — the FLOOR (this is the whole thing)</h2>
+<p class="lead">Here's the number that breaks the intuition. Rip gold out entirely and run the book with <b>just the other 9 modules</b>:</p>
+<div class="chartbox">
+  <p class="cap">Book maximum drawdown. The other 9 modules — <b>with zero gold</b> — already crash −38.9%. Gold (either version) only adds 4–5 points on top.</p>
+  <div class="cwrap"><canvas id="c_floor" role="img" aria-label="Other 9 modules alone drawdown 38.9 percent, plus ungated gold 44.3, plus gated gold 42.9"></canvas></div>
+</div>
+<div class="callout key"><div class="h">Your mental model, corrected.</div>
+You pictured: <span style="color:var(--mut)">book drawdown = gold's crash, shrunk by diversification (68 → 44)</span>.<br>
+Reality: <b>book drawdown = the other modules' own −38.9% drought + a little gold on top.</b><br><br>
+Gold isn't the <b>base</b> of the book's drawdown — it's a <b>topping</b>. The −44% was never gold's 68% "carried down"; it was the <b>other 9 modules'</b> 2016 drought all along. That's why gated can never drag the book to −25% like you hoped: <b>the other modules alone drought to −39%, and that has nothing to do with gold.</b> No gold filter fixes a drawdown gold didn't cause.</div>
+<p>Proof it's their drought, not gold's: the gated book's worst day is <b>2016-01-13 — the exact same day</b> as the no-gold floor. The moment you calm gold down, the book's worst point just <em>becomes</em> the other modules' drought bottom. Gold stops mattering to it.</p>
+
+<h2>6 &nbsp; Proof #3 — gold's crash and the book's crash are different events</h2>
+<p>Gold bled for <b>8 years</b>. The book only bled for the <b>2.5 years</b> in the middle — when everyone was down together. The other 5.5 years of gold's crash, the book was fine (the teammates carried it). The gate "fixes" all 8 years — but 5.5 of them the book never felt.</p>
+<div class="chartbox">
+  <p class="cap">When each drawdown actually happened. Gold's crash is long and lonely; the book's is short and shared.</p>
+  <div class="cwrap"><canvas id="c_timeline" role="img" aria-label="Gold crash 2011 to 2019, book crash 2014 to 2016 inside it"></canvas></div>
+</div>
+
+<h2>7 &nbsp; The year-by-year truth (you were right here too)</h2>
+<p>Head-to-head, full engine, only the gold gate differs. <b>Gated wins 8 of 12 years</b> — it's steadier. But un-gated wins the <b>total</b>, entirely on 2024–25:</p>
+<div class="chartbox">
+  <p class="cap">Full-engine % return by year: un-gated vs gated. Gated wins the quiet years by a little; un-gated wins 2024–25 by a landslide.</p>
+  <div class="cwrap tall"><canvas id="c_year" role="img" aria-label="Yearly returns ungated vs gated 2015 to 2026"></canvas></div>
+</div>
+<table>
+  <tr><th>Metric</th><th>un-gated</th><th>gated</th></tr>
+  <tr><td>Years won (of 12)</td><td>4</td><td class="pos">8</td></tr>
+  <tr class="hi"><td>Total return</td><td class="pos">+620%</td><td>+590%</td></tr>
+  <tr><td>Total <b>excluding</b> 2024–25</td><td>+253%</td><td class="pos">+307%</td></tr>
+  <tr><td>Book drawdown</td><td>−44.3%</td><td class="pos">−42.9%</td></tr>
+</table>
+<p>So yes: strip the two monster years and gated wins. Un-gated's whole edge is catching the big years.</p>
+
+<h2>8 &nbsp; "But 2025 was once in 100 years!"</h2>
+<p>It <em>felt</em> that way — it was the biggest. But monster gold years aren't rare. The gold sleeve's yearly returns show them arriving <b>every ~4 years</b>:</p>
+<div class="chartbox">
+  <p class="cap">Gold sleeve % return by year. The gold bars (2006, 2007, 2020, 2024, 2025) are the "monsters" — they recur every few years, not every century. 2007 alone was +54%.</p>
+  <div class="cwrap"><canvas id="c_gold" role="img" aria-label="Gold sleeve yearly returns 2005 to 2026 with monster years highlighted"></canvas></div>
+</div>
+<div class="callout"><div class="h">Why this settles it for a fat-tail book.</div>
+Your book is positive-skew by design — a handful of huge years carry everything. The gate can't tell 2025 (monster) from 2017 (chop) <b>in advance</b>, so to skip the chop it also clips the monster. <b>One monster is worth more than a decade of the small savings.</b> Trimming the tail to smooth the quiet years inverts the entire edge.</div>
+
+<div class="verdict">
+  <h2>Verdict &amp; what we did</h2>
+  <ul>
+    <li><b>Reverted the gate.</b> pbf + indicators.py back to baseline; golden-master regression <b>passed byte-for-byte</b>. The live engine never ran it.</li>
+    <li><b>Why:</b> in the book it makes ~104.8R less money at basically the same drawdown (−44.3% vs −42.9%), because the drawdown is owned by the <b>other 9 modules'</b> −38.9% floor, not by gold.</li>
+    <li><b>Where the gate WOULD win:</b> a <b>standalone / prop-firm gold account</b>, where gold is the whole book and you can lever it to its full drawdown budget. (Catch: gold-only eats a 7-year desert — separate report.)</li>
+    <li><b>The real levers stay the same:</b> capital and the <b>global risk dial</b> — not gold-sleeve filters.</li>
+  </ul>
+</div>
+
+<p class="foot">
+Deep Dukascopy gold 2004+ (clean), other modules from the frozen mini-v5 deep reference, clean-masked per instrument (US500 from 2013/2015). Returns are non-compounded sum of r_net × risk_pct (%); "money ×" is compounded equity multiple. Simplified vs the full honest-cost ledger — directional, for understanding the gate decision, not for sizing. Scripts: research/gold_gate/ + session scratchpad (deep_fullbook_gate, math_check_gold_vs_book, equal_dd_gated_levered, book_floor_test, why_book_dd).
+</p>
+
+</div>
+<script>
+const AX='#9aa3b2', GRID='rgba(255,255,255,.06)', F={size:12};
+Chart.defaults.color=AX; Chart.defaults.font.family='-apple-system,Segoe UI,Roboto,sans-serif';
+const GOLD='#e0a92e', GOLD2='#f2c765', BLUE='#3d8bf0', TEAL='#25c19a', RED='#e5544b', GREEN='#25b06b', GREY='#6b7280';
+const noLeg={legend:{display:false}};
+function baseScales(xt,yt,yfmt){return {
+  x:{title:{display:!!xt,text:xt,color:AX},grid:{color:GRID},ticks:{color:AX,font:F}},
+  y:{title:{display:!!yt,text:yt,color:AX},grid:{color:GRID},ticks:{color:AX,font:F,callback:yfmt||(v=>v)}}
+};}
+
+/* 2 — gold alone leverage: money vs drawdown */
+new Chart(c_goldlev,{type:'scatter',
+ data:{datasets:[
+   {label:'gated (sized up)',data:[{x:43.9,y:14},{x:53.1,y:27},{x:58.4,y:39},{x:59.7,y:42},{x:60.9,y:46},{x:63.2,y:55}],
+    borderColor:GREEN,backgroundColor:GREEN,showLine:true,tension:.25,pointRadius:4,borderWidth:2},
+   {label:'un-gated (×1)',data:[{x:68.3,y:27}],borderColor:RED,backgroundColor:RED,pointRadius:7,pointStyle:'rectRot'}
+ ]},
+ options:{responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{labels:{color:AX,usePointStyle:true}},
+   tooltip:{callbacks:{label:c=>c.dataset.label+': ×'+c.parsed.y+' @ -'+c.parsed.x+'%'}}},
+  scales:baseScales('drawdown (%, deeper →)','money (compounded ×)',v=>'×'+v)}});
+
+/* 3 — book leverage: money vs drawdown */
+new Chart(c_booklev,{type:'scatter',
+ data:{datasets:[
+   {label:'gated gold, sized up',data:[{x:42.9,y:670},{x:48.0,y:1243},{x:52.3,y:1809},{x:54.4,y:2159}],
+    borderColor:GREEN,backgroundColor:GREEN,showLine:true,tension:.25,pointRadius:4,borderWidth:2},
+   {label:'un-gated gold (×1)',data:[{x:44.3,y:1209}],borderColor:BLUE,backgroundColor:BLUE,pointRadius:8,pointStyle:'rectRot'}
+ ]},
+ options:{responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{labels:{color:AX,usePointStyle:true}},
+   tooltip:{callbacks:{label:c=>c.dataset.label+': ×'+c.parsed.y+' @ -'+c.parsed.x+'%'}}},
+  scales:baseScales('book drawdown (%, deeper →)','book money (compounded ×)',v=>'×'+v)}});
+
+/* 4 — return transfers 1:1 */
+new Chart(c_transfer,{type:'bar',
+ data:{labels:['GOLD alone','THE BOOK'],
+  datasets:[{label:'return change from the gate',data:[-104.8,-104.8],
+   backgroundColor:[GOLD,BLUE],borderRadius:6,barPercentage:.5}]},
+ options:{responsive:true,maintainAspectRatio:false,plugins:{...noLeg,
+   tooltip:{callbacks:{label:c=>c.parsed.y+'R'}}},
+  scales:baseScales('','return change (R)',v=>v+'R')}});
+
+/* 5 — the floor */
+new Chart(c_floor,{type:'bar',
+ data:{labels:['Other 9 modules\n(NO gold)','+ un-gated gold','+ gated gold'],
+  datasets:[{data:[-38.9,-44.3,-42.9],backgroundColor:[GREY,BLUE,GREEN],borderRadius:6,barPercentage:.55}]},
+ options:{responsive:true,maintainAspectRatio:false,plugins:{...noLeg,
+   tooltip:{callbacks:{label:c=>c.parsed.y+'%'}}},
+  scales:baseScales('','book max drawdown (%)',v=>v+'%')}});
+
+/* 6 — timeline (floating horizontal bars) */
+new Chart(c_timeline,{type:'bar',
+ data:{labels:["GOLD's own crash  (−68%)","BOOK's crash  (−44%)"],
+  datasets:[{data:[[2011.7,2019.4],[2014.5,2016.85]],
+   backgroundColor:[GOLD,BLUE],borderRadius:5,barPercentage:.55}]},
+ options:{indexAxis:'y',responsive:true,maintainAspectRatio:false,
+  plugins:{...noLeg,tooltip:{callbacks:{label:c=>{const v=c.raw;return Math.floor(v[0])+' → '+Math.ceil(v[1]);}}}},
+  scales:{x:{min:2010,max:2020,grid:{color:GRID},ticks:{color:AX,font:F,callback:v=>v}},
+    y:{grid:{display:false},ticks:{color:AX,font:F}}}}});
+
+/* 7 — year by year ungated vs gated */
+const YRS=['2015','2016','2017','2018','2019','2020','2021','2022','2023','2024','2025','2026'];
+new Chart(c_year,{type:'bar',
+ data:{labels:YRS,datasets:[
+   {label:'un-gated',data:[-26.7,2.7,13.5,19.1,4.0,54.7,74.8,47.6,59.2,163.3,203.7,4.4],backgroundColor:BLUE,borderRadius:3},
+   {label:'gated',data:[-26.7,11.0,35.1,27.9,9.2,41.5,76.6,42.9,70.6,149.1,134.5,18.7],backgroundColor:GOLD,borderRadius:3}
+ ]},
+ options:{responsive:true,maintainAspectRatio:false,
+  plugins:{legend:{labels:{color:AX,usePointStyle:true}},
+   tooltip:{callbacks:{label:c=>c.dataset.label+': '+(c.parsed.y>=0?'+':'')+c.parsed.y+'%'}}},
+  scales:baseScales('','% return',v=>v+'%')}});
+
+/* 8 — gold sleeve yearly, monsters highlighted */
+const GY=[7.9,25.6,53.6,12.8,11.3,21.0,1.3,-7.8,0.0,-3.9,-2.8,-13.8,-7.1,-3.0,8.0,35.4,-7.3,15.4,17.7,47.5,90.7,16.6];
+const GL=['2005','2006','2007','2008','2009','2010','2011','2012','2013','2014','2015','2016','2017','2018','2019','2020','2021','2022','2023','2024','2025','2026'];
+const MON={1:1,2:1,15:1,19:1,20:1}; // 2006,2007,2020,2024,2025
+new Chart(c_gold,{type:'bar',
+ data:{labels:GL,datasets:[{data:GY,borderRadius:3,
+   backgroundColor:GY.map((v,i)=>MON[i]?GOLD2:(v<0?RED:'#3a4150'))}]},
+ options:{responsive:true,maintainAspectRatio:false,plugins:{...noLeg,
+   tooltip:{callbacks:{label:c=>(c.parsed.y>=0?'+':'')+c.parsed.y+'%'+(MON[c.dataIndex]?'  ◄ monster':'')}}},
+  scales:{x:{grid:{display:false},ticks:{color:AX,font:{size:10},maxRotation:60,minRotation:60}},
+    y:{grid:{color:GRID},ticks:{color:AX,font:F,callback:v=>v+'%'}}}}});
+</script>
+</body>
+</html>

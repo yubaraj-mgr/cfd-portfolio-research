@@ -72,6 +72,54 @@ def pwhl_reference_levels(h1, d1):
     return ref_high, ref_low
 
 
+def equal_hl_reference_levels(h1, d1, window=40, min_touch=3, tol_frac=0.0015):
+    """EQUAL-HIGHS / EQUAL-LOWS cluster levels — the 'real liquidity pool' where stops
+    pile up because many days topped/bottomed at nearly the same price.
+
+    For each day, over the prior `window` COMPLETED daily bars, find the price where
+    >= min_touch daily highs (lows) sit within tol_frac of each other. ref_high = the
+    densest equal-highs cluster (buy-side liquidity above); ref_low = the densest
+    equal-lows cluster (sell-side below). Ties -> highest EQH / lowest EQL (the outer
+    pool). The level for date D uses days STRICTLY before D (no lookahead), mapped onto
+    every H1 bar of that date and forward-filled across gaps. NaN when no cluster exists.
+    """
+    if d1 is None or len(d1) == 0:
+        return None, None
+    d = d1.copy().reset_index(drop=True)
+    highs = d["high"].values
+    lows = d["low"].values
+    n = len(d)
+    eqh = np.full(n, np.nan)
+    eql = np.full(n, np.nan)
+
+    def best_cluster(vals, prefer_high):
+        best_lvl, best_c = np.nan, 0
+        for v in vals:
+            members = vals[np.abs(vals - v) <= tol_frac * v]
+            c = len(members)
+            if c < min_touch:
+                continue
+            lvl = float(np.mean(members))
+            better = c > best_c or (c == best_c and (
+                (prefer_high and lvl > best_lvl) or (not prefer_high and lvl < best_lvl)))
+            if better:
+                best_lvl, best_c = lvl, c
+        return best_lvl
+
+    for i in range(window, n):
+        eqh[i] = best_cluster(highs[i - window:i], True)    # prior days only -> no lookahead
+        eql[i] = best_cluster(lows[i - window:i], False)
+
+    dates = d["dt"].dt.date.values
+    sh = pd.Series(eqh, index=dates); sl = pd.Series(eql, index=dates)
+    sh = sh[~sh.index.duplicated(keep="last")]; sl = sl[~sl.index.duplicated(keep="last")]
+    full = pd.date_range(pd.Timestamp(min(dates)), pd.Timestamp(max(dates)), freq="D")
+    idx = [x.date() for x in full]
+    sh = sh.reindex(idx).ffill(); sl = sl.reindex(idx).ffill()
+    h1d = h1["dt"].dt.date
+    return h1d.map(sh).values.astype(float), h1d.map(sl).values.astype(float)
+
+
 def session_reference_levels(h1, start_hour, end_hour):
     """High/low of the most recently COMPLETED intraday session, active for every
     bar strictly after that session ends (no lookahead). Session = broker-time hours
