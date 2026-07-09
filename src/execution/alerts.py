@@ -187,3 +187,24 @@ def algo_state(mode, on):
 def drawdown(equity, peak, dd_pct, threshold):
     """A drawdown-band alert."""
     return _safe(lambda: _notify.drawdown_alert(equity, peak, dd_pct, threshold))
+
+
+def swap_flip(mode, symbol, swap_long, *, negative, holding=False):
+    """Carry-flip watch on a long-side pair. Our JPY-cross longs (esp. the structure
+    modules) can hold for weeks-to-months, so they LIVE on positive overnight carry;
+    if the broker's long swap turns negative the hold silently starts costing money.
+    Fires once when it goes negative and once when it recovers (engine-throttled).
+    `holding` = we currently have an open long on it (more urgent)."""
+    if negative:
+        held = "  <-- WE HOLD A LONG ON IT" if holding else ""
+        lines = ["\U0001F6A8 SWAP FLIPPED NEGATIVE \U0001F6A8",
+                 f"{symbol}: long swap now {swap_long:+.2f} pts/night.",
+                 f"A long position now PAYS to hold - the carry has turned into a cost.{held}",
+                 "Long-hold structure trades on this pair no longer earn while they wait -",
+                 "review whether to keep any open long, and expect new longs to bleed carry.",
+                 _tag(mode)]
+    else:
+        lines = [f"✅ SWAP POSITIVE AGAIN - {symbol}",
+                 f"long swap back to {swap_long:+.2f} pts/night (a long earns carry again).",
+                 _tag(mode)]
+    return _send_plain("\n".join(lines), channel="ops")

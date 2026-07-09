@@ -61,6 +61,15 @@ GATE_SYMBOLS = ["EURUSD.a", "BTCUSD.a"]
 # 18:00, one-to-three M15 bars late vs the backtest's next-bar-open entry).
 M15_SYMBOLS = ["US500.a"]
 
+# Carry-flip watch (user request 2026-07-09): the book is LONG-ONLY on the JPY crosses,
+# and their structure longs can hold for weeks-to-months (GBPJPY_BOS median winner ~6wk,
+# tail > 2yr) — so those holds LIVE on positive overnight carry. If the broker's long
+# swap turns NEGATIVE the hold silently starts costing money (rate differential flipped:
+# BoJ hike / GBP-AUD-USD cut). Alert once when any of these flips negative, once on
+# recovery. Read-only; swaps update <= 1x/day so we poll hourly, not every cycle.
+SWAP_WATCH_SYMBOLS = ["GBPJPY.a", "AUDJPY.a", "USDJPY.a"]
+SWAP_CHECK_EVERY_S = 3600
+
 
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
@@ -79,6 +88,8 @@ class LivePortfolioEngine:
         self._tracked = None        # {ticket: snapshot} of open positions, for SL/TP-close detection
         self._rogue_alerted = set() # tickets already alarmed as NOT-ours (zombie EA / manual)
         self._feed_fail = {}        # window key -> consecutive refresh failures (feed outage alert)
+        self._swap_neg = {}         # watch symbol -> True once alerted its long swap went negative
+        self._swap_check_t = 0.0    # last swap poll (throttle: swaps update <= 1x/day)
         self._hb_path = config.PROJECT_ROOT / "logs" / "engine_heartbeat.txt"
         self._peak_path = config.PROJECT_ROOT / "logs" / "equity_peak.txt"
         # (symbol, tf) -> last DATA bar acted on (stale-signal dedupe). PERSISTED
@@ -456,6 +467,44 @@ class LivePortfolioEngine:
             self._dd_band = band
             alerts.drawdown(eq, self._peak_eq, dd, band)
 
+    def _check_swaps(self):
+        """Carry-flip watch (user request 2026-07-09; demo only). Once an hour, read each
+        SWAP_WATCH pair's overnight LONG swap. Alert once when it turns negative (a long
+        now PAYS to hold — the JPY-cross carry that funds our multi-month structure holds
+        has flipped against us) and once when it recovers. Best-effort: a read glitch is
+        logged at DEBUG and never crashes the loop or false-alarms."""
+        if self.mode != "demo" or self.c.mt5 is None:
+            return
+        now = time.time()
+        if (now - self._swap_check_t) < SWAP_CHECK_EVERY_S:
+            return
+        self._swap_check_t = now
+        try:
+            held = {p.symbol for p in self.c.our_positions(OUR_MAGICS) if p.type == 0}
+        except Exception:
+            held = set()
+        for sym in SWAP_WATCH_SYMBOLS:
+            try:
+                si = self.c.symbol_info(sym)   # translates canonical -> broker, ensures visible
+            except Exception:
+                self.log.debug("swap check: symbol_info(%s) failed", sym, exc_info=True)
+                continue
+            sl = getattr(si, "swap_long", None)
+            if sl is None:
+                continue
+            was_neg = self._swap_neg.get(sym, False)
+            is_neg = sl < 0
+            if is_neg and not was_neg:
+                holding = getattr(si, "name", sym) in held
+                self.log.error("SWAP negative on %s: long swap=%.2f (carry flipped)%s",
+                               sym, sl, " [HELD-LONG]" if holding else "")
+                alerts.swap_flip(self.mode, sym, sl, negative=True, holding=holding)
+                self._swap_neg[sym] = True
+            elif (not is_neg) and was_neg:
+                self.log.info("SWAP positive again on %s: long swap=%.2f", sym, sl)
+                alerts.swap_flip(self.mode, sym, sl, negative=False)
+                self._swap_neg[sym] = False
+
     # ── run modes ────────────────────────────────────────────────────────────────────
     def run_once(self):
         self.reconcile()
@@ -482,6 +531,7 @@ class LivePortfolioEngine:
                 self._check_rogue()         # zombie-EA / manual-position alarm
                 self.manage_timeouts()
                 self._check_drawdown()
+                self._check_swaps()         # carry-flip watch on the long JPY crosses (hourly)
                 self._check_algo_trading()  # alert if the Algo Trading button is off (before we act)
                 t = self._gate_bars()
                 if self.last_bar is None:

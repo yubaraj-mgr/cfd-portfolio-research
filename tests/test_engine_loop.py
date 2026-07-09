@@ -109,6 +109,8 @@ def _engine(client):
     e._feed_fail = {}
     e._algo_ok = True         # Algo Trading assumed enabled unless a test flips it
     e._algo_alert_t = 0.0
+    e._swap_neg = {}          # carry-flip watch state
+    e._swap_check_t = 0.0
     e._acted_path = None      # persistence is a no-op in loop tests (guarded best-effort)
     return e
 
@@ -434,3 +436,56 @@ def test_close_only_does_not_block_other_symbols(monkeypatch):
     assert [s["module"] for s in taken] == ["GBPJPY_BOS_Long"], "open symbol fires; close-only held"
     assert ("US500.a", "M15") not in eng._last_acted
     assert eng._last_acted.get(("GBPJPY.a", "H1")) == bar
+
+
+def test_check_swaps_alerts_on_carry_flip_and_recovers(monkeypatch):
+    """Carry-flip watch (user request 2026-07-09): a long-side JPY-cross whose overnight
+    LONG swap turns negative alerts ONCE (with holding context), is throttled within the
+    hour, never duplicates while still negative, pings once on recovery, and no-ops off
+    demo. A negative long swap = our multi-month structure longs now PAY to hold."""
+    from src.execution.portfolio_engine import SWAP_WATCH_SYMBOLS
+
+    class _SwapClient:
+        """canonical-symbol -> swap_long; `longs` = broker names we currently hold long."""
+        def __init__(self, swaps, longs=()):
+            self.mt5 = types.SimpleNamespace()
+            self._swaps, self._longs = swaps, set(longs)
+
+        def our_positions(self, magic_set):
+            m = next(iter(OUR_MAGICS))
+            return [_pos(1, s, m, ptype=0) for s in self._longs]
+
+        def symbol_info(self, sym):
+            return types.SimpleNamespace(name=sym.replace(".a", ""), swap_long=self._swaps[sym])
+
+    calls = []
+    monkeypatch.setattr(alerts, "swap_flip",
+                        lambda mode, sym, sl, **kw: (calls.append((sym, sl, kw)) or True))
+
+    pos = {s: 1.0 for s in SWAP_WATCH_SYMBOLS}
+    neg = {**pos, "GBPJPY.a": -3.0}
+
+    eng = _engine(_SwapClient(neg, longs=["GBPJPY"]))
+    eng._check_swaps()                                   # first sight: negative + held long
+    assert calls == [("GBPJPY.a", -3.0, {"negative": True, "holding": True})]
+    assert eng._swap_neg["GBPJPY.a"] is True
+
+    eng._check_swaps()                                   # within the hour -> throttled
+    assert len(calls) == 1
+
+    eng._swap_check_t = 0.0                              # force recheck; still negative
+    eng._check_swaps()
+    assert len(calls) == 1, "no duplicate while still negative"
+
+    eng._swap_check_t = 0.0                              # recovers to positive
+    eng.c = _SwapClient(pos, longs=[])
+    eng._check_swaps()
+    assert calls[-1] == ("GBPJPY.a", 1.0, {"negative": False})
+    assert eng._swap_neg["GBPJPY.a"] is False
+
+    before = len(calls)                                  # non-demo -> no-op
+    eng.mode = "live"
+    eng._swap_check_t = 0.0
+    eng.c = _SwapClient({s: -9.0 for s in SWAP_WATCH_SYMBOLS})
+    eng._check_swaps()
+    assert len(calls) == before
