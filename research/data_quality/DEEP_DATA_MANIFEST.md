@@ -30,6 +30,8 @@ zero-range bars, sustained through the end of the file.
 | USTEC.a_M15.csv | dukascopy | M15 | 2015-01-02..2026-06-26 | 2024 | HOLE 2023(54bd) |
 | XAUUSD.a_Daily.csv | dukascopy | D | 2004-06-11..2026-06-26 | 2004 | CLEAN |
 | XAUUSD.a_H1.csv | dukascopy | H1 | 2004-06-11..2026-06-26 | 2004 | CLEAN |
+| XAUUSD.a_M1.csv | dukascopy | M1 | 2004-06-11..2026-06-05 | 2009 | SYNTH 2004(50.7%),2005(56.8%),2006(45.7%),2007(20.8%),2008(8.5%) |
+| XAUUSD.a_M5.csv | dukascopy | M5 | 2004-06-11..2026-06-05 | 2007 | SYNTH 2004(26.3%),2005(27.0%),2006(15.1%) |
 | GER40_D1.csv | ibs | D | 2025-10-03..2026-07-03 | 2025 | CLEAN |
 | JPN225_D1.csv | ibs | D | 2020-08-19..2026-07-03 | 2020 | CLEAN |
 | UK100_D1.csv | ibs | D | 2014-05-30..2026-07-03 | 2014 | CLEAN |

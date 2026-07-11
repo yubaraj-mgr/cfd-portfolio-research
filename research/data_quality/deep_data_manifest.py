@@ -30,13 +30,17 @@ DIRS = [ROOT / "research" / "dukascopy" / "data",
         ROOT / "research" / "breadth" / "data"]
 OUT = ROOT / "research" / "data_quality"
 
-EXPECT_BARS = {"M15": 40, "H1": 12, "H4": 4, "D": 1}  # min median bars/day to count as genuine
+EXPECT_BARS = {"M1": 1000, "M5": 200, "M15": 40, "H1": 12, "H4": 4, "D": 1}  # min median bars/day to count as genuine
 
 
 def tf_of(name):
     n = name.upper()
-    if "M15" in n:
+    if "M15" in n:  # check M15 before M1 (M1 is a substring of M15)
         return "M15"
+    if "M5" in n:
+        return "M5"
+    if "M1" in n:
+        return "M1"
     if "H4" in n:
         return "H4"
     if "H1" in n:
@@ -45,7 +49,15 @@ def tf_of(name):
 
 
 def scan(path):
-    df = pd.read_csv(path, sep=None, engine="python")
+    # sep-detect from the header then use the fast C engine (sep=None forces the
+    # ~10x slower python engine, impractical on the 458 MB M1 file); fall back if it chokes.
+    with open(path, "r", encoding="utf-8", errors="replace") as fh:
+        head = fh.readline()
+    sep = "\t" if "\t" in head else ","
+    try:
+        df = pd.read_csv(path, sep=sep, engine="c")
+    except Exception:
+        df = pd.read_csv(path, sep=None, engine="python")
     df.columns = [c.strip("<>").lower() for c in df.columns]
     if "dt" in df.columns:
         df["dt"] = pd.to_datetime(df["dt"])

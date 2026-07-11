@@ -1,0 +1,33 @@
+XAUUSD.a_M1.csv + XAUUSD.a_M5.csv — Dukascopy intraday gold, added 2026-07-11.
+
+SOURCE: Dukascopy MT5 History-Center export (tab-separated MT5 bars format,
+headers <DATE><TIME><OPEN><HIGH><LOW><CLOSE><TICKVOL><VOL><SPREAD>). Copied from
+the user's OneDrive Desktop on 2026-07-11. Original filenames:
+  XAUUSD_M1_200406110718_202606051123.csv  -> XAUUSD.a_M1.csv  (458 MB, 6,950,316 rows)
+  XAUUSD_M5_200406110715_202606051120.csv  -> XAUUSD.a_M5.csv  ( 98 MB, 1,475,364 rows)
+
+TRUE SPAN: 2004-06-11 .. 2026-06-05 for BOTH. Dukascopy gold does NOT go back to
+2000 (majors like EURUSD/USDCHF do; gold's first tick is 2004-06-11) — this matches
+XAUUSD.a_H1/_Daily exactly. NOTE the end is 2026-06-05, ~3 weeks short of the
+H1/Daily files (2026-06-26).
+
+CLEAN WINDOWS (deep_data_manifest.py, 2026-07-11):
+  M5: clean_from 2007  (SYNTH 2004 26.3% / 2005 27.0% / 2006 15.1% zero-range bars)
+  M1: clean_from 2009  (SYNTH 2004 50.7% / 2005 56.8% / 2006 45.7% / 2007 20.8% /
+                        2008 8.5% — early gold M1 is largely single-tick placeholder bars)
+  -> Do NOT run an M1 study before 2009 or an M5 study before 2007 without an
+     explicit note. The early years are half-synthetic, not real intraday prints.
+
+LOADING: pbf._read_csv() reads these directly (auto-detects the tab sep + strips the
+<> headers; the extra <VOL> column is ignored, TICKVOL/SPREAD map correctly). But
+_read_csv forces sep=None -> the slow python engine; on the 458 MB M1 file prefer
+    pd.read_csv(path, sep="\t", engine="c")
+There is NO pbf.load_m1/load_m5 yet — add one pointing here if a study needs it.
+
+GIT: *.csv is globally .gitignored (line 27) and these are not whitelisted, so —
+like every other deep CSV here — they are NOT committed. Correct; they are 556 MB.
+
+DESK NOTE: this does NOT reopen gold lower-timeframe. That family is REJECTED
+(memory: gold-lower-timeframe-rejected) on COST, not on data availability — the
+0.19 spread + tight stops eat the edge, and M1/M5 make that strictly worse. The
+data is here only to DOCUMENT the null at the finest resolution if we ever want to.

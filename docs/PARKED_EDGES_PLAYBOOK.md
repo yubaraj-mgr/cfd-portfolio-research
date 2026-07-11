@@ -116,3 +116,14 @@ fixes a small edge (the 5 R/yr materiality floor applies at any account size).
 **And the reverse warning:** capital eventually works AGAINST part of the live book —
 the ORB modules saturate around **~$250K equity** (broker vol_max caps,
 `research/broker_reality/`). Above that, the book needs re-planning, not just scaling.
+
+## SRB slow-gold-break (2026-07-11) — parked next to Door 1
+LuxAlgo S/R-breaks exact replica, gold H1: pivot(15,15) close-cross LONG, RR7, 1.25xATR,
+~1mo hold, NO volume gate. Deep 2004-26: n=1328, avgR +0.28, PF 1.30, +372R, maxDD -59R.
+Same animal as Door 1 (slow gold trend; drought 2013-17 +68R vs book gold -230R — driver
+= the single 2016 episode; bleeds 2018-22 -32R while book gold earns). Portfolio @0.25
+beats gold-scale control (ret/DD 18.90 vs 18.05), ex-recency robust, 2x-cost PASS,
+param plateau, DSR 0.508 hairline. NOT deployed: waiver protocol (no pre-registered why
++ 2018-22 qualifying veto). UN-PARK: (1) pre-registered multi-speed gold-trend family
+study, (2) real-spread headless tester, (3) a second independent drought episode.
+Full record: research/sr_break_gold/FINDINGS.md. Memory: srb-slow-gold-break-park.

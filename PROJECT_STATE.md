@@ -1,5 +1,46 @@
 # PROJECT STATE
 
+## IN FLIGHT (2026-07-11): SRB gold candidate — full gauntlet running
+LuxAlgo "S/R-breaks" EXACT replica on gold: pivot(15,15) close-cross break LONG, RR7,
+1.25xATR stop, ~1mo hold, NO volume gate ("SRB L rr7 vol-OFF"). research/sr_break_gold/
+(sr_break_gold.py = pre-registered 8-config grid; one_v_one.py; deep_dive_voloff.py;
+gauntlet_srb.py RUNNING).
+- Grid verdict was COSTUME (all 4 longs fail redundancy: 60-63% overlap, corr to +0.44);
+  vol GATE = forward-destroyer (fw +9R gated vs +115R ungated) -> entry-filter reconfirm.
+- BUT user liked vol-OFF rr7 (n=1328, avgR +0.28, PF 1.30, fwd +115R) -> deep dive:
+  money-split 89% of P&L on book-gold days, YET **drought 2013-17 = +68R while book gold
+  did -230R**, and portfolio-impact PASSES pre-registered seat rules at w=0.10/0.25/0.50
+  (ret/DD 16.81 -> 17.72/18.90/19.38, beats gold-scale control 17.32/18.05/19.06).
+- Gauntlet pieces in flight: DSR vs 8-config grid; 2x cost stress (PARK-only if solo
+  fail); neighborhood pivots 10/10 & 20/20 (plateau check); regime window 2018-22
+  (candidate -32R over 5yr — veto CANDIDATE, but check book's own gold modules same
+  window for consistency); ex-recency (<2024) portfolio re-test.
+- NEXT: read gauntlet output -> verdict (SEAT -> full add-module process / PARK / KILL).
+  If seat: deploy decision is USER's, mini-style 0.25%, demo first.
+
+## Session context (2026-07-11, this session)
+- Gold M1/M5 Dukascopy files added from user desktop -> research/dukascopy/data/
+  (M1 clean 2009+, M5 clean 2007+, start 2004-06-11 NOT 2000). PROVENANCE file written,
+  DEEP_DATA_MANIFEST regenerated (tf_of now knows M1/M5; fast C-engine read).
+- research/sessions/: tz_probe.py (server clock = GMT+2/+3 NY-DST-aligned, VERIFIED),
+  session_box.py (LuxAlgo sessions on verified clock), gold_intraday_reject.py
+  (M5 0/8, M1 0/4 = gold lower-TF reconfirmed at finest res; cost tax M5 +0.154 ->
+  M1 +0.294 R/trade), live_book_session_audit.py + module_winloss_by_session.py
+  (book earns best Asia entries; NY first-3h good, NY lunch dead; NOT stable era-to-era
+  -> map not dial). FINDINGS.md in dir.
+- research/macd_hunt/: pre-registered MACD(12,26,9) family test = 9/28 survive holdout,
+  ALL fail redundancy (71-87% overlap) = momentum costume. Memory: macd-family-null.
+- MT5 cosmetics: SessionBox.mq5 indicator (tools/mt5_visual/ + compiled into live
+  terminal F762...; 0 errors), injected into MQL5/Profiles/Templates/default.tpl
+  (backup default_before_sessionbox.tpl) -> session boxes auto-load on new charts.
+- Script-vetting session: SMC/squeeze/SuperTrend/VIX-Fix/WaveTrend/S&R-breaks all
+  bucketed with receipts (see memory).
+- UNCOMMITTED: everything above + tools/live_status.py + .claude/skills/live-status/
+  + research/ny_session/ from 07-09. User has NOT said commit. Engine live + healthy.
+
+
+---- (previous state below) ----
+
 ## ✅ DONE (2026-07-05): PROP-FIRM FEASIBILITY — VERDICT in research/prop_firm/FINDINGS.md
 Gold-core x scale 0.20 on FTMO $100K 2-Step SWING: ~98% funded (audit-corrected),
 ~550d median, E ~$27-28K per EUR540; drought starts = STALL (0% at 0.20) -> a
