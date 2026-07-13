@@ -1,0 +1,14 @@
+AQR FX VAL: 1979-01 .. 2025-01  n=553
+common sample vs book: 2000-01 .. 2025-01  n=300
+==============================================================================
+GATE A drought 2013-17: cumulative +3.60%  (sum +4.34%, n=60)  -> PASS
+per-year VAL %: 2010:-4.7  2011:-2.6  2012:+6.9  2013:+2.1  2014:-8.8  2015:-0.3  2016:+7.8  2017:+3.5  2018:-2.8  2019:-1.5  2020:+3.9  2021:+3.4  2022:-4.6  2023:-6.4  2024:-6.0  2025:+0.8
+GATE B corr(VAL, book) full common sample: +0.009  -> FAIL
+INFO corr in drought window: +0.173  (n=60)
+INFO corr in book's worst-decile months: +0.022  | VAL avg in those months: -0.45%/mo (n=30)
+INFO VAL full 1980-2026: ann.ret +2.38%  Sharpe +0.32  (gross)
+INFO VAL post-2011: ann.ret -0.09%  Sharpe -0.01  (gross)
+INFO VAL 2018-2026: ann.ret -1.74%  Sharpe -0.28  (gross)
+INFO corr(VAL, AQR FX MOM) full: -0.437 (the published-style number, for reference)
+==============================================================================
+VERDICT: GATE FAIL -> FX-value thread CLOSED for this book (receipt above; standalone modern record already net-negative per Fan 2025).

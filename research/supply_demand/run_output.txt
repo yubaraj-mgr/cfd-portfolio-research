@@ -1,0 +1,24 @@
+====================================================================================================
+STUDY 1: Supply/Demand BASING zones, XAUUSD H1 deep (pre-registered)
+  B     K   M     D   rr  dir      n    avgR     PF     sumR  holdout
+  [3,1.0,5,2.0] events=2046  long-touches=622 short-touches=605
+  3   1.0   5   2.0    3    L    609  -0.081   0.90    -49.2  FAIL
+  3   1.0   5   2.0    5    L    602  -0.079   0.92    -47.5  FAIL
+  3   1.0   5   2.0    7    L    595  -0.070   0.93    -41.4  FAIL
+  3   1.0   5   2.0    3    S    581  -0.333   0.66   -193.4  FAIL
+  3   1.0   5   2.0    5    S    571  -0.306   0.71   -175.0  FAIL
+  3   1.0   5   2.0    7    S    568  -0.314   0.72   -178.6  FAIL
+  [5,0.75,5,2.5] events=29  long-touches=10 short-touches=9
+  [5,1.0,8,3.0] events=469  long-touches=131 short-touches=129
+  5   1.0   8   3.0    3    L    129  -0.029   0.97     -3.7  MINSAMPLE
+  5   1.0   8   3.0    5    L    129  +0.050   1.05     +6.5  MINSAMPLE
+  5   1.0   8   3.0    7    L    129  -0.006   0.99     -0.8  MINSAMPLE
+  5   1.0   8   3.0    3    S    125  -0.027   0.97     -3.3  MINSAMPLE
+  5   1.0   8   3.0    5    S    125  -0.212   0.80    -26.5  MINSAMPLE
+  5   1.0   8   3.0    7    S    125  -0.261   0.76    -32.7  MINSAMPLE
+
+=== 0/12 configs clear the holdout ===
+
+-> NULL at the holdout. No survivor to gate.
+
+wrote grid_summary.csv

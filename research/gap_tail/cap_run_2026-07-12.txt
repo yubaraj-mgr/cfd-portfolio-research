@@ -1,0 +1,89 @@
+=== PART 1: per-symbol gap stats (weekend) ===
+     sym   bars               first                last  data_holes  weekend_gaps  session_gaps  wkn_abs_p50_pct  wkn_abs_p99_pct  wkn_abs_max_pct
+AUDJPY.a 156811 2000-01-03 01:00:00 2026-06-26 23:00:00           4          1315            56           0.1310            1.189            5.778
+GBPJPY.a 158203 2000-01-03 01:00:00 2026-06-26 23:00:00           1          1329            58           0.1078            1.190            3.267
+USDJPY.a 164535 2000-01-03 01:00:00 2026-07-06 14:00:00           0          1383            66           0.0775            0.846            1.835
+EURUSD.a 145856 2000-01-03 01:00:00 2026-06-26 23:00:00           2          1225            43           0.0665            0.800            1.660
+USDCHF.a 151880 2000-01-03 01:00:00 2026-06-26 23:00:00           1          1277            59           0.0795            0.696            3.306
+XAUUSD.a 128282 2004-06-11 08:00:00 2026-06-26 23:00:00           0          1150          4578           0.1008            1.535            2.756
+ US500.a  74079 2011-09-19 08:00:00 2026-06-26 23:00:00           1           797          2959           0.0955            1.580            2.978
+ USTEC.a  72188 2011-09-19 15:00:00 2026-06-26 23:00:00           2           804          2770           0.1292            1.932            4.860
+BTCUSD.a  27420 2021-05-19 00:00:00 2026-06-27 19:00:00           0           321           435           0.0062            1.394            4.383
+     WTI  85653 2011-09-23 10:00:00 2026-06-26 23:00:00           2           880          2239           0.1053            6.306           35.254
+
+Ledger: 12,051 live-module trades  2000-06-06 19:00:00 -> 2026-07-01 22:00:00
+Uncapped book return (sum risk% x r_net): 872.8 %-pts additive
+Gap queries priced against the book: 36,708 (weekend 9,490, session 11,008, intrabar>=0.05% 16,210)
+  cap= none: peak gross   57.5x  binds      0  total    872.8 %-pts  addDD    58.5 %-pts
+  cap=  60x: peak gross   57.5x  binds      0  total    872.8 %-pts  addDD    58.5 %-pts
+  cap=  40x: peak gross   40.0x  binds      7  total    874.1 %-pts  addDD    58.5 %-pts
+  cap=  20x: peak gross   20.0x  binds    142  total    811.1 %-pts  addDD    58.5 %-pts
+  cap=  10x: peak gross   10.0x  binds  1,027  total    467.6 %-pts  addDD    55.5 %-pts
+  cap=   5x: peak gross    5.0x  binds  3,010  total    -53.3 %-pts  addDD   143.7 %-pts
+
+Peak concurrent gross notional/equity (deep ledger, live modules): 57.5x at 2020-02-17T19:00:00.000000
+Peak per-symbol |net| exposure (x equity):
+  USDJPY.a     35.0x
+  US500.a      34.3x
+  EURUSD.a     20.7x
+  AUDJPY.a     13.2x
+  XAUUSD.a     10.9x
+
+=== PART 3: worst 20 stacked-gap events (% of equity, RISK_SCALE=1.0) ===
+             t_open     typ  n_syms gross_at_gap pnl_uncapped pnl_cap60 pnl_cap40 pnl_cap20 pnl_cap10 pnl_cap5
+2016-06-24 08:00:00 session       2         5.32       -25.34    -25.34    -25.34    -25.34    -25.34   -23.84
+2019-05-06 00:00:00 weekend       8         6.09        -8.34     -8.34     -8.34     -8.34     -8.34    -6.86
+2016-01-04 00:00:00 weekend       8         7.21        -7.86     -7.86     -7.86     -7.86     -7.86    -5.45
+2010-11-15 00:00:00 weekend       6         2.52        -6.94     -6.94     -6.94     -6.94     -6.86    -6.31
+2015-11-27 09:00:00 session       2        17.56        -6.92     -6.92     -6.92     -6.23     -2.69    -1.02
+2026-05-25 00:00:00 weekend       8        23.06        -6.66     -6.66     -6.66     -4.26     -1.73    -0.66
+2020-02-18 01:00:00 session       3        45.70        -5.96     -5.96     -4.07     -2.78     -1.80    -0.94
+2017-04-24 00:00:00 weekend       8         3.67        -4.55     -4.55     -4.55     -4.55     -4.54    -3.97
+2022-09-03 00:00:00 weekend       9        10.60        -3.70     -3.70     -3.70     -3.70     -3.49    -1.47
+2016-11-28 00:00:00 weekend       8        19.49        -3.48     -3.48     -3.48     -3.41     -1.62    -0.73
+2025-05-19 00:00:00 weekend       8         4.86        -3.35     -3.35     -3.35     -3.35     -3.35    -3.35
+2010-10-08 01:00:00 session       1         4.67        -3.19     -3.19     -3.19     -3.19     -2.91    -2.17
+2015-08-11 08:00:00 session       2        10.47        -3.12     -3.12     -3.12     -3.12     -2.98    -1.49
+2020-03-30 00:00:00 weekend       6         1.99        -2.91     -2.91     -2.91     -2.91     -2.91    -2.91
+2014-01-01 23:00:00 session       4         6.28        -2.90     -2.90     -2.90     -2.90     -2.90    -1.65
+2005-12-01 01:00:00 session       1         2.03        -2.85     -2.85     -2.85     -2.85     -1.94    -1.43
+2007-04-09 00:00:00 weekend       6        14.58        -2.82     -2.82     -2.82     -2.82     -2.00    -1.18
+2016-12-05 00:00:00 weekend       8         5.59        -2.66     -2.66     -2.66     -2.66     -2.16    -1.01
+2017-09-11 00:00:00 weekend       8         7.10        -2.64     -2.64     -2.64     -2.64     -1.63    -0.45
+2011-08-01 00:00:00 weekend       6         3.26        -2.43     -2.43     -2.43     -2.43     -2.43    -2.43
+
+Top contributors of the worst 5:
+  2016-06-24 08:00 (session )  -25.34%  US500.a:+5.3x*-4.77%=-25.34%; USTEC.a:+0.0x*-4.74%=-0.00%
+  2019-05-06 00:00 (weekend )   -8.34%  US500.a:+6.1x*-1.37%=-8.34%; USDJPY.a:+0.0x*-0.46%=-0.00%; AUDJPY.a:-0.0x*-1.19%=+0.00%; EURUSD.a:-0.0x*-0.28%=+0.00%
+  2016-01-04 00:00 (weekend )   -7.86%  US500.a:+5.0x*-1.62%=-8.03%; EURUSD.a:+2.2x*+0.08%=+0.18%; XAUUSD.a:-0.0x*+0.37%=-0.00%; AUDJPY.a:-0.0x*-0.12%=+0.00%
+  2010-11-15 00:00 (weekend )   -6.94%  XAUUSD.a:+2.5x*-2.76%=-6.94%; AUDJPY.a:-0.0x*+0.22%=-0.00%; EURUSD.a:+0.0x*-0.05%=-0.00%; USDJPY.a:+0.0x*-0.03%=-0.00%
+  2015-11-27 09:00 (session )   -6.92%  US500.a:+17.6x*-0.39%=-6.92%; USTEC.a:+0.0x*-0.49%=-0.00%
+
+=== Distribution of stacked WEEKEND event P&L (% equity) ===
+  pnl_uncapped  : n=1360  worst    -8.34%  p99.9(loss)   7.53%  p99   2.10%  p95   0.70%  median +0.000%  best   +4.78%
+  pnl_cap60     : n=1360  worst    -8.34%  p99.9(loss)   7.53%  p99   2.10%  p95   0.70%  median +0.000%  best   +4.78%
+  pnl_cap40     : n=1360  worst    -8.34%  p99.9(loss)   7.53%  p99   2.10%  p95   0.70%  median +0.000%  best   +4.78%
+  pnl_cap20     : n=1360  worst    -8.34%  p99.9(loss)   7.53%  p99   2.09%  p95   0.70%  median +0.000%  best   +4.78%
+  pnl_cap10     : n=1360  worst    -8.34%  p99.9(loss)   7.50%  p99   1.83%  p95   0.61%  median +0.000%  best   +4.78%
+  pnl_cap5      : n=1360  worst    -6.86%  p99.9(loss)   6.00%  p99   1.45%  p95   0.45%  median +0.000%  best   +4.71%
+  ALL events (n=21782): worst -25.34%  p99.9(loss) 2.10%  p99(loss) 0.54%
+
+=== PART 4: exposure-cap scan (scale ALL open positions when gross > cap) ===
+ cap  peak_gross_x  worst_event_pct  p99_weekend_loss_pct  total_return_pts  return_kept_pct  additive_maxDD_pts  cap_bind_events
+none          57.5           -25.34                  2.10             872.8            100.0                58.5                0
+ 60x          57.5           -25.34                  2.10             872.8            100.0                58.5                0
+ 40x          40.0           -25.34                  2.10             874.1            100.2                58.5                7
+ 20x          20.0           -25.34                  2.09             811.1             92.9                58.5              142
+ 10x          10.0           -25.34                  1.83             467.6             53.6                55.5             1027
+  5x           5.0           -23.84                  1.45             -53.3             -6.1               143.7             3010
+
+Gross notional/equity held over weekends: median 0.5x  p90 6.2x  p99 15.1x  max 23.1x
+
+=== Caveat: standing sleeve exposure NOT in the deep ledger ===
+  EQ_Friday_Long US500.a: notional/equity median 2.4x  p90 4.6x   (held over EVERY weekend it fires)
+  EQ_Friday_Long USTEC.a: notional/equity median 1.8x  p90 3.5x   (held over EVERY weekend it fires)
+  Carry_Long AUDJPY.a: notional/equity median 0.05x (held continuously while calm)
+  Carry_Long GBPJPY.a: notional/equity median 0.06x (held continuously while calm)
+  Carry_Long USDCHF.a: notional/equity median 0.07x (held continuously while calm)
+
+Done. CSVs in research/gap_tail/out/

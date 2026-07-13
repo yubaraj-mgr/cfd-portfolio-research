@@ -1,6 +1,12 @@
 # LuxAlgo "S/R Levels with Breaks" — EXACT replica on XAUUSD (2026-07-11)
 # FINAL STATUS: grid = costume/closed; ONE config (L rr7 vol-OFF) promoted by the user,
-# deep-dived + full gauntlet -> **PARKED next to gold Door 1** (see bottom sections).
+# deep-dived + full gauntlet -> PARKED next to gold Door 1 (see bottom sections).
+# UPDATE (2026-07-11, later same day): PARK CONVERTED TO **KILL** by the registered
+# un-park test — the pre-registered multi-speed gold family study
+# (research/gold_multispeed/FINDINGS.md): clean Donchian slow axis has 0/5 drought
+# payers (alternation INVERTED — slow gold = book-gold beta); the +68R drought below is
+# a pivot-indicator artifact of the single 2016 episode. Slow-gold standalone family
+# CLOSED.
 
 Pre-registered (spec + kill lines in sr_break_gold.py BEFORE the run). Faithful port:
 pivot(15,15) strict-unique extreme, +15 confirm +1 Pine offset, fixnan hold, close-cross

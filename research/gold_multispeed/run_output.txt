@@ -1,0 +1,41 @@
+========================================================================================================
+MULTI-SPEED GOLD FAMILY (pre-registered + audited, PREREG.md) - PRIMARY axis: Donchian N-bar-high longs
+       cfg  ~days      n    avgR     PF     sumR  trainAvg  2013-17  drExBst  2018-22  holdout
+      N=24    1.0   1986  +0.183   1.20   +364.0    +0.129    -59.7    -73.4    +57.8  PASS
+      N=55    2.4   1403  +0.188   1.20   +263.9    +0.092    +13.5     -7.8    +24.8  PASS
+     N=120    5.2   1015  +0.262   1.29   +266.2    +0.157     -8.9    -18.8    +41.0  PASS
+     N=240   10.4    769  +0.299   1.33   +229.8    +0.186     -4.2    -22.7    +67.8  PASS
+     N=360   15.7    610  +0.395   1.44   +240.9    +0.235    -12.8    -16.4    +77.1  PASS
+     N=480   20.9    547  +0.356   1.39   +194.9    +0.194    -21.9    -25.0    +60.5  PASS
+     N=720   31.3    466  +0.441   1.49   +205.3    +0.272     -5.3    -11.6    +73.5  PASS
+    N=1320   57.4    388  +0.330   1.36   +128.2    +0.099     -7.7    -17.7    +31.7  PASS
+--------------------------------------------------------------------------------------------------------
+SECONDARY axis: pivot(k,k) close-cross longs, vol-OFF (confirmation only, never the rep)
+     piv10          1679  +0.197   1.21   +330.3    +0.080    +33.4    -19.5    +26.6  PASS
+     piv15          1328  +0.280   1.30   +372.3    +0.156    +68.1    +12.9    -32.2  PASS
+     piv20          1152  +0.304   1.33   +350.7    +0.177    +60.7    +18.9    -15.2  PASS
+     piv30           906  +0.321   1.35   +291.1    +0.192    +44.8     +4.6    -27.0  PASS
+     piv40           797  +0.341   1.38   +272.1    +0.249    +21.5     -6.7     +5.1  PASS
+========================================================================================================
+slow region eligible: [240, 360, 480, 720, 1320]  excluded(minsample): []  (need >=4 for P1/P2)
+P1 family survival : PASS  (5/5 eligible slow members survive holdout)
+P2 drought payers  : FAIL  (0/5 qualify: 2013-17 >= +10R AND ex-best-year > -5R; book gold = -230R)
+P3 plateau         : PASS  (all-5 sums ['+230', '+241', '+195', '+205', '+128'], best/median(elig) = 1.17)
+REP (median-N slow survivor): N=480
+P6 REP waiver bound: FAIL  (rep drought -21.9R / exBest -25.0R qual=False; 2018-22 +60.5R vs floor -60R and 3x cap -66R)
+P5 DSR             : PASS  (rep SR 0.1153 | bench 0.0915 | DSR 0.730 | 24 trials, sr_std over 21 measured)
+P4 seat @0.25      : FAIL  full: book 16.81 | +rep 17.09 | control(x0.115) 17.47 -> FAIL   ex-2024: book 9.70 | +rep 9.77 | control(x0.114) 9.98 -> FAIL
+2x cost (rep)      : PASS  avgR +0.226 (was +0.356)  sum +124R
+INFO rep per-year sumR:
+  2004:-7  2005:+18  2006:+7  2007:-9  2008:+1  2009:+21  2010:-9  2011:+23  2012:+4  2013:+1  2014:-13  2015:+3  2016:+3  2017:-16  2018:-9  2019:+37  2020:+37  2021:-1  2022:-3  2023:+4  2024:+16  2025:+71  2026:+18
+INFO rep vs book gold: entry-day overlap 63%  monthly-R corr +0.489 (expected HIGH; P4-vs-control is the arbiter)
+INFO slow-member pairwise entry-day overlap % (row-day base):
+            N240    N360    N480    N720   N1320
+    N240     100      75      67      55      45
+    N360      93     100      86      70      57
+    N480      93      96     100      80      65
+    N720      91      93      94     100      78
+   N1320      89      91      92      93     100
+========================================================================================================
+VERDICT: untestable=False P1=True P2=False P3=True P4=False P5=True P6=False 2x=True
+-> THESIS FALSE -> family CLOSED; srb-slow-gold-break-park -> KILL; door1-gate-park UNCHANGED (annotated only, stays on its own n=2 condition)

@@ -1,0 +1,28 @@
+====================================================================================================
+STUDY 2: Break-and-retest CONFIRMATION filter vs immediate-entry baseline, gold H1 deep
+   N        variant    W      n    avgR     PF     sumR  holdout   pass-rate
+  55      immediate   --   1403  +0.188   1.20   +263.9  PASS   (baseline, 3098 breakouts)
+  55 retest-confirm    5   1037  -0.022   0.98    -22.6  FAIL   58% of breakouts retested
+  55 retest-confirm   10   1119  +0.058   1.06    +64.6  FAIL   66% of breakouts retested
+  55 retest-confirm   20   1193  +0.042   1.04    +49.7  FAIL   73% of breakouts retested
+ 120      immediate   --   1015  +0.262   1.29   +266.2  PASS   (baseline, 2225 breakouts)
+ 120 retest-confirm    5    739  +0.062   1.07    +45.7  FAIL   58% of breakouts retested
+ 120 retest-confirm   10    792  +0.101   1.11    +79.9  FAIL   66% of breakouts retested
+ 120 retest-confirm   20    849  +0.084   1.09    +71.7  PASS   73% of breakouts retested
+ 240      immediate   --    769  +0.299   1.33   +229.8  PASS   (baseline, 1701 breakouts)
+ 240 retest-confirm    5    575  -0.023   0.98    -13.2  FAIL   58% of breakouts retested
+ 240 retest-confirm   10    619  +0.074   1.08    +46.1  FAIL   66% of breakouts retested
+ 240 retest-confirm   20    674  +0.072   1.08    +48.6  FAIL   74% of breakouts retested
+
+=== DECISIVE COMPARISON: does confirmation beat the unconditional baseline? ===
+  N=55 W=5: retest avgR -0.022 vs baseline +0.188  (delta -0.210)  worse
+  N=55 W=10: retest avgR +0.058 vs baseline +0.188  (delta -0.130)  worse
+  N=55 W=20: retest avgR +0.042 vs baseline +0.188  (delta -0.146)  worse
+  N=120 W=5: retest avgR +0.062 vs baseline +0.262  (delta -0.200)  worse
+  N=120 W=10: retest avgR +0.101 vs baseline +0.262  (delta -0.161)  worse
+  N=120 W=20: retest avgR +0.084 vs baseline +0.262  (delta -0.178)  worse
+  N=240 W=5: retest avgR -0.023 vs baseline +0.299  (delta -0.322)  worse
+  N=240 W=10: retest avgR +0.074 vs baseline +0.299  (delta -0.224)  worse
+  N=240 W=20: retest avgR +0.072 vs baseline +0.299  (delta -0.227)  worse
+
+wrote grid_summary.csv

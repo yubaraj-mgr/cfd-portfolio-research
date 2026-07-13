@@ -10,6 +10,7 @@ Only durable rules are kept. Source notes cite the research files reviewed:
 - **[F6]** Market Regimes: Overview (the 6-state framework + regime-based testing/construction)
 - **[F7]** Detecting When a Trading Edge Is Dying (edge-death detection stack + decay governance)
 - **[F8]** Trading Strategy Graveyard (literature survey — how/why strategy families die; validation + 2 framework adds)
+- **[F9]** Edge-Improvement Frontier (2026-07-12 adversarially-verified deep research: 21 sources, 25 claims 3-vote verified — 2 test candidates, 2 harvest levers, rest = independent confirmation of our nulls)
 
 > F3 and F4 added little unique value for this project (see end of file). **F6 is high-value and fully integrated** (new "Market Regimes" + "Regime-Based Portfolio Testing & Construction" sections) — it is the framework behind `docs/REGIME_SURVIVAL_AUDIT.md` and independently validates our edge-concentration finding. **F7 is high-value and fully integrated** (new "Edge-Death Detection & Live Decay Governance" section) — it is the academic/practitioner backing for the calibrated gates, the watch bot (`tools/watch_bot.py`), and the "watch, don't panic-cut" handling of live module bleeds.
 
@@ -308,6 +309,107 @@ Only the ones that actually change the implementation:
 - **Risk per trade and any portfolio-level exposure caps?**
 
 *Source notes: F1 (first-test design), F2 (conditional-data gates).*
+
+---
+
+## Edge-Improvement Frontier [F9] — deep research 2026-07-12
+
+Adversarially verified (each claim 3-vote refuter panel; 21 confirmed / 4 refuted).
+Headline: **the frontier is thin and the falsify-first posture is empirically correct** —
+most of the verified literature independently confirms this desk's own nulls.
+
+**Independent confirmations of our nulls (do not re-litigate):**
+- Trend droughts are STRUCTURAL: even 67 markets / 4 asset classes, 1880-2016, took ~25%
+  drawdowns over extended trendless stretches (Hurst/Ooi/Pedersen). Lagging every regime
+  indicator by one month (to make it tradeable) destroys the timing signal — 137-year
+  confirmation of our drought-dial/regime-switching nulls. Convexity = "a bonus feature,
+  albeit weak."
+- Drought mechanism is contested: high cross-market correlation (Hurst; the 2008-14 corr
+  spike overlaps our 2013-17 drought) vs small move magnitudes (Babu et al. 2020 — 2022
+  trended fine despite high corr). Open which fits our window; neither is tradeable.
+- Multi-speed/lookback-barbell diversification claims REFUTED in verification (1-2 each)
+  — matches our 2026-07-11 multi-speed gold kill.
+- **Anomaly-mining EV ≈ 0 (calibration numbers for the gauntlet):** ~65% of 447+ published
+  anomalies fail replication at tradeable size (Hou/Xue/Zhang RFS 2020); survivors decay
+  26% OOS / 58% post-publication, ~32pp = crowding (McLean & Pontiff JF 2016); the AVERAGE
+  published anomaly nets ~4 bps/month after effective spreads, best ~10 bps (Chen & Velikov
+  JFQA 2023). RULE: haircut any literature-sourced edge 26-58% BEFORE cost-testing it.
+- Carry is real across 7 asset classes (Koijen et al. JFE 2018) but is NOT a crash hedge —
+  all-asset carry losses coincide with global recessions. Our carry sleeve = complement for
+  NON-recessionary droughts (2013-17 type) only. "Expand carry beyond FX at retail" REFUTED
+  0-3 (the swap-markup wall — matches our CFD commodity-carry null).
+- Overnight equity anomaly (100% of momentum profits accrue overnight) real but needs
+  single-stock close/open round-trips — structurally inaccessible on CFDs. Do not proxy.
+- Prop-firm capital structures: ZERO verified published evidence beyond our in-house study.
+
+**Test candidates (hypotheses for the gauntlet — nothing here is validated net of OUR costs):**
+1. **FX VALUE (ranked #1)** — 5yr PPP/real-exchange-rate deviation, G10 pairs, monthly
+   rebalance. The ONLY edge family with documented structural NEGATIVE correlation to
+   momentum (avg -0.49 in every asset class; -0.42 in FX; 50/50 value/momentum combo gross
+   Sharpe 1.45 — Asness/Moskowitz/Pedersen JF 2013; AQR maintains a public updated dataset).
+   Honest haircuts: gross-of-cost, sample ends 2011, FX spread-portfolio t=1.89, decay →
+   expect ~0.2 net Sharpe standalone; the seat case is the ANTI-CORRELATION, not the return.
+   DECISIVE pre-test: published corr is vs cross-sectional 12-1 momentum — must re-measure
+   against THIS book's time-series R stream before believing the complement story.
+
+   **UPDATE 2026-07-12 — VERIFIED BUILD SHEET + modern verdict (2nd deep-research run,
+   101 agents, every claim 3-vote verified; primary texts read verbatim):**
+   - *Recipe (AMP 2013, JF, p.937):* value = NEGATIVE 5-yr change in PPP =
+     log(avg spot 4.5-5.5y ago / spot today) − relative CPI change over the window. The
+     postprint gives an equivalent PRICE-ONLY formulation: negative 5-yr FX return incl.
+     local 3M rates (= 5-yr UIP deviation) — buildable from FX+rate data alone, no CPI
+     lookahead. Rank-weighted $1/$1 long-short, monthly rebalance, 10 DM currencies.
+   - *MSSS RFS 2017 variant:* quarterly Δ5y log-RER; use the CHANGE not the level (their
+     answer to anchor drift/non-stationarity). Implementation lag is MATERIAL: 2-quarter
+     lag cuts Sharpe 0.53 → 0.30 (t 3.27 → 1.83). Never replicate with same-quarter CPI.
+   - *Signal horse race:* RER-based measures beat OECD PPP tables and Big Mac (Raza et
+     al. 2015, working paper, medium confidence).
+   - *MODERN NET VERDICT — BAD:* the ONLY net-of-cost study found (Fan 2025, Financial
+     Review, Nov 1989-Dec 2024, 48 ccys): AMP-style value = **−0.50%/yr net, Sharpe
+     −0.109** — with a cost model LENIENT vs retail CFD. Zero published post-2011 success
+     stories; zero net-of-retail-spread estimates anywhere. Turnover is low (~18%/qtr) so
+     costs are NOT the killer — the gross edge itself looks dead modern.
+   - *Correlation caveat sharpened:* −0.49/−0.42 is vs CROSS-SECTIONAL MOM2-12, was
+     WEAKENING (less negative) even within AMP's own sample, and nothing measures it vs
+     TSMOM. Do not import it as an expectation.
+   - *Breadth warning:* academic results use 10-48 currencies; a 7-pair G10 CFD build may
+     lose the rank construction before costs even bite.
+   - **NEXT STEP (cheap, decisive, BEFORE any build):** download AQR's free monthly-updated
+     VME Factors dataset (through 2026-03; the 'Original Paper Data' page is FROZEN at
+     2011 — wrong file) → compute (a) currency-VAL 2013-17 drought-window return,
+     (b) corr(VAL, our book monthly R). Both bad → thread dies for the cost of a CSV.
+   - **CLOSED 2026-07-12 (same day, pre-registered gate — research/fx_value/):**
+     corr(VAL, our book) = **+0.009** over 300 common months — the anti-correlation does
+     NOT exist vs time-series trend (pipeline verified: corr vs AQR's own FX MOM = -0.437,
+     reproducing the published figure). Drought-window corr +0.173; VAL averages
+     **-0.45%/mo in our worst-decile months** (anti-insurance); standalone gross Sharpe
+     post-2011 = -0.01. RULE LEARNED: the value/momentum anti-correlation is a
+     CROSS-SECTIONAL-portfolio fact — it does not transfer to a time-series trend book.
+     Do not re-open without a genuinely new value-signal family.
+2. **Gold overnight-session anomaly** (long close-to-open, flat intraday; Blose et al. 2018,
+   4 gold vehicles, post-sample persistence per LBMA fixes). Cost model in the paper = US
+   commissions, NOT daily CFD round-trip spread + swap on exactly the holding window;
+   documented decay + 2015 LBMA-auction regime change. One-day test on data we own;
+   EXPECTED NULL — value is the receipt.
+
+**Harvest levers (not filters — exempt from the entry-filter ban):**
+3. **Spread-by-hour execution scheduling** — time-of-day is the strongest determinant of
+   FX/gold spread (replicated interbank fact: Bollerslev & Domowitz; Ito & Hashimoto; gold
+   ~$0.30 → $1-2 around the 17:00-NY rollover). Our server 00:00 = 17:00 NY = exactly the
+   rollover hour. ACTION: measure BlackBull's real hourly spread per instrument and check
+   which of our builders execute near rollover. Zero strategy risk; serves the standing
+   OPEN item from the calendar-filter null.
+4. **Turnover banding** (hysteresis: enter only on the strong signal, keep holding where you
+   wouldn't re-enter) = "the single most effective simple cost mitigation strategy"
+   (Novy-Marx & Velikov RFS 2016). Mechanically NOT our falsified exit-engineering (it
+   suppresses re-entry churn, never truncates winners). But evidence = monthly equity
+   portfolios; our stop-and-runner book has low churn → plausibly small. Measure the book's
+   actual cost drag first. Turnover<50%-screen REFUTED 0-3 — screen on measured cost drag.
+
+*Source notes: F9 (raw report in session transcript 2026-07-12; primary sources: Hurst/Ooi/
+Pedersen JPM 2017, Asness/Moskowitz/Pedersen JF 2013, Koijen et al. JFE 2018, Lou/Polk/
+Skouras JFE 2019, Blose et al. JEF 2018, McLean & Pontiff JF 2016, Hou/Xue/Zhang RFS 2020,
+Chen & Velikov JFQA 2023, Novy-Marx & Velikov RFS 2016).*
 
 ---
 

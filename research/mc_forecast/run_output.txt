@@ -1,0 +1,30 @@
+daily series: 6901 business days 2000-01-14..2026-06-26
+live modules: 13  trades: 16030
+actual single-path compounded 10yr-equiv: full-history total mult = 2565.7x over 27.4yr  (worst 1-day -23.9%, best +17.4%)
+WORST actual 10yr window: 1.23x  (maxDD -43.0%)  start~2010-04-06
+BEST  actual 10yr window: 446.7x
+
+============================================================================================
+10-YEAR MONTE CARLO — CURRENT BOOK @ RISK_SCALE=1.0 (20000 paths each)
+============================================================================================
+
+[1-month blocks]
+  COLLAPSE (ever <= -80%)      :   0.0%
+  PROFIT   (final > 1.2x)      :  99.8%
+  ~FLAT    (0.8x - 1.2x)       :   0.1%
+  DOWN but alive (0.2x - 0.8x) :   0.0%
+  final equity multiple: p5 3.60x  median 17.7x  p95 100x
+  max drawdown along path: median -36%  p95-worst -54%
+
+[6-month blocks (drought-persistent)]
+  COLLAPSE (ever <= -80%)      :   0.0%
+  PROFIT   (final > 1.2x)      :  99.6%
+  ~FLAT    (0.8x - 1.2x)       :   0.3%
+  DOWN but alive (0.2x - 0.8x) :   0.1%
+  final equity multiple: p5 2.93x  median 18.3x  p95 187x
+  max drawdown along path: median -36%  p95-worst -52%
+
+============================================================================================
+CAVEAT: reshuffles the KNOWN 26yr distribution. A novel black-swan gap through stops
+at 82.5x peak exposure (2015-CHF scale), with negative-balance protection UNCONFIRMED,
+is EXTRA unmodeled left-tail on top of the collapse % above.

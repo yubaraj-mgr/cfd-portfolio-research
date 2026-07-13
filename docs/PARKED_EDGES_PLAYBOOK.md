@@ -117,13 +117,13 @@ fixes a small edge (the 5 R/yr materiality floor applies at any account size).
 the ORB modules saturate around **~$250K equity** (broker vol_max caps,
 `research/broker_reality/`). Above that, the book needs re-planning, not just scaling.
 
-## SRB slow-gold-break (2026-07-11) — parked next to Door 1
-LuxAlgo S/R-breaks exact replica, gold H1: pivot(15,15) close-cross LONG, RR7, 1.25xATR,
-~1mo hold, NO volume gate. Deep 2004-26: n=1328, avgR +0.28, PF 1.30, +372R, maxDD -59R.
-Same animal as Door 1 (slow gold trend; drought 2013-17 +68R vs book gold -230R — driver
-= the single 2016 episode; bleeds 2018-22 -32R while book gold earns). Portfolio @0.25
-beats gold-scale control (ret/DD 18.90 vs 18.05), ex-recency robust, 2x-cost PASS,
-param plateau, DSR 0.508 hairline. NOT deployed: waiver protocol (no pre-registered why
-+ 2018-22 qualifying veto). UN-PARK: (1) pre-registered multi-speed gold-trend family
-study, (2) real-spread headless tester, (3) a second independent drought episode.
-Full record: research/sr_break_gold/FINDINGS.md. Memory: srb-slow-gold-break-park.
+## SRB slow-gold-break (2026-07-11) — **KILLED same day, removed from this playbook**
+Was parked next to Door 1 in the morning; its registered un-park test — the
+pre-registered multi-speed gold-trend family study — ran the same day and returned
+THESIS FALSE (clean Donchian slow axis: 0/5 drought payers, all lose 2013-17 and all
+win 2018-22 = book-gold beta, not alternation; SRB's +68R drought = pivot-indicator
+artifact of the single 2016 episode; seat dominated by the gold-scale control). Spec
+was adversarially audited pre-run; the kill survived a 0/3 refuter panel. Slow-gold
+STANDALONE family closed. Full record: research/gold_multispeed/FINDINGS.md. Memory:
+srb-slow-gold-break-park (now the kill record). Door-1 GATE park above is unaffected
+in status (own n=2 condition) but its premise is weakened.

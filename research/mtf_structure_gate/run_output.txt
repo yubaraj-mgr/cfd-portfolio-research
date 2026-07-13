@@ -1,0 +1,35 @@
+====================================================================================================
+STUDY 3: D1 EMA200 trend gate on the 5 structure modules (deep data)
+
+      gate               module      n    avgR     PF     sumR    maxDD  2013-17  holdout
+   ungated       US500_BOS_Long    287  +0.271   1.33    +77.8     -4.5    +29.1  FAIL
+   ungated     US500_CHOCH_Long    232  +0.394   1.50    +91.3     -5.0    +30.5  PASS
+   ungated    GBPJPY_CHOCH_Long    250  +0.459   1.61   +114.8     -5.0    +14.5  MINSAMPLE
+   ungated      GBPJPY_BOS_Long    185  +0.429   1.54    +79.3     -8.1    +24.8  MINSAMPLE
+   ungated    AUDJPY_CHOCH_Long    188  +0.364   1.47    +68.4     -6.6     +0.8  MINSAMPLE
+  bos_only       US500_BOS_Long    298  +0.264   1.32    +78.5     -5.2    +24.7  FAIL
+  bos_only     US500_CHOCH_Long    232  +0.394   1.50    +91.3     -5.0    +30.5  PASS
+  bos_only    GBPJPY_CHOCH_Long    250  +0.459   1.61   +114.8     -5.0    +14.5  MINSAMPLE
+  bos_only      GBPJPY_BOS_Long    110  +0.342   1.43    +37.7     -6.3    +19.4  MINSAMPLE
+  bos_only    AUDJPY_CHOCH_Long    188  +0.364   1.47    +68.4     -6.6     +0.8  MINSAMPLE
+      both       US500_BOS_Long    298  +0.264   1.32    +78.5     -5.2    +24.7  FAIL
+      both     US500_CHOCH_Long    204  +0.237   1.29    +48.3     -4.9    +21.2  FAIL
+      both    GBPJPY_CHOCH_Long    181  +0.357   1.47    +64.7     -5.0     +4.7  MINSAMPLE
+      both      GBPJPY_BOS_Long    110  +0.342   1.43    +37.7     -6.3    +19.4  MINSAMPLE
+      both    AUDJPY_CHOCH_Long    141  +0.063   1.08     +8.9     -7.7    -12.5  MINSAMPLE
+
+=== STANDALONE gated-vs-ungated deltas (avgR, maxDD) ===
+     AUDJPY_CHOCH_Long: ungated avgR +0.364 maxDD -6.6  | bos_only avgR +0.364 maxDD -6.6 n=188(was 188)  | both avgR +0.063 maxDD -7.7 n=141(was 188)
+       GBPJPY_BOS_Long: ungated avgR +0.429 maxDD -8.1  | bos_only avgR +0.342 maxDD -6.3 n=110(was 185)  | both avgR +0.342 maxDD -6.3 n=110(was 185)
+     GBPJPY_CHOCH_Long: ungated avgR +0.459 maxDD -5.0  | bos_only avgR +0.459 maxDD -5.0 n=250(was 250)  | both avgR +0.357 maxDD -5.0 n=181(was 250)
+        US500_BOS_Long: ungated avgR +0.271 maxDD -4.5  | bos_only avgR +0.264 maxDD -5.2 n=298(was 287)  | both avgR +0.264 maxDD -5.2 n=298(was 287)
+      US500_CHOCH_Long: ungated avgR +0.394 maxDD -5.0  | bos_only avgR +0.394 maxDD -5.0 n=232(was 232)  | both avgR +0.237 maxDD -4.9 n=204(was 232)
+
+=== FULL PORTFOLIO: book-as-is vs book with GATED structure trades swapped in ===
+  book AS-IS (ungated structure, today's live truth): sumR +878.6  maxDD -52.3  ret/DD 16.81
+  book +  bos_only structure : sumR +866.4  maxDD -53.2  ret/DD 16.29  -> NO (worse on at least one axis)
+  book +      both structure : sumR +820.6  maxDD -62.6  ret/DD 13.11  -> NO (worse on at least one axis)
+
+VERDICT rule (pre-registered): deploy ONLY if gated beats ungated on BOTH the
+standalone module (maxDD/avgR) AND the full book (maxDD/ret-per-DD) without
+cutting book SumR >5%. Any other outcome = revert, do not redeploy.
