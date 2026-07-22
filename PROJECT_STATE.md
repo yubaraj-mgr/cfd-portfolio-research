@@ -1320,7 +1320,8 @@ Drill-downs done on the 3 range-FX MR strategies (reports saved): `MR_FX_Full_Re
 
 **Decision (user, AskUserQuestion):** ADD EURUSD + USDJPY MR now; HOLD USDCHF; layer = Python source-of-truth engine.
 Walk-forward NOT run (user chose add-now); acceptable because run_live.py is **DEMO-ONLY** (hard ALLOW_REAL_TRADING gate
-+ is_demo() check). **Feature parity CONFIRMED**: src/data/indicators.py atr14/ema50/slope50 are byte-identical to the
++ is_demo() check). [2026-07-14: `run_live.py` is RETIRED to `archive/` — see the DONE+VERIFIED block below; the live
+entry point is `run_portfolio_live.py`.] **Feature parity CONFIRMED**: src/data/indicators.py atr14/ema50/slope50 are byte-identical to the
 research lab → transcription gives the exact validated strategy, no drift.
 
 **Integration steps (Python engine pattern, mirrors EURUSD_FailedNR7):**
@@ -1338,7 +1339,11 @@ NEW magic numbers auto-assigned (990018, 990019). Live still demo-gated.
   - `USDJPY_MR_DipFade_Long`: n480, win 43.8%, avgR **+0.336**, PF **1.60** (> research +0.173 because the monolith
     assumes a TIGHTER USDJPY spread (0.002) than the conservative 1.2bps research cost; truth is in between).
 - Both comparable to existing book (PF 1.41–1.84). USDCHF NOT added (stress-fragile; user held it).
-- Live run (demo only): `python run_live.py --mode demo --strategy EURUSD_MR_DipFade_Long` (and USDJPY variant).
+- ~~Live run (demo only): `python run_live.py --mode demo --strategy EURUSD_MR_DipFade_Long` (and USDJPY variant).~~
+  **RETIRED 2026-07-14 — `run_live.py` is ARCHIVED (`archive/run_live.py`), DO NOT RUN.** It never consulted
+  CUT_MODULES (its default `--strategy` was a cut module), had no single-instance mutex (it co-ran with the live
+  engine), and stamped orders with `live_config.MAGIC = 990001` = AUDJPY_Long's magic (silent mis-attribution).
+  The ONLY live entry point is `run_portfolio_live.py`. Guard: `tests/test_magic_collision.py`.
 - OPEN/optional: walk-forward (user chose add-now); per-strategy live process orchestration (engine runs one --strategy
   per process — to run all live you need a process-per-module or a portfolio runner; not built here).
 

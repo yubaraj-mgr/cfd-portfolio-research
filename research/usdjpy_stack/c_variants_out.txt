@@ -1,0 +1,526 @@
+====================================================================================================
+BOOK = DEEP
+====================================================================================================
+----------------------------------------------------------------------------------------------------
+[1] DATA-QUALITY GATE (manifest clean_from + independent re-measure)
+----------------------------------------------------------------------------------------------------
+  MANIFEST: | USDJPY.a_Daily.csv | dukascopy | D | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  MANIFEST: | USDJPY.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  PROVENANCE: USDJPY.a_H1.csv + USDJPY.a_Daily.csv sourced from ICMarketsAU-Demo (login 23009617) on 2026-07-06.
+  PROVENANCE: Replaces the truncated Dukascopy MT5 pull (started 2018-01-24, 2018-2022 backfill/synthetic).
+  PROVENANCE: IC Markets = clean deep 2000-01-03..2026-07-06, ~6200 H1 bars/yr, zero-range 0.03%.
+  PROVENANCE: Old files kept as *.dukascopy_trunc_bak.
+  H1 file in use: 164535 bars  2000-01-03 00:00:00 .. 2026-07-06 14:00:00
+  year-by-year (bars / median bars-per-day / zero-range %):
+         bars  med_bars_day  zero_rng_pct
+   y                                     
+   2000  6227          24.0          0.02
+   2001  6243          24.0          0.08
+   2002  6242          24.0          0.05
+   2003  6249          24.0          0.02
+   2004  6234          24.0          0.00
+   2005  6238          24.0          0.00
+   2006  6199          24.0          0.00
+   2007  6142          24.0          0.05
+   2008  6161          24.0          0.00
+   2009  6120          24.0          0.03
+   2010  6202          24.0          0.11
+   2011  6210          24.0          0.10
+   2012  6212          24.0          0.13
+   2013  6160          24.0          0.16
+   2014  6130          24.0          0.10
+   2015  6195          24.0          0.00
+   2016  6230          24.0          0.00
+   2017  6214          24.0          0.00
+   2018  6211          24.0          0.00
+   2019  6210          24.0          0.00
+   2020  6233          24.0          0.00
+   2021  6228          24.0          0.00
+   2022  6215          24.0          0.00
+   2023  6215          24.0          0.00
+   2024  6240          24.0          0.00
+   2025  6216          24.0          0.00
+   2026  3159          24.0          0.00
+  -> No backfill/synthetic signature in ANY year. Full span is usable.
+  (total zero-range bars: 52 = 0.032%)
+----------------------------------------------------------------------------------------------------
+[2] CAPTURE-WRAP pbf.sim -> USDJPY_Long builder args (pbf UNTOUCHED)
+----------------------------------------------------------------------------------------------------
+  captured: side=1 target_r=7.0 max_hold=48 one_per_day=False allow_overlap=True signals=1563 bars=164535  (38s)
+  per-position risk (module_meta) = 0.68% of equity
+----------------------------------------------------------------------------------------------------
+[3] PARITY GATE: sim_cap must reproduce pbf.sim exactly
+----------------------------------------------------------------------------------------------------
+  sim_cap(unlimited) vs pbf.sim(allow_overlap=True) : PASS (exact) n=1563
+  sim_cap(max_open=1) vs pbf.sim(allow_overlap=False): PASS (exact) n=616
+----------------------------------------------------------------------------------------------------
+[4] STACK ANATOMY on the uncapped (live) baseline -- 'unique trades or one trade in N pieces?'
+----------------------------------------------------------------------------------------------------
+  Depth-at-entry distribution (how many of THIS module's positions were open incl. the new one):
+    depth  1:   555 entries  ( 35.5%)
+    depth  2:   375 entries  ( 24.0%)
+    depth  3:   242 entries  ( 15.5%)
+    depth  4:   164 entries  ( 10.5%)
+    depth  5:   103 entries  (  6.6%)
+    depth  6:    56 entries  (  3.6%)
+    depth  7:    36 entries  (  2.3%)
+    depth  8:    16 entries  (  1.0%)
+    depth  9:     9 entries  (  0.6%)
+    depth 10:     3 entries  (  0.2%)
+    depth 11:     3 entries  (  0.2%)
+    depth 12:     1 entries  (  0.1%)
+  MAX simultaneous positions ever = 12 -> 8.16% of equity on ONE instrument at once
+  64.5% of all entries are STACKED (depth>1); 35.5% are standalone
+  clusters: 555 total, 351 multi-leg (63.2%)
+  MULTI-LEG CLUSTER DISPERSION (how far apart the legs really are):
+    p50  entry spread =  0.208% ( 0.60 R) | stop spread =  0.113% ( 0.39 R)
+    p75  entry spread =  0.470% ( 1.27 R) | stop spread =  0.417% ( 1.21 R)
+    p90  entry spread =  0.868% ( 2.37 R) | stop spread =  0.882% ( 2.26 R)
+    p100 entry spread =  2.767% ( 6.21 R) | stop spread =  2.579% ( 6.74 R)
+    -> median multi-leg cluster: legs entered within 0.60 R of each other, stops within 0.39 R
+  agreement inside a multi-leg cluster: same EXIT REASON 64.4% | same P&L SIGN 69.2%
+  EFFECTIVE INDEPENDENT BETS per cluster size.
+    N_eff = var(cluster sum) / var(ONE leg).  N_eff = N -> N independent bets;
+    N_eff = N^2 -> the N legs are ONE trade cut into N pieces.
+    Two denominators are shown because big stacks form in higher-vol regimes, so the
+    all-trade variance would OVERSTATE correlation:
+      _all  = variance of every trade in the module (naive)
+      _same = variance of legs that sit in clusters OF THAT SAME SIZE (honest, like-for-like)
+    rho = implied average pairwise correlation between legs, from N_eff = N + N(N-1)*rho.
+      N  clusters   var(sum)  N_eff_all  N_eff_same  rho_same    N    N^2  verdict
+      2       131       9.28       2.86        3.77      0.88    2      4  pieces-of-one
+      3        71      31.32       9.63        8.06      0.84    3      9  pieces-of-one
+      4        48      25.65       7.89       10.53      0.54    4     16  pieces-of-one
+      5        40      44.35      13.64       17.40      0.62    5     25  pieces-of-one
+      6        19      99.41      30.58       22.94      0.56    6     36  mostly-shared
+      7        17     176.70      54.36       33.21      0.62    7     49  pieces-of-one
+      8        12      85.25      26.23       27.62      0.35    8     64  mostly-shared
+  WORST SIMULTANEOUS STOP-OUTS (legs killed on the SAME H1 bar):
+    2026-05-25 00:00:00  6 legs  -7.93R  = -5.39% of equity in one bar
+    2026-04-30 11:00:00  7 legs  -7.11R  = -4.83% of equity in one bar
+    2026-06-03 10:00:00  6 legs  -6.17R  = -4.20% of equity in one bar
+    2023-11-13 17:00:00  6 legs  -6.15R  = -4.18% of equity in one bar
+    2014-12-09 09:00:00  6 legs  -5.94R  = -4.04% of equity in one bar
+  max legs stopped on one bar = 7
+  worst single-bar total (any reason) = -7.93R (6 legs) = -5.39% of equity
+----------------------------------------------------------------------------------------------------
+[5] MODULE-LEVEL VARIANTS (net of pbf costs: spread+commission+swap)
+----------------------------------------------------------------------------------------------------
+  built cap1            n=  616  (2s)
+  built cap2            n=  999  (2s)
+  built cap3            n= 1229  (2s)
+  built cap4            n= 1373  (2s)
+  built cap6            n= 1505  (2s)
+  built UNCAPPED(live)  n= 1563  (0s)
+
+           cap    n  sumR   avgR    pf  win_pct  maxDD_R  ret_dd  pos_hours
+          cap1  616 166.3 0.2699 1.475     41.2    -23.4   7.114      19241
+          cap2  999 283.6 0.2839 1.513     41.8    -29.8   9.517      31826
+          cap3 1229 360.8 0.2936 1.538     41.7    -39.9   9.053      39781
+          cap4 1373 383.0 0.2790 1.509     41.7    -53.3   7.183      44416
+          cap6 1505 418.9 0.2784 1.507     41.9    -61.1   6.856      48863
+UNCAPPED(live) 1563 453.1 0.2899 1.538     42.7    -52.4   8.649      51309
+
+  3-BLOCK HOLDOUT by ENTRY year (MATERIAL loss = sumR < -5R OR avgR < -0.02R):
+           cap  train_n  train_sumR  train_avgR  test_n  test_sumR  test_avgR  fwd_n  fwd_sumR  fwd_avgR blocks_failed
+          cap1      488       128.9      0.2641      81       33.0     0.4076     47       4.4    0.0934          NONE
+          cap2      790       214.7      0.2717     133       66.2     0.4976     76       2.8    0.0362          NONE
+          cap3      967       261.8      0.2707     168       93.9     0.5588     94       5.2    0.0548          NONE
+          cap4     1079       274.1      0.2541     189      103.2     0.5463    105       5.7    0.0541          NONE
+          cap6     1172       296.4      0.2529     212      120.0     0.5660    121       2.5    0.0207          NONE
+UNCAPPED(live)     1200       323.1      0.2692     227      130.3     0.5742    136      -0.4   -0.0028          NONE
+----------------------------------------------------------------------------------------------------
+[6] EQUAL-RISK CONTROL -- the decider
+----------------------------------------------------------------------------------------------------
+  NOTE (stated up front, it is not a loophole): in ADDITIVE weighted-R space a risk
+  scaler k multiplies BOTH sumWR and maxDD_WR, so ret/DD is INVARIANT to k. That means
+  the ret/DD column above IS already the risk-matched comparison. Below we make it
+  concrete two ways: (i) scale each cap to the baseline's RETURN and read off the DD it
+  needs; (ii) scale each cap to the baseline's total risk taken and COMPOUND it, where
+  the scaling is genuinely non-linear.
+
+  (i) ADDITIVE, every variant scaled to the UNCAPPED baseline's RETURN:
+      lower wDD_at_equal_return = better. Baseline row is the reference.
+           cap  wSumR_as_is  wDD_as_is  k_eq_return  wDD_at_equal_return
+          cap1        113.1     -15.91        2.725               -43.36
+          cap2        192.8     -20.26        1.597               -32.36
+          cap3        245.3     -27.13        1.256               -34.08
+          cap4        260.4     -36.24        1.183               -42.88
+          cap6        284.9     -41.55        1.081               -44.91
+UNCAPPED(live)        308.1     -35.63        1.000               -35.63
+
+  (ii) COMPOUNDED (USDJPY_Long ALONE, $12k, fixed-fractional, lot frozen at entry):
+       eq_exposure = risk scaled so the cap holds the SAME position-hours as uncapped
+       eq_count    = risk scaled so the cap deploys the SAME total risk-per-trade sum
+           cap  comp_as_is_final  comp_as_is_maxDDpct  k_eq_exposure  comp_eq_expo_final  comp_eq_expo_maxDDpct  k_eq_count  comp_eq_count_final  comp_eq_count_maxDDpct
+          cap1           35340.0               -15.03          2.667            172588.0                 -36.37       2.537             153928.0                  -34.87
+          cap2           72048.0               -19.39          1.612            189893.0                 -30.23       1.565             176853.0                  -29.43
+          cap3          111693.0               -25.39          1.290            197179.0                 -32.01       1.272             190530.0                  -31.61
+          cap4          122322.0               -32.22          1.155            167155.0                 -36.48       1.138             161623.0                  -36.02
+          cap6          144991.0               -36.00          1.050            161383.0                 -37.51       1.039             157646.0                  -37.18
+UNCAPPED(live)          175905.0               -32.51          1.000            175905.0                 -32.51       1.000             175905.0                  -32.51
+----------------------------------------------------------------------------------------------------
+[7] BOOK LEVEL -- the isolated-vs-portfolio trap (criterion (a))
+----------------------------------------------------------------------------------------------------
+  other 10 live mini-v5 modules: n=15639, sumR=3851.3, span 2000-01-13..2026-06-26
+  frozen ref USDJPY_Long row-set: n=391, sumR=117.2 (built on the OLD truncated USDJPY file -- see data gate)
+
+  ADDITIVE weighted-R book (risk% x R, no compounding) + COMPOUNDED book ($12k):
+               variant  k_risk     n  book_wSumR  book_wDD  book_ret_dd  comp_final  comp_mult  comp_maxDDpct  comp_ret_dd
+         REF-as-frozen   1.000 16030       878.6    -52.59       16.708  12576824.0    1048.07         -44.32      2362.68
+                  cap1   1.000 16255       912.0    -43.20       21.113  17458368.0    1454.86         -38.15      3811.14
+                  cap2   1.000 16638       991.8    -43.20       22.960  34753580.0    2896.13         -38.15      7589.25
+                  cap3   1.000 16868      1044.3    -43.20       24.175  52840268.0    4403.36         -38.15     11540.27
+                  cap4   1.000 17012      1059.4    -45.56       23.255  57915879.0    4826.32         -39.72     12147.88
+                  cap6   1.000 17144      1083.8    -46.96       23.078  68879625.0    5739.97         -41.79     13734.17
+        UNCAPPED(live)   1.000 17202      1107.0    -46.96       23.572  83302042.0    6941.84         -41.79     16610.42
+           cap1+eqExpo   2.667 16255      1100.5    -44.18       24.911  80774541.0    6731.21         -41.68     16147.77
+           cap2+eqExpo   1.612 16638      1109.8    -45.08       24.621  88797111.0    7399.76         -38.90     19020.97
+           cap3+eqExpo   1.290 16868      1115.4    -46.30       24.090  91543552.0    7628.63         -40.34     18908.95
+           cap4+eqExpo   1.155 17012      1099.8    -47.87       22.975  78380966.0    6531.75         -41.44     15758.72
+           cap6+eqExpo   1.050 17144      1098.1    -47.74       23.001  76446008.0    6370.50         -42.33     15047.38
+ UNCAPPED(live)+eqExpo   1.000 17202      1107.0    -46.96       23.572  83302042.0    6941.84         -41.79     16610.42
+          cap1+eqCount   2.537 16255      1085.8    -43.50       24.963  72294331.0    6024.53         -40.43     14900.40
+          cap2+eqCount   1.565 16638      1100.8    -44.64       24.657  82877468.0    6906.46         -38.65     17868.79
+          cap3+eqCount   1.272 16868      1111.0    -46.08       24.111  88553673.0    7379.47         -40.20     18353.56
+          cap4+eqCount   1.138 17012      1095.4    -47.61       23.007  75863949.0    6322.00         -41.25     15322.05
+          cap6+eqCount   1.039 17144      1094.9    -47.56       23.023  74722453.0    6226.87         -42.21     14749.63
+UNCAPPED(live)+eqCount   1.000 17202      1107.0    -46.96       23.572  83302042.0    6941.84         -41.79     16610.42
+----------------------------------------------------------------------------------------------------
+[8] REGIME CONCENTRATION (criterion (c)) -- per-year USDJPY_Long sumR by cap
+----------------------------------------------------------------------------------------------------
+          cap1   cap2   cap3   cap4   cap6  UNCAPPED(live)  cap1_minus_base
+entry_dt                                                                   
+2000       8.5   11.2   15.3   19.1   19.1            19.1            -10.6
+2001       7.5    8.0    5.8    6.3    4.9             6.2              1.3
+2002       0.0    0.1   -0.8   -1.9   -1.9            -1.9              1.9
+2004      -4.8   -6.9   -7.9   -8.9   -9.9            -9.9              5.1
+2005      10.6    9.9   10.1    8.7    6.8             5.8              4.8
+2006       4.3   11.7   14.9   15.4   15.2            14.2             -9.9
+2007       9.9   16.5   17.8   14.7   10.8            10.8             -0.9
+2008      -2.0   -4.1   -5.1   -5.1   -5.1            -5.1              3.1
+2009      -0.4   -0.9   -2.9   -3.9   -3.9            -3.9              3.5
+2010      -5.3   -6.5   -7.6   -8.6   -8.6            -8.6              3.3
+2012      11.9   15.4   13.8   12.0    9.9             9.9              2.0
+2013       2.8   12.4   19.3   16.1   19.4            25.5            -22.7
+2014      26.3   29.9   39.4   50.6   61.0            65.5            -39.2
+2015      10.4   16.7   22.5   22.0   24.4            24.9            -14.5
+2016      -0.2    2.4    1.9    0.3   -3.8            -3.8              3.6
+2017      -2.4   -5.9   -9.7  -10.3  -11.3           -11.5              9.1
+2018      -1.1    1.6    0.9   -0.6    1.6             9.9            -11.0
+2019      -6.5  -10.8  -13.9  -16.0  -18.1           -18.1             11.6
+2020      -1.9   -1.8   -3.1   -6.2   -8.3            -8.3              6.4
+2021       8.5   15.3   23.8   27.3   35.8            43.3            -34.8
+2022      52.9  100.4  127.3  143.1  158.5           159.0           -106.1
+2023       2.4    6.3   14.2   23.8   31.8            40.1            -37.7
+2024      30.6   59.9   79.6   79.5   88.2            90.2            -59.6
+2025      -2.6   -1.8   -0.2    2.5    4.0             3.0             -5.6
+2026       7.0    4.6    5.4    3.2   -1.5            -3.4             10.4
+----------------------------------------------------------------------------------------------------
+[9] IS THE CAP BENEFIT STABLE, OR ONE WINDOW? (criterion (c))
+----------------------------------------------------------------------------------------------------
+  Module ret/DD computed WITHIN each era (scale-free, so already risk-matched).
+  era                             cap1            cap2            cap3            cap4            cap6  UNCAPPED(live)
+  2000-2012 early         +40.1R/ 2.68    +54.6R/ 2.31    +53.3R/ 1.58    +47.9R/ 1.15    +37.2R/ 0.80    +36.6R/ 0.78
+  2013-2017 drought       +36.9R/ 1.93    +55.4R/ 2.00    +73.4R/ 2.20    +78.6R/ 1.94    +89.6R/ 1.93   +100.6R/ 2.19
+  2018-2026 modern        +89.2R/ 7.75   +173.6R/10.25   +234.0R/ 9.97   +256.6R/ 8.63   +292.1R/ 8.35   +315.9R/ 9.02
+  (cell = era sumR / era ret-DD)
+
+  best cap by ret/DD in each era: 2000-2012 early: cap1 | 2013-2017 drought: cap3 | 2018-2026 modern: cap2
+  cap2 beats UNCAPPED on ret/DD in 2/3 eras: ['2000-2012 early', '2018-2026 modern']
+  cap3 beats UNCAPPED on ret/DD in 3/3 eras: ['2000-2012 early', '2013-2017 drought', '2018-2026 modern']
+  cap1 beats UNCAPPED on ret/DD in 1/3 eras: ['2000-2012 early']
+
+  Module maxDD window per cap (when the worst R drawdown was made):
+    cap1              -23.4R  from 2015-05-28 to 2020-02-18
+    cap2              -29.8R  from 2015-05-28 to 2020-02-18
+    cap3              -39.9R  from 2015-05-28 to 2020-02-18
+    cap4              -53.3R  from 2015-05-28 to 2020-02-18
+    cap6              -61.1R  from 2015-05-28 to 2020-02-18
+    UNCAPPED(live)    -52.4R  from 2015-05-28 to 2020-02-18
+----------------------------------------------------------------------------------------------------
+[10] BOOK-LEVEL SIGNAL-OR-NOISE: rolling windows + drawdown attribution
+----------------------------------------------------------------------------------------------------
+  BOOK maxDD window: 2012-03-16 .. 2012-11-06 (-47.0 weighted-R)
+  who made that drawdown (weighted-R inside the window):
+    XAUUSD_EMA20_Reclaim        -16.5  ( -35.0% of the DD)
+    USDJPY_Long                 -15.3  ( -32.5% of the DD)
+    AUDJPY_Long                  -7.7  ( -16.4% of the DD)
+    EURUSD_MR_DipFade_Long       -6.3  ( -13.3% of the DD)
+    XAUUSD_InsideBreakout        -2.9  (  -6.2% of the DD)
+    GBPJPY_BOS_Long              -1.2  (  -2.5% of the DD)
+    GBPJPY_CHOCH_Long            -0.2  (  -0.4% of the DD)
+    US500_CHOCH_Long             +1.7  (  +3.7% of the DD)
+    US500_BOS_Long               +2.3  (  +4.9% of the DD)
+  -> USDJPY_Long is -32.5% of the book's worst drawdown. Capping it cannot move what it does not cause.
+
+  Rolling 10-year BOOK windows, cap-at-matched-risk vs UNCAPPED (ret/DD):
+    cap1     k=2.667  beats uncapped in 13/18 windows  (mean delta ret/DD +0.04 on a base of ~23.6)
+    cap2     k=1.612  beats uncapped in 12/18 windows  (mean delta ret/DD +0.05 on a base of ~23.6)
+    cap3     k=1.290  beats uncapped in 10/18 windows  (mean delta ret/DD -0.01 on a base of ~23.6)
+    cap4     k=1.155  beats uncapped in 2/18 windows  (mean delta ret/DD -0.23 on a base of ~23.6)
+    cap6     k=1.050  beats uncapped in 0/18 windows  (mean delta ret/DD -0.23 on a base of ~23.6)
+    NOTE: 10-yr windows overlap heavily -> ~2 independent samples, not 18.
+  Rolling 5-year BOOK windows, cap-at-matched-risk vs UNCAPPED (ret/DD):
+    cap1     k=2.667  beats uncapped in 15/23 windows  (mean delta ret/DD -0.66 on a base of ~23.6)
+    cap2     k=1.612  beats uncapped in 14/23 windows  (mean delta ret/DD -0.33 on a base of ~23.6)
+    cap3     k=1.290  beats uncapped in 14/23 windows  (mean delta ret/DD -0.15 on a base of ~23.6)
+    cap4     k=1.155  beats uncapped in 8/23 windows  (mean delta ret/DD -0.15 on a base of ~23.6)
+    cap6     k=1.050  beats uncapped in 4/23 windows  (mean delta ret/DD -0.05 on a base of ~23.6)
+    NOTE: 5-yr windows overlap heavily -> ~5 independent samples, not 23.
+  A real improvement wins most windows AND by a material margin. ~half, or deltas ~0, = path noise.
+====================================================================================================
+BOOK = ROOT
+====================================================================================================
+----------------------------------------------------------------------------------------------------
+[1] DATA-QUALITY GATE (manifest clean_from + independent re-measure)
+----------------------------------------------------------------------------------------------------
+  MANIFEST: | USDJPY.a_Daily.csv | dukascopy | D | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  MANIFEST: | USDJPY.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  PROVENANCE: USDJPY.a_H1.csv + USDJPY.a_Daily.csv sourced from ICMarketsAU-Demo (login 23009617) on 2026-07-06.
+  PROVENANCE: Replaces the truncated Dukascopy MT5 pull (started 2018-01-24, 2018-2022 backfill/synthetic).
+  PROVENANCE: IC Markets = clean deep 2000-01-03..2026-07-06, ~6200 H1 bars/yr, zero-range 0.03%.
+  PROVENANCE: Old files kept as *.dukascopy_trunc_bak.
+  H1 file in use: 52672 bars  2018-01-02 00:00:00 .. 2026-06-19 23:00:00
+  year-by-year (bars / median bars-per-day / zero-range %):
+         bars  med_bars_day  zero_rng_pct
+   y                                     
+   2018  6211          24.0           0.0
+   2019  6210          24.0           0.0
+   2020  6233          24.0           0.0
+   2021  6228          24.0           0.0
+   2022  6215          24.0           0.0
+   2023  6215          24.0           0.0
+   2024  6240          24.0           0.0
+   2025  6216          24.0           0.0
+   2026  2904          24.0           0.0
+  -> No backfill/synthetic signature in ANY year. Full span is usable.
+  (total zero-range bars: 0 = 0.000%)
+----------------------------------------------------------------------------------------------------
+[2] CAPTURE-WRAP pbf.sim -> USDJPY_Long builder args (pbf UNTOUCHED)
+----------------------------------------------------------------------------------------------------
+  captured: side=1 target_r=7.0 max_hold=48 one_per_day=False allow_overlap=True signals=666 bars=52672  (12s)
+  per-position risk (module_meta) = 0.68% of equity
+----------------------------------------------------------------------------------------------------
+[3] PARITY GATE: sim_cap must reproduce pbf.sim exactly
+----------------------------------------------------------------------------------------------------
+  sim_cap(unlimited) vs pbf.sim(allow_overlap=True) : PASS (exact) n=666
+  sim_cap(max_open=1) vs pbf.sim(allow_overlap=False): PASS (exact) n=241
+----------------------------------------------------------------------------------------------------
+[4] STACK ANATOMY on the uncapped (live) baseline -- 'unique trades or one trade in N pieces?'
+----------------------------------------------------------------------------------------------------
+  Depth-at-entry distribution (how many of THIS module's positions were open incl. the new one):
+    depth  1:   210 entries  ( 31.5%)
+    depth  2:   145 entries  ( 21.8%)
+    depth  3:   104 entries  ( 15.6%)
+    depth  4:    72 entries  ( 10.8%)
+    depth  5:    54 entries  (  8.1%)
+    depth  6:    37 entries  (  5.6%)
+    depth  7:    22 entries  (  3.3%)
+    depth  8:     8 entries  (  1.2%)
+    depth  9:     7 entries  (  1.1%)
+    depth 10:     3 entries  (  0.5%)
+    depth 11:     3 entries  (  0.5%)
+    depth 12:     1 entries  (  0.2%)
+  MAX simultaneous positions ever = 12 -> 8.16% of equity on ONE instrument at once
+  68.5% of all entries are STACKED (depth>1); 31.5% are standalone
+  clusters: 210 total, 135 multi-leg (64.3%)
+  MULTI-LEG CLUSTER DISPERSION (how far apart the legs really are):
+    p50  entry spread =  0.149% ( 0.59 R) | stop spread =  0.085% ( 0.42 R)
+    p75  entry spread =  0.403% ( 1.32 R) | stop spread =  0.330% ( 1.07 R)
+    p90  entry spread =  0.845% ( 2.77 R) | stop spread =  0.890% ( 2.54 R)
+    p100 entry spread =  2.306% ( 6.21 R) | stop spread =  2.156% ( 6.74 R)
+    -> median multi-leg cluster: legs entered within 0.59 R of each other, stops within 0.42 R
+  agreement inside a multi-leg cluster: same EXIT REASON 63.0% | same P&L SIGN 67.4%
+  EFFECTIVE INDEPENDENT BETS per cluster size.
+    N_eff = var(cluster sum) / var(ONE leg).  N_eff = N -> N independent bets;
+    N_eff = N^2 -> the N legs are ONE trade cut into N pieces.
+    Two denominators are shown because big stacks form in higher-vol regimes, so the
+    all-trade variance would OVERSTATE correlation:
+      _all  = variance of every trade in the module (naive)
+      _same = variance of legs that sit in clusters OF THAT SAME SIZE (honest, like-for-like)
+    rho = implied average pairwise correlation between legs, from N_eff = N + N(N-1)*rho.
+      N  clusters   var(sum)  N_eff_all  N_eff_same  rho_same    N    N^2  verdict
+      2        45      13.08       3.59        3.93      0.96    2      4  pieces-of-one
+      3        25      42.19      11.57        8.52      0.92    3      9  pieces-of-one
+      4        15      20.86       5.72        8.03      0.34    4     16  mostly-shared
+      5        17      73.77      20.24       19.39      0.72    5     25  pieces-of-one
+      7        11     172.65      47.37       33.73      0.64    7     49  pieces-of-one
+      8         9      69.31      19.02       23.73      0.28    8     64  mostly-shared
+  WORST SIMULTANEOUS STOP-OUTS (legs killed on the SAME H1 bar):
+    2026-05-25 00:00:00  6 legs  -7.93R  = -5.39% of equity in one bar
+    2026-04-30 11:00:00  7 legs  -7.11R  = -4.83% of equity in one bar
+    2026-06-03 10:00:00  6 legs  -6.17R  = -4.20% of equity in one bar
+    2023-11-13 17:00:00  6 legs  -6.15R  = -4.18% of equity in one bar
+    2024-03-27 12:00:00  5 legs  -5.09R  = -3.46% of equity in one bar
+  max legs stopped on one bar = 7
+  worst single-bar total (any reason) = -7.93R (6 legs) = -5.39% of equity
+----------------------------------------------------------------------------------------------------
+[5] MODULE-LEVEL VARIANTS (net of pbf costs: spread+commission+swap)
+----------------------------------------------------------------------------------------------------
+  built cap1            n=  241  (1s)
+  built cap2            n=  396  (1s)
+  built cap3            n=  492  (1s)
+  built cap4            n=  556  (1s)
+  built cap6            n=  627  (1s)
+  built UNCAPPED(live)  n=  666  (0s)
+
+           cap   n  sumR   avgR    pf  win_pct  maxDD_R  ret_dd  pos_hours
+          cap1 241  86.6 0.3592 1.658     43.2    -11.5   7.522       7604
+          cap2 396 166.7 0.4210 1.788     43.2    -16.9   9.839      12618
+          cap3 492 222.7 0.4527 1.874     43.9    -20.9  10.635      16005
+          cap4 556 245.7 0.4420 1.861     44.4    -26.2   9.387      18223
+          cap6 627 278.0 0.4434 1.866     45.0    -32.0   8.677      20697
+UNCAPPED(live) 666 293.5 0.4406 1.876     45.8    -33.8   8.690      22297
+
+  3-BLOCK HOLDOUT by ENTRY year (MATERIAL loss = sumR < -5R OR avgR < -0.02R):
+           cap  train_n  train_sumR  train_avgR  test_n  test_sumR  test_avgR  fwd_n  fwd_sumR  fwd_avgR blocks_failed
+          cap1      115        53.0      0.4606      81       33.0     0.4076     45       0.6    0.0129          NONE
+          cap2      191       103.1      0.5395     133       66.2     0.4976     72      -2.5   -0.0353     fwd>=2025
+          cap3      236       131.7      0.5580     168       93.9     0.5588     88      -2.8   -0.0320     fwd>=2025
+          cap4      268       144.8      0.5402     189      103.2     0.5463     99      -2.3   -0.0231     fwd>=2025
+          cap6      300       163.5      0.5449     212      120.0     0.5660    115      -5.5   -0.0476     fwd>=2025
+UNCAPPED(live)      309       171.5      0.5550     227      130.3     0.5742    130      -8.4   -0.0643     fwd>=2025
+----------------------------------------------------------------------------------------------------
+[6] EQUAL-RISK CONTROL -- the decider
+----------------------------------------------------------------------------------------------------
+  NOTE (stated up front, it is not a loophole): in ADDITIVE weighted-R space a risk
+  scaler k multiplies BOTH sumWR and maxDD_WR, so ret/DD is INVARIANT to k. That means
+  the ret/DD column above IS already the risk-matched comparison. Below we make it
+  concrete two ways: (i) scale each cap to the baseline's RETURN and read off the DD it
+  needs; (ii) scale each cap to the baseline's total risk taken and COMPOUND it, where
+  the scaling is genuinely non-linear.
+
+  (i) ADDITIVE, every variant scaled to the UNCAPPED baseline's RETURN:
+      lower wDD_at_equal_return = better. Baseline row is the reference.
+           cap  wSumR_as_is  wDD_as_is  k_eq_return  wDD_at_equal_return
+          cap1         58.9      -7.82        3.390               -26.51
+          cap2        113.4     -11.49        1.760               -20.23
+          cap3        151.4     -14.21        1.318               -18.73
+          cap4        167.1     -17.82        1.194               -21.27
+          cap6        189.0     -21.76        1.056               -22.98
+UNCAPPED(live)        199.6     -22.98        1.000               -22.98
+
+  (ii) COMPOUNDED (USDJPY_Long ALONE, $12k, fixed-fractional, lot frozen at entry):
+       eq_exposure = risk scaled so the cap holds the SAME position-hours as uncapped
+       eq_count    = risk scaled so the cap deploys the SAME total risk-per-trade sum
+           cap  comp_as_is_final  comp_as_is_maxDDpct  k_eq_exposure  comp_eq_expo_final  comp_eq_expo_maxDDpct  k_eq_count  comp_eq_count_final  comp_eq_count_maxDDpct
+          cap1           21170.0                -7.55          2.932             56620.0                 -20.70       2.763              52247.0                  -19.62
+          cap2           34903.0               -10.94          1.767             72774.0                 -18.58       1.682              67312.0                  -17.76
+          cap3           48853.0               -13.42          1.393             80142.0                 -18.26       1.354              76403.0                  -17.79
+          cap4           55454.0               -16.49          1.224             75373.0                 -19.84       1.198              72782.0                  -19.45
+          cap6           66090.0               -19.96          1.077             74306.0                 -21.35       1.062              72640.0                  -21.08
+UNCAPPED(live)           71743.0               -20.95          1.000             71743.0                 -20.95       1.000              71743.0                  -20.95
+----------------------------------------------------------------------------------------------------
+[7] BOOK LEVEL -- the isolated-vs-portfolio trap (criterion (a))
+----------------------------------------------------------------------------------------------------
+  other 10 live mini-v5 modules: n=7347, sumR=2871.4, span 2018-01-02..2026-06-19
+  frozen ref USDJPY_Long row-set: n=666, sumR=293.5 (built on the OLD truncated USDJPY file -- see data gate)
+
+  ADDITIVE weighted-R book (risk% x R, no compounding) + COMPOUNDED book ($12k):
+               variant  k_risk    n  book_wSumR  book_wDD  book_ret_dd  comp_final  comp_mult  comp_maxDDpct  comp_ret_dd
+         REF-as-frozen   1.000 8013       815.4    -40.14       20.312  11773440.0     981.12         -35.89      2731.20
+                  cap1   1.000 7588       674.7    -35.88       18.804   3526857.0     293.90         -33.02       887.17
+                  cap2   1.000 7743       729.2    -38.03       19.175   5769881.0     480.82         -34.47      1391.90
+                  cap3   1.000 7839       767.3    -39.44       19.454   8012044.0     667.67         -35.42      1882.17
+                  cap4   1.000 7903       783.0    -40.14       19.504   9089719.0     757.48         -35.89      2108.00
+                  cap6   1.000 7974       804.9    -40.14       20.050  10856426.0     904.70         -35.89      2518.25
+        UNCAPPED(live)   1.000 8013       815.4    -40.14       20.312  11773440.0     981.12         -35.89      2731.20
+           cap1+eqExpo   2.932 7588       788.4    -42.85       18.400   9393793.0     782.82         -37.60      2079.48
+           cap2+eqExpo   1.767 7743       816.2    -42.44       19.230  11970076.0     997.51         -37.37      2666.71
+           cap3+eqExpo   1.393 7839       826.8    -42.26       19.566  13085902.0    1090.49         -37.26      2923.65
+           cap4+eqExpo   1.224 7903       820.4    -41.91       19.577  12324262.0    1027.02         -37.04      2770.02
+           cap6+eqExpo   1.077 7974       819.4    -40.75       20.109  12198168.0    1016.51         -36.28      2798.75
+ UNCAPPED(live)+eqExpo   1.000 8013       815.4    -40.14       20.312  11773440.0     981.12         -35.89      2731.20
+          cap1+eqCount   2.763 7588       778.5    -42.24       18.430   8668255.0     722.35         -37.21      1938.79
+          cap2+eqCount   1.682 7743       806.5    -41.95       19.224  11075432.0     922.95         -37.05      2488.23
+          cap3+eqCount   1.354 7839       820.9    -41.98       19.556  12479715.0    1039.98         -37.08      2801.71
+          cap4+eqCount   1.198 7903       816.0    -41.70       19.569  11903431.0     991.95         -36.91      2685.00
+          cap6+eqCount   1.062 7974       816.6    -40.63       20.098  11926050.0     993.84         -36.21      2742.11
+UNCAPPED(live)+eqCount   1.000 8013       815.4    -40.14       20.312  11773440.0     981.12         -35.89      2731.20
+----------------------------------------------------------------------------------------------------
+[8] REGIME CONCENTRATION (criterion (c)) -- per-year USDJPY_Long sumR by cap
+----------------------------------------------------------------------------------------------------
+          cap1   cap2   cap3   cap4   cap6  UNCAPPED(live)  cap1_minus_base
+entry_dt                                                                   
+2018       0.0   -0.0   -2.5   -3.5   -4.5            -4.5              4.5
+2019      -6.5  -10.8  -13.9  -16.0  -18.1           -18.1             11.6
+2020      -1.9   -1.8   -3.1   -6.2   -8.3            -8.3              6.4
+2021       8.5   15.3   23.8   27.3   35.8            43.3            -34.8
+2022      52.9  100.4  127.3  143.1  158.5           159.0           -106.1
+2023       2.4    6.3   14.2   23.8   31.8            40.1            -37.7
+2024      30.6   59.9   79.6   79.5   88.2            90.2            -59.6
+2025      -2.6   -1.8   -0.2    2.5    4.0             3.0             -5.6
+2026       3.2   -0.7   -2.6   -4.8   -9.5           -11.4             14.6
+----------------------------------------------------------------------------------------------------
+[9] IS THE CAP BENEFIT STABLE, OR ONE WINDOW? (criterion (c))
+----------------------------------------------------------------------------------------------------
+  Module ret/DD computed WITHIN each era (scale-free, so already risk-matched).
+  era                             cap1            cap2            cap3            cap4            cap6  UNCAPPED(live)
+  2000-2012 early                  n/a             n/a             n/a             n/a             n/a             n/a
+  2013-2017 drought                n/a             n/a             n/a             n/a             n/a             n/a
+  2018-2026 modern        +86.6R/ 7.52   +166.7R/ 9.84   +222.7R/10.64   +245.7R/ 9.39   +278.0R/ 8.68   +293.5R/ 8.69
+  (cell = era sumR / era ret-DD)
+
+  best cap by ret/DD in each era: 2000-2012 early: cap1 | 2013-2017 drought: cap1 | 2018-2026 modern: cap3
+  cap2 beats UNCAPPED on ret/DD in 1/3 eras: ['2018-2026 modern']
+  cap3 beats UNCAPPED on ret/DD in 1/3 eras: ['2018-2026 modern']
+  cap1 beats UNCAPPED on ret/DD in 0/3 eras: []
+
+  Module maxDD window per cap (when the worst R drawdown was made):
+    cap1              -11.5R  from 2021-06-17 to 2021-09-14
+    cap2              -16.9R  from 2021-06-17 to 2021-09-14
+    cap3              -20.9R  from 2018-11-28 to 2020-02-18
+    cap4              -26.2R  from 2018-11-28 to 2020-02-18
+    cap6              -32.0R  from 2026-03-13 to 2026-06-11
+    UNCAPPED(live)    -33.8R  from 2026-03-16 to 2026-06-11
+----------------------------------------------------------------------------------------------------
+[10] BOOK-LEVEL SIGNAL-OR-NOISE: rolling windows + drawdown attribution
+----------------------------------------------------------------------------------------------------
+  BOOK maxDD window: 2019-02-04 .. 2019-12-11 (-40.1 weighted-R)
+  who made that drawdown (weighted-R inside the window):
+    US500_ORB_Long              -12.9  ( -32.2% of the DD)
+    EURUSD_MR_DipFade_Long      -10.0  ( -24.8% of the DD)
+    USDJPY_Long                  -7.9  ( -19.6% of the DD)
+    GBPJPY_BOS_Long              -3.3  (  -8.1% of the DD)
+    XAUUSD_EMA20_Reclaim         -3.2  (  -8.0% of the DD)
+    XAUUSD_InsideBreakout        -3.1  (  -7.8% of the DD)
+    GBPJPY_CHOCH_Long            -0.2  (  -0.5% of the DD)
+    US500_CHOCH_Long             +0.8  (  +1.9% of the DD)
+    AUDJPY_CHOCH_Long            +1.2  (  +3.1% of the DD)
+    US500_BOS_Long               +1.5  (  +3.7% of the DD)
+  -> USDJPY_Long is -19.6% of the book's worst drawdown. Capping it cannot move what it does not cause.
+
+  Rolling 5-year BOOK windows, cap-at-matched-risk vs UNCAPPED (ret/DD):
+    cap1     k=2.932  beats uncapped in 0/5 windows  (mean delta ret/DD -5.93 on a base of ~20.3)
+    cap2     k=1.767  beats uncapped in 1/5 windows  (mean delta ret/DD -3.44 on a base of ~20.3)
+    cap3     k=1.393  beats uncapped in 1/5 windows  (mean delta ret/DD -0.51 on a base of ~20.3)
+    cap4     k=1.224  beats uncapped in 1/5 windows  (mean delta ret/DD +0.39 on a base of ~20.3)
+    cap6     k=1.077  beats uncapped in 3/5 windows  (mean delta ret/DD +0.14 on a base of ~20.3)
+    NOTE: 5-yr windows overlap heavily -> ~1 independent samples, not 5.
+  A real improvement wins most windows AND by a material margin. ~half, or deltas ~0, = path noise.
+====================================================================================================
+PRE-REGISTERED DECISION RULE -- applied mechanically
+====================================================================================================
+  ADOPT a stack cap ONLY IF ALL of:
+   (a) it improves the BOOK's return/maxDD ratio,
+   (b) it survives the 3-block holdout with no MATERIAL loss,
+   (c) the benefit is not concentrated in one regime/window,
+   (d) it is not a data-quality artifact.
+
+  [deep] BOOK ret/DD at MATCHED risk (equal position-hours) vs uncapped 23.57:
+     cap1      24.91  ( +5.7%)  PASS(a)
+     cap2      24.62  ( +4.5%)  PASS(a)
+     cap3      24.09  ( +2.2%)  PASS(a)
+     cap4      22.98  ( -2.5%)  FAIL(a)
+     cap6      23.00  ( -2.4%)  FAIL(a)
+  [root] BOOK ret/DD at MATCHED risk (equal position-hours) vs uncapped 20.31:
+     cap1      18.40  ( -9.4%)  FAIL(a)
+     cap2      19.23  ( -5.3%)  FAIL(a)
+     cap3      19.57  ( -3.7%)  FAIL(a)
+     cap4      19.58  ( -3.6%)  FAIL(a)
+     cap6      20.11  ( -1.0%)  FAIL(a)
+
+  (b) 3-block holdout: see section [5] per book -- 'blocks_failed' column.
+  (c) see [8]/[9] per-year + per-era stability, and [10] rolling windows.
+  (d) see [1] data gate + the DEEP-vs-ROOT agreement of every table above.

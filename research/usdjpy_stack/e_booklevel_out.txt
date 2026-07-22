@@ -1,0 +1,396 @@
+========================================================================================================
+BOOK = DEEP   (Dukascopy/IC deep 2000-2026)
+========================================================================================================
+--------------------------------------------------------------------------------------------------------
+[1] MANDATORY DATA-QUALITY GATE (manifest clean_from + independent re-measure)
+--------------------------------------------------------------------------------------------------------
+  MANIFEST : | USDJPY.a_Daily.csv | dukascopy | D | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  MANIFEST : | USDJPY.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  PROVENANCE: USDJPY.a_H1.csv + USDJPY.a_Daily.csv sourced from ICMarketsAU-Demo (login 23009617) on 2026-07-06.
+  PROVENANCE: Replaces the truncated Dukascopy MT5 pull (started 2018-01-24, 2018-2022 backfill/synthetic).
+  PROVENANCE: IC Markets = clean deep 2000-01-03..2026-07-06, ~6200 H1 bars/yr, zero-range 0.03%.
+  PROVENANCE: Old files kept as *.dukascopy_trunc_bak.
+  USDJPY H1 file actually loaded: 164,535 bars  2000-01-03 00:00:00 .. 2026-07-06 14:00:00
+  -> every year 2000-2026 has median 24-24 bars/day and <= 0.16% zero-range bars.
+  -> NO backfill / daily-bar-posing-as-H1 signature in ANY year. clean_from = 2000 CONFIRMED independently. The memory line 'USDJPY H1 fake pre-2023' describes the OLD truncated file and is STALE.
+--------------------------------------------------------------------------------------------------------
+[2] CAPTURE-WRAP pbf.sim -> USDJPY_Long builder args (portfolio_backtest_full.py NEVER edited)
+--------------------------------------------------------------------------------------------------------
+  captured: side=1 target_r=7.0 max_hold=48 one_per_day=False allow_overlap=True signal_bars=1563 h1_bars=164,535  (24s)
+--------------------------------------------------------------------------------------------------------
+[3] PARITY GATE -- sim_cap must reproduce pbf.sim exactly, BOTH directions
+--------------------------------------------------------------------------------------------------------
+  sim_cap(unlimited)  vs pbf.sim(allow_overlap=True) : PASS (exact)  n=1563
+  sim_cap(max_open=1) vs pbf.sim(allow_overlap=False): PASS (exact)  n=616
+--------------------------------------------------------------------------------------------------------
+[4] REBUILD THE FULL LIVE BOOK = MODULE_META minus CUT_MODULES (11 modules)
+--------------------------------------------------------------------------------------------------------
+  live roster (11): AUDJPY_Long, USDJPY_Long, EURUSD_MR_DipFade_Long, US500_ORB_Long, XAUUSD_InsideBreakout, XAUUSD_EMA20_Reclaim, US500_BOS_Long, US500_CHOCH_Long, GBPJPY_CHOCH_Long, GBPJPY_BOS_Long, AUDJPY_CHOCH_Long
+  (RV_Spread_MR / RV_Spread_XAUWTI excluded: KILLED 2026-07-02, MODULE_RISK_PCT = 0.0)
+  Every non-USDJPY leg is REBUILT FROM SOURCE with the unmodified pbf builders on
+  this book's data dirs -- NOT read from a frozen ledger. (Reason: the deep
+  golden-master ledger's XAUUSD leg does not reproduce; see the parity table.)
+    rebuilt XAUUSD x2                n=  9957  (41s)
+    rebuilt AUDJPY_Long              n=  2235  (24s)
+    rebuilt EURUSD_MR_DipFade_Long   n=   600  (23s)
+    rebuilt US500_ORB_Long           n=  1705  (36s)
+    rebuilt structure x5             n=  1142  (99s)
+  10 non-USDJPY legs rebuilt: n=15,639  (223s total)
+  PARITY of my rebuild vs (i) the frozen mini-v5 reference and (ii) the golden-master ledger portfolio_trades.csv:
+    module                      mine n  mine sumR   ref n  ref sumR    GM n   GM sumR  status
+    AUDJPY_Long                   2235      201.3    2235     201.3    2235     201.3  MATCH both
+    USDJPY_Long                      0        0.0     391     117.2    1563     453.1  swapped per cap variant (below)
+    EURUSD_MR_DipFade_Long         600       80.7     600      80.7     600      80.7  MATCH both
+    US500_ORB_Long                1705      134.9    1705     134.9    1705     134.9  MATCH both
+    XAUUSD_InsideBreakout         1140      772.0    1140     772.0     662     598.6  MATCH ref, GM ledger DIFFERS
+    XAUUSD_EMA20_Reclaim          8817     2230.9    8817    2230.9    5286    1633.8  MATCH ref, GM ledger DIFFERS
+    US500_BOS_Long                 287       77.8     287      77.8       0       0.0  MATCH both
+    US500_CHOCH_Long               232       91.3     232      91.3       0       0.0  MATCH both
+    GBPJPY_CHOCH_Long              250      114.8     250     114.8       0       0.0  MATCH both
+    GBPJPY_BOS_Long                185       79.3     185      79.3       0       0.0  MATCH both
+    AUDJPY_CHOCH_Long              188       68.4     188      68.4       0       0.0  MATCH both
+--------------------------------------------------------------------------------------------------------
+[5] BUILD THE USDJPY_Long CAP VARIANTS (module level, net of pbf costs)
+--------------------------------------------------------------------------------------------------------
+  cap1            n=  616  sumR=  +166.3  (2s)
+  cap2            n=  999  sumR=  +283.6  (2s)
+  cap3            n= 1229  sumR=  +360.8  (1s)
+  cap4            n= 1373  sumR=  +383.0  (2s)
+  cap6            n= 1505  sumR=  +418.9  (2s)
+  UNCAPPED(live)  n= 1563  sumR=  +453.1  (0s)
+
+  MODULE ALONE (this is the number that must NOT be trusted -- see the gold trap):
+              cap    n  sumR   avgR  maxDD_R  ret_dd  risk_deployed_pct
+             cap1  616 166.3 0.2699    -23.4   7.114              419.0
+             cap2  999 283.6 0.2839    -29.8   9.517              679.0
+             cap3 1229 360.8 0.2936    -39.9   9.053              836.0
+             cap4 1373 383.0 0.2790    -53.3   7.183              934.0
+             cap6 1505 418.9 0.2784    -61.1   6.856             1023.0
+   UNCAPPED(live) 1563 453.1 0.2899    -52.4   8.649             1063.0
+--------------------------------------------------------------------------------------------------------
+[6] BOOK LEVEL -- criterion (a). Full 11-module live book, everything else unchanged.
+--------------------------------------------------------------------------------------------------------
+  BASELINE book (USDJPY unlimited = live): n=17,202  wSumR=+1107.0  wDD=-47.0  ret/DD=23.57  compounded 6941.8x maxDD -41.8%
+
+  BOOK, USDJPY leg capped, risk per position UNCHANGED at 0.68% ('as-is'),
+  plus two risk-matched controls (eqRisk = same total risk deployed as uncapped;
+  eqRet = scaled to the same MODULE return). Higher book_ret_dd = better.
+          variant  k_usdjpy_risk  usdjpy_risk_pct     n  book_wSumR  book_wDD  book_ret_dd  d_ret_dd_pct  d_wSumR_pct  comp_mult  comp_maxDD_pct  comp_ret_dd
+             cap1          1.000            0.680 16255       912.0    -43.20       21.113        -10.44       -17.62    1454.86          -38.15      3811.14
+      cap1+eqRisk          2.537            1.725 16255      1085.8    -43.50       24.963          5.90        -1.92    6026.27          -40.43     14903.51
+       cap1+eqRet          2.725            1.853 16255      1107.0    -44.48       24.888          5.58         0.00    7068.61          -42.23     16735.84
+             cap2          1.000            0.680 16638       991.8    -43.20       22.960         -2.60       -10.41    2896.13          -38.15      7589.25
+      cap2+eqRisk          1.565            1.064 16638      1100.7    -44.64       24.657          4.60        -0.57    6902.03          -38.64     17858.41
+       cap2+eqRet          1.597            1.086 16638      1107.0    -44.94       24.632          4.50         0.00    7243.36          -38.82     18656.48
+             cap3          1.000            0.680 16868      1044.3    -43.20       24.175          2.55        -5.67    4403.36          -38.15     11540.27
+      cap3+eqRisk          1.272            0.865 16868      1111.0    -46.08       24.112          2.29         0.36    7376.28          -40.20     18346.43
+       cap3+eqRet          1.256            0.854 16868      1107.0    -45.88       24.131          2.37         0.00    7160.64          -40.08     17864.23
+             cap4          1.000            0.680 17012      1059.4    -45.56       23.255         -1.35        -4.30    4826.32          -39.72     12147.88
+      cap4+eqRisk          1.138            0.774 17012      1095.5    -47.62       23.007         -2.40        -1.04    6326.66          -41.26     15331.78
+       cap4+eqRet          1.183            0.804 17012      1107.0    -48.29       22.923         -2.76         0.00    6887.26          -41.75     16494.67
+             cap6          1.000            0.680 17144      1083.8    -46.96       23.078         -2.10        -2.10    5739.97          -41.79     13734.17
+      cap6+eqRisk          1.039            0.706 17144      1094.8    -47.55       23.024         -2.33        -1.10    6220.90          -42.21     14737.24
+       cap6+eqRet          1.081            0.735 17144      1107.0    -48.27       22.936         -2.70         0.00    6797.39          -42.67     15927.81
+   UNCAPPED(live)          1.000            0.680 17202      1107.0    -46.96       23.572          0.00         0.00    6941.84          -41.79     16610.42
+
+  ISOLATED-vs-PORTFOLIO check (the gold fast-trend-gate trap, in one table):
+    variant           MODULE ret/DD       d%   BOOK ret/DD       d%   same sign?
+    cap1                       7.11    -17.7         21.11    -10.4   yes
+    cap2                       9.52    +10.0         22.96     -2.6   NO -- module lies
+    cap3                       9.05     +4.7         24.18     +2.6   yes
+    cap4                       7.18    -16.9         23.25     -1.3   yes
+    cap6                       6.86    -20.7         23.08     -2.1   yes
+    UNCAPPED(live)             8.65     +0.0         23.57     -0.0   yes
+--------------------------------------------------------------------------------------------------------
+[7] 3-BLOCK HOLDOUT AT BOOK LEVEL -- criterion (b)
+    blocks by ENTRY year: train <=2022 / test 2023-24 / forward >=2025
+    MATERIAL loss (desk calibration) = block sum < -5R OR avg < -0.02R
+--------------------------------------------------------------------------------------------------------
+          variant  train<=2022_n  train<=2022_sumWR  train<=2022_avgWR  test23-24_n  test23-24_sumWR  test23-24_avgWR  fwd>=2025_n  fwd>=2025_sumWR  fwd>=2025_avgWR blocks_failed
+             cap1          12369            554.330              0.045         2190          153.174            0.070         1696          204.515            0.121          NONE
+      cap1+eqRisk          12369            689.046              0.056         2190          187.686            0.086         1696          209.102            0.123          NONE
+       cap1+eqRet          12369            705.478              0.057         2190          191.895            0.088         1696          209.661            0.124          NONE
+             cap2          12671            612.683              0.048         2242          175.731            0.078         1725          203.403            0.118          NONE
+      cap2+eqRisk          12671            695.099              0.055         2242          201.140            0.090         1725          204.460            0.119          NONE
+       cap2+eqRet          12671            699.894              0.055         2242          202.618            0.090         1725          204.522            0.119          NONE
+             cap3          12848            644.697              0.050         2277          194.559            0.085         1743          205.037            0.118          NONE
+      cap3+eqRisk          12848            693.070              0.054         2277          211.906            0.093         1743          205.990            0.118          NONE
+       cap3+eqRet          12848            690.217              0.054         2277          210.883            0.093         1743          205.933            0.118          NONE
+             cap4          12960            653.103              0.050         2298          200.931            0.087         1754          205.398            0.117          NONE
+      cap4+eqRisk          12960            678.898              0.052         2298          210.646            0.092         1754          205.933            0.117          NONE
+       cap4+eqRet          12960            687.169              0.053         2298          213.761            0.093         1754          206.104            0.118          NONE
+             cap6          13053            668.268              0.051         2321          212.320            0.091         1770          203.237            0.115          NONE
+      cap6+eqRisk          13053            676.036              0.052         2321          215.464            0.093         1770          203.302            0.115          NONE
+       cap6+eqRet          13053            684.691              0.052         2321          218.968            0.094         1770          203.376            0.115          NONE
+   UNCAPPED(live)          13081            686.405              0.052         2336          219.352            0.094         1785          201.277            0.113          NONE
+
+  DELTA vs baseline per block (weighted-R the cap ADDS or COSTS the book):
+    cap1      train<=2022:  -132.07  test23-24:   -66.18  fwd>=2025:    +3.24
+    cap2      train<=2022:   -73.72  test23-24:   -43.62  fwd>=2025:    +2.13
+    cap3      train<=2022:   -41.71  test23-24:   -24.79  fwd>=2025:    +3.76
+    cap4      train<=2022:   -33.30  test23-24:   -18.42  fwd>=2025:    +4.12
+    cap6      train<=2022:   -18.14  test23-24:    -7.03  fwd>=2025:    +1.96
+--------------------------------------------------------------------------------------------------------
+[8] REGIME CONCENTRATION AT BOOK LEVEL -- criterion (c)
+    a window may VETO only if it spans >= 5 years or >= 100 trades
+--------------------------------------------------------------------------------------------------------
+    era                   yrs   book n             cap1             cap2             cap3             cap4             cap6   UNCAPPED(live)
+    2000-2012 early        13     6243    +265.3/  7.33    +275.1/  6.97    +274.3/  6.42    +270.6/  5.94    +263.3/  5.61    +262.9/  5.60
+    2013-2017 drought       5     2378     +34.8/  0.81     +47.4/  1.10     +59.6/  1.38     +63.1/  1.46     +70.7/  1.64     +78.1/  1.81
+    2018-2022 modern        5     3732    +234.6/  6.76    +270.6/  7.54    +291.2/  7.80    +299.8/  7.89    +314.7/  8.28    +325.8/  8.57
+    2023-2024 test          2     2195    +166.0/  5.14    +188.6/  6.16    +207.4/  7.51    +213.8/  9.07    +225.2/ 10.06    +232.2/ 10.07
+    2025-2026 fwd           2     1707    +211.2/  9.71    +210.1/  8.07    +211.7/  7.35    +212.1/  6.76    +209.9/  5.64    +208.0/  5.35
+    (cell = era book weighted-sumR / era book ret-DD)
+
+    cap1     beats UNCAPPED on book ret/DD in 2/5 eras: ['2000-2012 early', '2025-2026 fwd']
+    cap2     beats UNCAPPED on book ret/DD in 2/5 eras: ['2000-2012 early', '2025-2026 fwd']
+    cap3     beats UNCAPPED on book ret/DD in 2/5 eras: ['2000-2012 early', '2025-2026 fwd']
+    cap4     beats UNCAPPED on book ret/DD in 2/5 eras: ['2000-2012 early', '2025-2026 fwd']
+    cap6     beats UNCAPPED on book ret/DD in 2/5 eras: ['2000-2012 early', '2025-2026 fwd']
+--------------------------------------------------------------------------------------------------------
+[9] WHO ACTUALLY MAKES THE BOOK'S WORST DRAWDOWN? (can a USDJPY cap even move it?)
+--------------------------------------------------------------------------------------------------------
+  book maxDD window 2012-03-16 .. 2012-11-06  = -47.0 weighted-R  (286 trades)
+    XAUUSD_EMA20_Reclaim         -16.46  ( -35.0% of the DD)
+    USDJPY_Long                  -15.27  ( -32.5% of the DD)
+    AUDJPY_Long                   -7.71  ( -16.4% of the DD)
+    EURUSD_MR_DipFade_Long        -6.27  ( -13.3% of the DD)
+    XAUUSD_InsideBreakout         -2.92  (  -6.2% of the DD)
+    GBPJPY_BOS_Long               -1.18  (  -2.5% of the DD)
+    GBPJPY_CHOCH_Long             -0.19  (  -0.4% of the DD)
+    US500_CHOCH_Long              +1.72  (  +3.7% of the DD)
+    US500_BOS_Long                +2.28  (  +4.9% of the DD)
+  -> USDJPY_Long = -32.5% of the book's worst drawdown.
+--------------------------------------------------------------------------------------------------------
+[10] SIGNAL OR PATH NOISE? paired calendar-quarter block bootstrap on the BOOK
+--------------------------------------------------------------------------------------------------------
+  1000 iterations, 107 calendar quarters resampled with replacement, ALL caps
+  evaluated on the SAME drawn quarter sequence (paired) -> the comparison is
+  path-by-path, not two independent single-path statistics.
+  (1s)
+    cap          P(beats uncapped)   median d ret/DD      p05      p95
+    cap1                     0.361            -0.922   -5.811    4.381
+    cap2                     0.486            -0.080   -3.624    4.181
+    cap3                     0.583             0.321   -2.358    3.880
+    cap4                     0.445            -0.130   -1.852    2.565
+    cap6                     0.217            -0.313   -0.923    0.380
+  (baseline book ret/DD on the real path = 23.57)
+  P ~ 0.5, or a p05 that straddles zero, = PATH NOISE, not an improvement.
+========================================================================================================
+BOOK = ROOT   (broker CandleExports 2018-2026)
+========================================================================================================
+--------------------------------------------------------------------------------------------------------
+[1] MANDATORY DATA-QUALITY GATE (manifest clean_from + independent re-measure)
+--------------------------------------------------------------------------------------------------------
+  MANIFEST : | USDJPY.a_Daily.csv | dukascopy | D | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  MANIFEST : | USDJPY.a_H1.csv | dukascopy | H1 | 2000-01-03..2026-07-06 | 2000 | CLEAN |
+  USDJPY H1 file actually loaded: 52,672 bars  2018-01-02 00:00:00 .. 2026-06-19 23:00:00
+  -> every year 2018-2026 has median 24-24 bars/day and <= 0.00% zero-range bars.
+  -> NO backfill / daily-bar-posing-as-H1 signature in ANY year. clean_from = 2018 CONFIRMED independently. The memory line 'USDJPY H1 fake pre-2023' describes the OLD truncated file and is STALE.
+--------------------------------------------------------------------------------------------------------
+[2] CAPTURE-WRAP pbf.sim -> USDJPY_Long builder args (portfolio_backtest_full.py NEVER edited)
+--------------------------------------------------------------------------------------------------------
+  captured: side=1 target_r=7.0 max_hold=48 one_per_day=False allow_overlap=True signal_bars=666 h1_bars=52,672  (9s)
+--------------------------------------------------------------------------------------------------------
+[3] PARITY GATE -- sim_cap must reproduce pbf.sim exactly, BOTH directions
+--------------------------------------------------------------------------------------------------------
+  sim_cap(unlimited)  vs pbf.sim(allow_overlap=True) : PASS (exact)  n=666
+  sim_cap(max_open=1) vs pbf.sim(allow_overlap=False): PASS (exact)  n=241
+--------------------------------------------------------------------------------------------------------
+[4] REBUILD THE FULL LIVE BOOK = MODULE_META minus CUT_MODULES (11 modules)
+--------------------------------------------------------------------------------------------------------
+  live roster (11): AUDJPY_Long, USDJPY_Long, EURUSD_MR_DipFade_Long, US500_ORB_Long, XAUUSD_InsideBreakout, XAUUSD_EMA20_Reclaim, US500_BOS_Long, US500_CHOCH_Long, GBPJPY_CHOCH_Long, GBPJPY_BOS_Long, AUDJPY_CHOCH_Long
+  (RV_Spread_MR / RV_Spread_XAUWTI excluded: KILLED 2026-07-02, MODULE_RISK_PCT = 0.0)
+  Every non-USDJPY leg is REBUILT FROM SOURCE with the unmodified pbf builders on
+  this book's data dirs -- NOT read from a frozen ledger. (Reason: the deep
+  golden-master ledger's XAUUSD leg does not reproduce; see the parity table.)
+    rebuilt XAUUSD x2                n=  4436  (18s)
+    rebuilt AUDJPY_Long              n=   684  (9s)
+    rebuilt EURUSD_MR_DipFade_Long   n=   301  (9s)
+    rebuilt US500_ORB_Long           n=  1309  (29s)
+    rebuilt structure x5             n=   617  (42s)
+  10 non-USDJPY legs rebuilt: n=7,347  (108s total)
+  PARITY of my rebuild vs (i) the frozen mini-v5 reference and (ii) the golden-master ledger portfolio_trades.csv:
+    module                      mine n  mine sumR   ref n  ref sumR    GM n   GM sumR  status
+    AUDJPY_Long                    684      186.8     684     186.8     684     186.8  MATCH both
+    USDJPY_Long                      0        0.0     666     293.5     666     293.5  swapped per cap variant (below)
+    EURUSD_MR_DipFade_Long         301       50.2     301      50.2     301      50.2  MATCH both
+    US500_ORB_Long                1309      158.9    1309     158.9    1309     158.9  MATCH both
+    XAUUSD_InsideBreakout          484      509.0     484     509.0     484     509.0  MATCH both
+    XAUUSD_EMA20_Reclaim          3952     1779.2    3952    1779.2    3952    1779.2  MATCH both
+    US500_BOS_Long                 218       34.5     218      34.5       0       0.0  MATCH both
+    US500_CHOCH_Long               164       39.2     164      39.2       0       0.0  MATCH both
+    GBPJPY_CHOCH_Long               88       57.2      88      57.2       0       0.0  MATCH both
+    GBPJPY_BOS_Long                 73       37.1      73      37.1       0       0.0  MATCH both
+    AUDJPY_CHOCH_Long               74       19.3      74      19.3       0       0.0  MATCH both
+--------------------------------------------------------------------------------------------------------
+[5] BUILD THE USDJPY_Long CAP VARIANTS (module level, net of pbf costs)
+--------------------------------------------------------------------------------------------------------
+  cap1            n=  241  sumR=   +86.6  (0s)
+  cap2            n=  396  sumR=  +166.7  (1s)
+  cap3            n=  492  sumR=  +222.7  (1s)
+  cap4            n=  556  sumR=  +245.7  (1s)
+  cap6            n=  627  sumR=  +278.0  (1s)
+  UNCAPPED(live)  n=  666  sumR=  +293.5  (0s)
+
+  MODULE ALONE (this is the number that must NOT be trusted -- see the gold trap):
+              cap   n  sumR   avgR  maxDD_R  ret_dd  risk_deployed_pct
+             cap1 241  86.6 0.3592    -11.5   7.522              164.0
+             cap2 396 166.7 0.4210    -16.9   9.839              269.0
+             cap3 492 222.7 0.4527    -20.9  10.635              335.0
+             cap4 556 245.7 0.4420    -26.2   9.387              378.0
+             cap6 627 278.0 0.4434    -32.0   8.677              426.0
+   UNCAPPED(live) 666 293.5 0.4406    -33.8   8.690              453.0
+--------------------------------------------------------------------------------------------------------
+[6] BOOK LEVEL -- criterion (a). Full 11-module live book, everything else unchanged.
+--------------------------------------------------------------------------------------------------------
+  BASELINE book (USDJPY unlimited = live): n=8,013  wSumR=+815.4  wDD=-40.1  ret/DD=20.31  compounded 981.1x maxDD -35.9%
+
+  BOOK, USDJPY leg capped, risk per position UNCHANGED at 0.68% ('as-is'),
+  plus two risk-matched controls (eqRisk = same total risk deployed as uncapped;
+  eqRet = scaled to the same MODULE return). Higher book_ret_dd = better.
+          variant  k_usdjpy_risk  usdjpy_risk_pct    n  book_wSumR  book_wDD  book_ret_dd  d_ret_dd_pct  d_wSumR_pct  comp_mult  comp_maxDD_pct  comp_ret_dd
+             cap1          1.000            0.680 7588       674.7    -35.88       18.804         -7.43       -17.25     293.90          -33.02       887.17
+      cap1+eqRisk          2.763            1.879 7588       778.5    -42.24       18.430         -9.27        -4.52     722.52          -37.21      1939.18
+       cap1+eqRet          3.390            2.305 7588       815.4    -44.50       18.323         -9.79         0.00     968.66          -38.65      2503.96
+             cap2          1.000            0.680 7743       729.2    -38.03       19.175         -5.60       -10.57     480.82          -34.47      1391.90
+      cap2+eqRisk          1.682            1.144 7743       806.5    -41.95       19.224         -5.36        -1.09     922.80          -37.05      2487.86
+       cap2+eqRet          1.760            1.197 7743       815.4    -42.40       19.229         -5.33         0.00     991.54          -37.34      2652.48
+             cap3          1.000            0.680 7839       767.3    -39.44       19.454         -4.22        -5.90     667.67          -35.42      1882.17
+      cap3+eqRisk          1.354            0.920 7839       820.9    -41.98       19.556         -3.72         0.67    1039.54          -37.08      2800.66
+       cap3+eqRet          1.318            0.896 7839       815.4    -41.72       19.546         -3.77         0.00     994.60          -36.91      2691.68
+             cap4          1.000            0.680 7903       783.0    -40.14       19.504         -3.98        -3.98     757.48          -35.89      2108.00
+      cap4+eqRisk          1.198            0.815 7903       816.0    -41.70       19.569         -3.66         0.07     991.74          -36.91      2684.48
+       cap4+eqRet          1.194            0.812 7903       815.4    -41.67       19.568         -3.67         0.00     986.98          -36.89      2672.91
+             cap6          1.000            0.680 7974       804.9    -40.14       20.050         -1.29        -1.29     904.70          -35.89      2518.25
+      cap6+eqRisk          1.062            0.722 7974       816.6    -40.63       20.098         -1.05         0.15     994.14          -36.21      2742.86
+       cap6+eqRet          1.056            0.718 7974       815.4    -40.58       20.093         -1.08         0.00     984.40          -36.17      2718.50
+   UNCAPPED(live)          1.000            0.680 8013       815.4    -40.14       20.312          0.00         0.00     981.12          -35.89      2731.20
+
+  ISOLATED-vs-PORTFOLIO check (the gold fast-trend-gate trap, in one table):
+    variant           MODULE ret/DD       d%   BOOK ret/DD       d%   same sign?
+    cap1                       7.52    -13.4         18.80     -7.4   yes
+    cap2                       9.84    +13.2         19.18     -5.6   NO -- module lies
+    cap3                      10.63    +22.4         19.45     -4.2   NO -- module lies
+    cap4                       9.39     +8.0         19.50     -4.0   NO -- module lies
+    cap6                       8.68     -0.1         20.05     -1.3   yes
+    UNCAPPED(live)             8.69     +0.0         20.31     -0.0   yes
+--------------------------------------------------------------------------------------------------------
+[7] 3-BLOCK HOLDOUT AT BOOK LEVEL -- criterion (b)
+    blocks by ENTRY year: train <=2022 / test 2023-24 / forward >=2025
+    MATERIAL loss (desk calibration) = block sum < -5R OR avg < -0.02R
+--------------------------------------------------------------------------------------------------------
+          variant  train<=2022_n  train<=2022_sumWR  train<=2022_avgWR  test23-24_n  test23-24_sumWR  test23-24_avgWR  fwd>=2025_n  fwd>=2025_sumWR  fwd>=2025_avgWR blocks_failed
+             cap1           3684            283.343              0.077         2237          172.045            0.077         1667          219.335            0.132          NONE
+      cap1+eqRisk           3684            346.855              0.094         2237          211.633            0.095         1667          220.033            0.132          NONE
+       cap1+eqRet           3684            369.430              0.100         2237          225.705            0.101         1667          220.281            0.132          NONE
+             cap2           3760            317.403              0.084         2289          194.602            0.085         1694          217.214            0.128          NONE
+      cap2+eqRisk           3760            365.182              0.097         2289          225.288            0.098         1694          216.037            0.128          NONE
+       cap2+eqRet           3760            370.689              0.099         2289          228.825            0.100         1694          215.901            0.127          NONE
+             cap3           3805            336.872              0.089         2324          213.430            0.092         1710          217.023            0.127          NONE
+      cap3+eqRisk           3805            368.539              0.097         2324          236.005            0.102         1710          216.345            0.127          NONE
+       cap3+eqRet           3805            365.303              0.096         2324          233.698            0.101         1710          216.414            0.127          NONE
+             cap4           3837            345.773              0.090         2345          219.802            0.094         1721          217.383            0.126          NONE
+      cap4+eqRisk           3837            365.249              0.095         2345          233.691            0.100         1721          217.075            0.126          NONE
+       cap4+eqRet           3837            364.895              0.095         2345          233.439            0.100         1721          217.081            0.126          NONE
+             cap6           3869            358.484              0.093         2368          231.191            0.098         1737          215.217            0.124          NONE
+      cap6+eqRisk           3869            365.398              0.094         2368          236.266            0.100         1737          214.986            0.124          NONE
+       cap6+eqRet           3869            364.672              0.094         2368          235.734            0.100         1737          215.010            0.124          NONE
+   UNCAPPED(live)           3878            363.935              0.094         2383          238.223            0.100         1752          213.258            0.122          NONE
+
+  DELTA vs baseline per block (weighted-R the cap ADDS or COSTS the book):
+    cap1      train<=2022:   -80.59  test23-24:   -66.18  fwd>=2025:    +6.08
+    cap2      train<=2022:   -46.53  test23-24:   -43.62  fwd>=2025:    +3.96
+    cap3      train<=2022:   -27.06  test23-24:   -24.79  fwd>=2025:    +3.76
+    cap4      train<=2022:   -18.16  test23-24:   -18.42  fwd>=2025:    +4.12
+    cap6      train<=2022:    -5.45  test23-24:    -7.03  fwd>=2025:    +1.96
+--------------------------------------------------------------------------------------------------------
+[8] REGIME CONCENTRATION AT BOOK LEVEL -- criterion (c)
+    a window may VETO only if it spans >= 5 years or >= 100 trades
+--------------------------------------------------------------------------------------------------------
+    era                   yrs   book n             cap1             cap2             cap3             cap4             cap6   UNCAPPED(live)
+    2000-2012 early        13        0              n/a              n/a              n/a              n/a              n/a              n/a
+    2013-2017 drought       5        0              n/a              n/a              n/a              n/a              n/a              n/a
+    2018-2022 modern        5     3668    +264.5/  7.37    +298.5/  7.85    +318.0/  8.06    +326.9/  8.14    +339.6/  8.46    +345.1/  8.60
+    2023-2024 test          2     2242    +184.3/  6.53    +206.8/  7.79    +225.7/  9.58    +232.0/ 11.90    +243.4/ 14.50    +250.5/ 14.80
+    2025-2026 fwd           2     1678    +226.0/ 17.68    +223.8/ 15.52    +223.7/ 13.25    +224.0/ 11.53    +221.9/  8.77    +219.9/  8.15
+    (cell = era book weighted-sumR / era book ret-DD)
+
+    cap1     beats UNCAPPED on book ret/DD in 1/5 eras: ['2025-2026 fwd']
+    cap2     beats UNCAPPED on book ret/DD in 1/5 eras: ['2025-2026 fwd']
+    cap3     beats UNCAPPED on book ret/DD in 1/5 eras: ['2025-2026 fwd']
+    cap4     beats UNCAPPED on book ret/DD in 1/5 eras: ['2025-2026 fwd']
+    cap6     beats UNCAPPED on book ret/DD in 1/5 eras: ['2025-2026 fwd']
+--------------------------------------------------------------------------------------------------------
+[9] WHO ACTUALLY MAKES THE BOOK'S WORST DRAWDOWN? (can a USDJPY cap even move it?)
+--------------------------------------------------------------------------------------------------------
+  book maxDD window 2019-02-04 .. 2019-12-11  = -40.1 weighted-R  (801 trades)
+    US500_ORB_Long               -12.91  ( -32.2% of the DD)
+    EURUSD_MR_DipFade_Long        -9.97  ( -24.8% of the DD)
+    USDJPY_Long                   -7.87  ( -19.6% of the DD)
+    GBPJPY_BOS_Long               -3.27  (  -8.1% of the DD)
+    XAUUSD_EMA20_Reclaim          -3.20  (  -8.0% of the DD)
+    XAUUSD_InsideBreakout         -3.15  (  -7.8% of the DD)
+    GBPJPY_CHOCH_Long             -0.21  (  -0.5% of the DD)
+    US500_CHOCH_Long              +0.77  (  +1.9% of the DD)
+    AUDJPY_CHOCH_Long             +1.23  (  +3.1% of the DD)
+    US500_BOS_Long                +1.48  (  +3.7% of the DD)
+  -> USDJPY_Long = -19.6% of the book's worst drawdown.
+--------------------------------------------------------------------------------------------------------
+[10] SIGNAL OR PATH NOISE? paired calendar-quarter block bootstrap on the BOOK
+--------------------------------------------------------------------------------------------------------
+  1000 iterations, 34 calendar quarters resampled with replacement, ALL caps
+  evaluated on the SAME drawn quarter sequence (paired) -> the comparison is
+  path-by-path, not two independent single-path statistics.
+  (0s)
+    cap          P(beats uncapped)   median d ret/DD      p05      p95
+    cap1                     0.247            -3.252  -13.616    6.193
+    cap2                     0.350            -1.465   -9.295    7.383
+    cap3                     0.397            -0.644   -5.761    6.776
+    cap4                     0.416            -0.367   -3.351    6.346
+    cap6                     0.474            -0.045   -0.903    1.737
+  (baseline book ret/DD on the real path = 20.31)
+  P ~ 0.5, or a p05 that straddles zero, = PATH NOISE, not an improvement.
+========================================================================================================
+PRE-REGISTERED DECISION RULE -- applied line by line (rule fixed BEFORE results)
+========================================================================================================
+  ADOPT a stack cap ONLY IF ALL of:
+   (a) it improves the BOOK's return/maxDD ratio (not merely USDJPY's), AND
+   (b) it survives the 3-block holdout with no MATERIAL loss, AND
+   (c) the benefit is not concentrated in one regime/window, AND
+   (d) it is not a data-quality artifact.
+
+  ---- DEEP BOOK -- baseline (uncapped, live) book ret/DD = 23.572, compounded maxDD -41.8% ----
+   cap1:
+     (a) BOOK ret/DD 21.113 vs 23.572 (-10.4%), book return -17.6%, bootstrap P(beat)=0.361  -> FAIL
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 2/5 eras ['2000-2012 early', '2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+   cap2:
+     (a) BOOK ret/DD 22.960 vs 23.572 (-2.6%), book return -10.4%, bootstrap P(beat)=0.486  -> FAIL
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 2/5 eras ['2000-2012 early', '2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+   cap3:
+     (a) BOOK ret/DD 24.175 vs 23.572 (+2.5%), book return -5.7%, bootstrap P(beat)=0.583  -> PASS (but P<0.95 = not significant)
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 2/5 eras ['2000-2012 early', '2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+
+  ---- ROOT BOOK -- baseline (uncapped, live) book ret/DD = 20.312, compounded maxDD -35.9% ----
+   cap1:
+     (a) BOOK ret/DD 18.804 vs 20.312 (-7.4%), book return -17.2%, bootstrap P(beat)=0.247  -> FAIL
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 1/5 eras ['2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+   cap2:
+     (a) BOOK ret/DD 19.175 vs 20.312 (-5.6%), book return -10.6%, bootstrap P(beat)=0.350  -> FAIL
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 1/5 eras ['2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+   cap3:
+     (a) BOOK ret/DD 19.454 vs 20.312 (-4.2%), book return -5.9%, bootstrap P(beat)=0.397  -> FAIL
+     (b) blocks failed = NONE  -> PASS
+     (c) beats uncapped in 1/5 eras ['2025-2026 fwd']  -> FAIL
+     (d) data gate passed (see [1]); both books built from the same engine.
+

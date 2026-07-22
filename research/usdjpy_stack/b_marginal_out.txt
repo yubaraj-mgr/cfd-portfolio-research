@@ -1,0 +1,633 @@
+USDJPY_Long -- JOB B: MARGINAL VALUE BY STACK LEVEL
+script: research/usdjpy_stack/b_marginal.py    (read-only; pbf never edited)
+pandas 3.0.3  numpy 2.4.6
+
+==============================================================================
+BOOK = DEEP
+==============================================================================
+
+==============================================================================
+0. DATA-QUALITY GATE  (mandatory -- DEEP_DATA_MANIFEST.md)
+==============================================================================
+MEMORY WARNING ON FILE: 'USDJPY H1 fake pre-2023' (daily bars saved as H1).
+VERIFIED AGAINST THE CURRENT FILE, not from memory:
+  H1 file in use : USDJPY.a_H1  span 2000-01-03 00:00:00 .. 2026-07-06 14:00:00  bars=164,535
+  years with median bars/day < 12 (i.e. daily-bars-as-H1): NONE
+  manifest.csv backfill=True years: NONE  (manifest clean_from for USDJPY.a_H1 = 2000, flag CLEAN)
+
+RESOLUTION OF THE CONFLICT: the 'fake pre-2023' warning describes the OLD
+truncated export, which is still on disk as
+  research/dukascopy/data/USDJPY.a_H1.csv.dukascopy_trunc_bak
+  (starts 2018-01-24, all timestamps 00:00:00 = DAILY bars mislabelled H1).
+The live file was replaced with a genuine Dukascopy H1 export (2026-07-06):
+  164,535 bars, 2000-01-03..2026-07-06, median 24 bars/day EVERY year,
+  zero-range < 0.2%/yr, no >1-business-day hole.
+=> USDJPY H1 is CLEAN 2000-2026. The full deep window is usable.
+   CAVEAT that still binds: 2000-2017 is Dukascopy-only (no broker ledger
+   cross-check) and the module's live broker data starts 2018.
+
+==============================================================================
+1. PARITY + SELF-TEST GATES
+==============================================================================
+  golden master  : research\dukascopy\output\portfolio_trades.csv
+  parity USDJPY_Long: rebuilt n=1563 sumR=453.1  |  golden n=1563 sumR=453.1  ->  OK
+  level-reconstruction self-test (allow_overlap=False rebuild): n=616, max level=1 -> OK (all level 1 as required)
+  sim_capped(max_stack=None) vs pbf.sim: IDENTICAL trade-for-trade OK
+
+sim_capped = inspect.getsource(pbf.sim) + 2 inserted lines:
+    if max_stack is not None and len(open_positions) >= max_stack:
+        continue
+  (placed immediately after the existing allow_overlap block, i.e. BEFORE
+   the one-per-day gate and stop/entry construction, so a blocked entry is
+   simply never opened -- exactly what a broker-side stack cap would do.)
+
+==============================================================================
+2. STACK-DEPTH CENSUS (live config, allow_overlap=True)
+==============================================================================
+  module trades: n=1563  sumR(net)=453.1  span 2000-11-15 .. 2026-06-29
+  risk per position = 0.68% of equity
+ level   n  pct  risk_at_this_depth_pct
+     1 560 35.8                    0.68
+     2 376 24.1                    1.36
+     3 246 15.7                    2.04
+     4 163 10.4                    2.72
+     5 103  6.6                    3.40
+     6  50  3.2                    4.08
+     7  34  2.2                    4.76
+     8  16  1.0                    5.44
+     9   8  0.5                    6.12
+    10   3  0.2                    6.80
+    11   3  0.2                    7.48
+    12   1  0.1                    8.16
+  deepest stack level reached: 12 = 8.16% of equity at risk on ONE instrument
+  share of trades that are NOT the first of their stack: 64.2%
+  share of RISK deployed above level 1: 64.2% of positions
+
+==============================================================================
+3. MARGINAL VALUE PER STACK LEVEL (full clean history)
+==============================================================================
+  avgR is NET of costs; seR = standard error of avgR (n-dependent).
+  DECISION FRAME: a level EARNS its risk if avgR > 0 by more than noise.
+     key    n  sumR    avgR    seR  win%    PF  maxDD_R  ret/DD
+ level 1  560 148.2  0.2646 0.0778  41.2 1.467     32.2    4.61
+ level 2  376 111.1  0.2955 0.0942  42.0 1.547     12.2    9.08
+ level 3  246  94.5  0.3842 0.1175  43.1 1.764     14.2    6.67
+ level 4  163  34.8  0.2136 0.1399  42.3 1.381     16.6    2.10
+ level 5  103  14.6  0.1416 0.1718  37.9 1.235     14.2    1.03
+ level 6   50  18.0  0.3594 0.2351  52.0 1.749      5.3    3.39
+ level 7   34  15.8  0.4653 0.2726  52.9 2.155      3.7    4.28
+ level 8   16  11.0  0.6858 0.3113  75.0 4.821      1.4    8.11
+ level 9    8   4.7  0.5900 0.5124  62.5 3.315      1.7    2.70
+level 10    3   1.6  0.5250 0.3622 100.0   inf     -0.0     NaN
+level 11    3  -0.2 -0.0644 0.6330  33.3 0.854      1.3   -0.15
+level 12    1  -1.0 -1.0255    NaN   0.0 0.000     -0.0     NaN
+     ALL 1563 453.1  0.2899 0.0456  42.7 1.538     52.4    8.65
+
+  Grouped (to fight small-n at depth):
+              key    n  sumR   avgR    seR  win%    PF
+               L1  560 148.2 0.2646 0.0778  41.2 1.467
+               L2  376 111.1 0.2955 0.0942  42.0 1.547
+               L3  246  94.5 0.3842 0.1175  43.1 1.764
+               L4  163  34.8 0.2136 0.1399  42.3 1.381
+             L2-3  622 205.6 0.3306 0.0735  42.4 1.629
+             L4-5  266  49.4 0.1858 0.1084  40.6 1.322
+             L6-7   84  33.8 0.4022 0.1772  52.4 1.897
+              L8+   31  16.0 0.5177 0.2201  67.7 3.212
+L2+ (all stacked) 1003 304.9 0.3040 0.0563  43.6 1.580
+       L4+ (deep)  381  99.2 0.2605 0.0870  45.4 1.500
+
+==============================================================================
+4. PER-LEVEL x 3-BLOCK HOLDOUT (train<=2022 / test 2023-24 / fwd 2025+)
+==============================================================================
+  Gate calibration: a block FAILS only on a MATERIAL loss
+  (block sumR < -5R OR avgR < -0.02R).
+            group  train_<=2022_n  train_<=2022_sumR  train_<=2022_avgR  test_2023-24_n  test_2023-24_sumR  test_2023-24_avgR  fwd_2025+_n  fwd_2025+_sumR  fwd_2025+_avgR
+               L1             446              109.3              0.245              70               33.1              0.473           44             5.8           0.132
+               L2             299               83.2              0.278              49               30.2              0.617           28            -2.3          -0.081
+               L3             192               58.0              0.302              34               32.8              0.966           20             3.7           0.183
+               L4             127               25.9              0.204              25                8.4              0.334           11             0.5           0.048
+             L2-3             491              141.2              0.288              83               63.1              0.760           48             1.4           0.029
+             L4-5             199               32.4              0.163              47               16.4              0.349           20             0.6           0.032
+             L6-7              52               26.2              0.503              18               13.9              0.770           14            -6.2          -0.446
+              L8+              12               14.1              1.179               9                3.9              0.429           10            -2.0          -0.196
+L2+ (all stacked)             754              213.8              0.284             157               97.2              0.619           92            -6.2          -0.067
+       L4+ (deep)             263               72.7              0.276              74               34.1              0.461           44            -7.6          -0.172
+
+  MATERIAL-loss flags per group/block:
+    MATERIAL LOSS:                 L2     fwd_2025+ n=  28 sumR=   -2.3 avgR=-0.081
+    MATERIAL LOSS:               L6-7     fwd_2025+ n=  14 sumR=   -6.2 avgR=-0.446
+    MATERIAL LOSS:                L8+     fwd_2025+ n=  10 sumR=   -2.0 avgR=-0.196
+    MATERIAL LOSS:  L2+ (all stacked)     fwd_2025+ n=  92 sumR=   -6.2 avgR=-0.067
+    MATERIAL LOSS:         L4+ (deep)     fwd_2025+ n=  44 sumR=   -7.6 avgR=-0.172
+
+==============================================================================
+5. CAP-K RE-SIM: keep only levels <= K  (MODULE level only)
+==============================================================================
+  Honest method: the simulator is RE-RUN with a hard stack cap, so the
+  surviving trades' own levels are recomputed. (Naively deleting deep
+  rows from the uncapped ledger mis-states every level above the cut.)
+     key    n  sumR   avgR  win%    PF  maxDD_R  ret/DD  peak_risk_%eq  train_<=2022  test_2023-24  fwd_2025+
+  cap<=1  616 166.3 0.2699  41.2 1.475     23.4    7.11           0.68         128.9          33.0        4.4
+  cap<=2  999 283.6 0.2839  41.8 1.513     29.8    9.52           1.36         214.7          66.2        2.8
+  cap<=3 1229 360.8 0.2936  41.7 1.538     39.9    9.05           2.04         261.8          93.9        5.2
+  cap<=4 1373 383.0 0.2790  41.7 1.509     53.3    7.18           2.72         274.1         103.2        5.7
+  cap<=6 1505 418.9 0.2784  41.9 1.507     61.1    6.86           4.08         296.4         120.0        2.5
+  cap<=8 1549 447.0 0.2885  42.5 1.533     55.1    8.11           5.44         317.7         128.1        1.2
+cap<=inf 1563 453.1 0.2899  42.7 1.538     52.4    8.65           8.16         323.1         130.3       -0.4
+
+  MARGINAL step (what each extra allowed level ADDS, re-sim to re-sim):
+              step  d_n  d_sumR  d_avgR_on_new  d_maxDD_R  ret/DD
+  cap<=1 -> cap<=2  383   117.3          0.306        6.4    9.52
+  cap<=2 -> cap<=3  230    77.2          0.336       10.1    9.05
+  cap<=3 -> cap<=4  144    22.2          0.154       13.4    7.18
+  cap<=4 -> cap<=6  132    35.9          0.272        7.8    6.86
+  cap<=6 -> cap<=8   44    28.1          0.639       -6.0    8.11
+cap<=8 -> cap<=inf   14     6.1          0.436       -2.7    8.65
+
+==============================================================================
+6. EQUAL-RISK CONTROL (the honest comparison)
+==============================================================================
+  A stack cap CUTS DEPLOYED RISK, so comparing raw sumR is unfair -- the
+  desk's standing finding is that overlap is a SIZE dial, not an edge
+  ([[overlap-is-leverage]]). Normalise each cap to the SAME average
+  deployed risk by scaling its R-curve so peak position-count matches.
+  Reported: sumR per unit of maxDD (scale-invariant) -- already in ret/DD
+  above. Also: R per POSITION-BAR of exposure (capital efficiency).
+  cap    n  sumR  position_bars  R_per_1000_pos_bars  ret/DD
+  <=1  616 166.3          19241                 8.64    7.11
+  <=2  999 283.6          31826                 8.91    9.52
+  <=3 1229 360.8          39781                 9.07    9.05
+  <=4 1373 383.0          44416                 8.62    7.18
+  <=6 1505 418.9          48863                 8.57    6.86
+  <=8 1549 447.0          50710                 8.81    8.11
+<=inf 1563 453.1          51309                 8.83    8.65
+
+==============================================================================
+7. EXIT-REASON MIX AND HOLD BY LEVEL (texture check)
+==============================================================================
+  counts:
+reason   SL  TIMEOUT  TP
+g                       
+L1      299      251  10
+L2-3    304      306  12
+L4-5    147      114   5
+L6-7     35       49   0
+L8+       6       25   0
+  row %:
+reason    SL  TIMEOUT   TP
+g                         
+L1      53.4     44.8  1.8
+L2-3    48.9     49.2  1.9
+L4-5    55.3     42.9  1.9
+L6-7    41.7     58.3  0.0
+L8+     19.4     80.6  0.0
+  hold / stop / cost:
+        n  med_hold_h  med_stop_dist  med_cost_r   avgR
+g                                                      
+L1    560        39.0          0.394       0.013  0.265
+L2-3  622        46.5          0.443       0.009  0.331
+L4-5  266        33.5          0.437       0.010  0.186
+L6-7   84        48.0          0.498       0.002  0.402
+L8+    31        48.0          0.594       0.000  0.518
+
+==============================================================================
+8. REGIME CONCENTRATION + IS THE DEPTH DIFFERENCE EVEN REAL?
+==============================================================================
+  (a) Is the stacking benefit concentrated in one window? Per-year R,
+      level-1 vs stacked (L2+), on the UNCAPPED ledger.
+       sum        size    
+grp     L1    L2+   L1 L2+
+y                         
+2000   9.6    9.6    5   8
+2001   6.9   -0.7   39  45
+2002   1.0   -2.9   18  16
+2004  -4.8   -5.1    7   5
+2005  10.6   -4.9   29  25
+2006   6.4    7.8   27  36
+2007  11.6   -0.8   20  40
+2008  -2.0   -3.0    2   3
+2009   0.6   -4.5    2   6
+2010  -5.3   -3.3    9   6
+2012  14.0   -4.1   18  32
+2013   4.0   21.5   40  75
+2014  28.6   36.9   41  82
+2015   3.1   21.9   47  84
+2016   0.8   -4.7    5  15
+2017  -3.5   -8.0   21  44
+2018  -0.1   10.0   24  34
+2019  -6.5  -11.6    8  12
+2020  -1.9   -6.4    7  12
+2021  -1.8   45.2   45  83
+2022  38.2  120.8   32  91
+2023   2.7   37.4   37  68
+2024  30.4   59.8   33  89
+2025  -3.3    6.3   16  22
+2026   9.1  -12.4   28  70
+
+  (b) Regime buckets (desk's canonical windows):
+                 window  L1_n  L1_sumR  L1_avgR  L2+_n  L2+_sumR  L2+_avgR  yrs
+2000-2012 (pre-drought)   176     48.4    0.275    222     -11.9    -0.053 13.0
+2013-2017 (THE DROUGHT)   154     33.0    0.214    300      67.6     0.225  5.0
+   2018-2022 (momentum)   116     27.9    0.240    232     158.0     0.681  5.0
+       2023-2024 (test)    70     33.1    0.473    157      97.2     0.619  2.0
+    2025-2026 (forward)    44      5.8    0.132     92      -6.2    -0.067  2.0
+  VETO RULE: a window may veto only if it spans >= 5 years OR >= 100 trades.
+
+  (c) Does per-trade quality DEGRADE with depth? Welch test on avgR.
+      L2+ avgR - L1    avgR = +0.0394 R  (se 0.0960, t = +0.41, n=560/1003)  -> NOT distinguishable from noise
+      L4+ avgR - L1-3  avgR = -0.0388 R  (se 0.1021, t = -0.38, n=1182/381)  -> NOT distinguishable from noise
+      L6+ avgR - L1-5  avgR = +0.1549 R  (se 0.1499, t = +1.03, n=1448/115)  -> NOT distinguishable from noise
+
+  (d) R share vs RISK share (the 'do they earn their risk' identity):
+    levels >=2:  64.2% of positions (=  64.2% of risk deployed, equal-size book) and  67.3% of module R
+    levels >=3:  40.1% of positions (=  40.1% of risk deployed, equal-size book) and  42.8% of module R
+    levels >=4:  24.4% of positions (=  24.4% of risk deployed, equal-size book) and  21.9% of module R
+    levels >=6:   7.4% of positions (=   7.4% of risk deployed, equal-size book) and  11.0% of module R
+    levels >=8:   2.0% of positions (=   2.0% of risk deployed, equal-size book) and   3.5% of module R
+
+  (e) Per-window Welch test, stacked (L2+) vs first (L1):
+     2000-2012 (pre-drought): L2+ - L1 = -0.328 R  t=-2.02  n=176/222  -> DIFFERENT
+     2013-2017 (THE DROUGHT): L2+ - L1 = +0.011 R  t=+0.06  n=154/300  -> noise
+        2018-2022 (momentum): L2+ - L1 = +0.441 R  t=+2.02  n=116/232  -> DIFFERENT
+            2023-2024 (test): L2+ - L1 = +0.146 R  t=+0.50  n=70/157  -> noise
+         2025-2026 (forward): L2+ - L1 = -0.199 R  t=-0.78  n=44/92  -> noise
+
+==============================================================================
+9. PAIRED BLOCK BOOTSTRAP -- is a cap's ret/DD gain a SINGLE-PATH MIRAGE?
+==============================================================================
+  The desk has been burned once already by an 'equal-DD win' that was one
+  path's luck ([[low-rr-leverage-efficiency-null]]). maxDD is a single
+  order statistic with huge sampling error, so we resample it.
+  Method: calendar QUARTERS are the bootstrap blocks (keeps within-quarter
+  clustering intact). Each iteration draws len(Q) quarters with
+  replacement and rebuilds the R-curve for EVERY cap on the SAME drawn
+  quarter sequence -> PAIRED comparison of ret/DD.
+  quarters with trades: 75   iterations: 2000
+  cap  retDD_actual  boot_median  boot_p05  boot_p95
+  <=1          7.11         8.46      3.11     18.16
+  <=2          9.52         8.84      3.29     18.88
+  <=3          9.05         8.92      3.22     19.39
+  <=4          7.18         7.93      2.62     17.86
+  <=6          6.86         7.40      2.28     17.26
+  <=8          8.11         7.81      2.43     18.22
+<=inf          8.65         7.96      2.50     18.41
+
+  PAIRED difference vs UNCAPPED (positive = the cap wins that path):
+cap  median_d_retDD  P(cap wins)   p05  p95
+<=1            0.35        0.543 -5.22 5.63
+<=2            0.74        0.641 -3.29 5.08
+<=3            0.72        0.685 -2.31 4.23
+<=4           -0.08        0.471 -2.69 2.17
+<=6           -0.49        0.114 -2.01 0.20
+<=8           -0.11        0.133 -0.62 0.06
+  READ: P(cap wins) near 0.5 = coin flip = the ret/DD ranking is NOISE.
+
+==============================================================================
+10. THE 'ONE ADVERSE MOVE KILLS ALL N' TAIL, MEASURED
+==============================================================================
+  Mechanism confirmed in the builder: stop_fn = max(close - ll12, atr14),
+  so every entry in a fast run anchors to the SAME 12-bar low -> the same
+  STOP PRICE, with a WIDER stop DISTANCE for each later entry (see the
+  med_stop_dist column in section 7). Each position still risks exactly
+  1R = 0.68% of equity to that shared price, so a shared stop-out books
+  N x -1R. THAT IS ALREADY IN THE LEDGER ABOVE -- it is not an unmodelled
+  risk. What follows sizes the resulting concentrated tail.
+
+  distinct exit bars: 1250   max trades closed in ONE bar: 7
+  worst 10 single-bar aggregate losses (R, and % of equity at 0.68%/pos):
+            exit_dt  n_exits      sumR  n_sl  pct_equity
+2026-05-25 00:00:00        6 -7.931639     6       -5.39
+2026-04-30 11:00:00        7 -7.107491     7       -4.83
+2026-06-03 10:00:00        6 -6.172211     6       -4.20
+2023-11-13 17:00:00        6 -6.150082     6       -4.18
+2014-12-09 09:00:00        6 -5.935915     6       -4.04
+2012-05-04 14:00:00        5 -5.187636     5       -3.53
+2015-06-17 21:00:00        5 -5.158798     5       -3.51
+2024-03-27 12:00:00        5 -5.091406     5       -3.46
+2017-02-22 12:00:00        5 -5.088312     5       -3.46
+2013-07-03 13:00:00        5 -5.076952     5       -3.45
+
+  same-bar SL clusters by size (all-SL bars only):
+         bars    worstR  pct_equity_if_all_SL
+n_exits                                      
+1         308 -1.157895                 -0.68
+2          96 -2.629302                 -1.36
+3          43 -3.208049                 -2.04
+4          19 -4.307489                 -2.72
+5           8 -5.187636                 -3.40
+6           4 -7.931639                 -4.08
+7           1 -7.107491                 -4.76
+
+  NOTE: gap-aware fills mean a cluster stop-out can EXCEED N x -1R (the
+  worst bar books -7.9R on 6 positions = -1.32R each: a gapped open).
+  For scale: the module's own maxDD is 52.4R (~36% of equity as a LINEAR approximation at 0.68%/pos, no compounding, module alone).
+  So the worst single-hour cluster is ~15% of the module's worst
+  cumulative drawdown -- the simultaneous stop-out is real but it is NOT
+  the module's main risk driver; the slow bleed is.
+
+==============================================================================
+BOOK = ROOT
+==============================================================================
+
+==============================================================================
+0. DATA-QUALITY GATE  (mandatory -- DEEP_DATA_MANIFEST.md)
+==============================================================================
+MEMORY WARNING ON FILE: 'USDJPY H1 fake pre-2023' (daily bars saved as H1).
+VERIFIED AGAINST THE CURRENT FILE, not from memory:
+  H1 file in use : USDJPY.a_H1  span 2018-01-02 00:00:00 .. 2026-06-19 23:00:00  bars=52,672
+  years with median bars/day < 12 (i.e. daily-bars-as-H1): NONE
+  manifest.csv backfill=True years: NONE  (manifest clean_from for USDJPY.a_H1 = 2000, flag CLEAN)
+
+RESOLUTION OF THE CONFLICT: the 'fake pre-2023' warning describes the OLD
+truncated export, which is still on disk as
+  research/dukascopy/data/USDJPY.a_H1.csv.dukascopy_trunc_bak
+  (starts 2018-01-24, all timestamps 00:00:00 = DAILY bars mislabelled H1).
+The live file was replaced with a genuine Dukascopy H1 export (2026-07-06):
+  164,535 bars, 2000-01-03..2026-07-06, median 24 bars/day EVERY year,
+  zero-range < 0.2%/yr, no >1-business-day hole.
+=> USDJPY H1 is CLEAN 2000-2026. The full deep window is usable.
+   CAVEAT that still binds: 2000-2017 is Dukascopy-only (no broker ledger
+   cross-check) and the module's live broker data starts 2018.
+   [root book] broker-era data only -- shorter, but a 2nd data source.
+
+==============================================================================
+1. PARITY + SELF-TEST GATES
+==============================================================================
+  golden master  : portfolio_trades.csv
+  parity USDJPY_Long: rebuilt n=666 sumR=293.5  |  golden n=666 sumR=293.5  ->  OK
+  level-reconstruction self-test (allow_overlap=False rebuild): n=241, max level=1 -> OK (all level 1 as required)
+  sim_capped(max_stack=None) vs pbf.sim: IDENTICAL trade-for-trade OK
+
+sim_capped = inspect.getsource(pbf.sim) + 2 inserted lines:
+    if max_stack is not None and len(open_positions) >= max_stack:
+        continue
+  (placed immediately after the existing allow_overlap block, i.e. BEFORE
+   the one-per-day gate and stop/entry construction, so a blocked entry is
+   simply never opened -- exactly what a broker-side stack cap would do.)
+
+==============================================================================
+2. STACK-DEPTH CENSUS (live config, allow_overlap=True)
+==============================================================================
+  module trades: n=666  sumR(net)=293.5  span 2018-11-06 .. 2026-06-10
+  risk per position = 0.68% of equity
+ level   n  pct  risk_at_this_depth_pct
+     1 211 31.7                    0.68
+     2 147 22.1                    1.36
+     3 104 15.6                    2.04
+     4  77 11.6                    2.72
+     5  53  8.0                    3.40
+     6  32  4.8                    4.08
+     7  21  3.2                    4.76
+     8   7  1.1                    5.44
+     9   7  1.1                    6.12
+    10   3  0.5                    6.80
+    11   3  0.5                    7.48
+    12   1  0.2                    8.16
+  deepest stack level reached: 12 = 8.16% of equity at risk on ONE instrument
+  share of trades that are NOT the first of their stack: 68.3%
+  share of RISK deployed above level 1: 68.3% of positions
+
+==============================================================================
+3. MARGINAL VALUE PER STACK LEVEL (full clean history)
+==============================================================================
+  avgR is NET of costs; seR = standard error of avgR (n-dependent).
+  DECISION FRAME: a level EARNS its risk if avgR > 0 by more than noise.
+     key   n  sumR    avgR    seR  win%    PF  maxDD_R  ret/DD
+ level 1 211  64.2  0.3040 0.1290  42.2 1.548     15.2    4.23
+ level 2 147  77.2  0.5250 0.1758  42.2 1.995      8.6    8.98
+ level 3 104  75.3  0.7242 0.1975  51.0 2.731      7.4   10.14
+ level 4  77  33.1  0.4304 0.2020  49.4 1.900      6.2    5.31
+ level 5  53  18.9  0.3562 0.2467  45.3 1.696      5.7    3.34
+ level 6  32  10.0  0.3126 0.3173  46.9 1.591      5.3    1.89
+ level 7  21   7.1  0.3370 0.3683  47.6 1.667      3.7    1.91
+ level 8   7   5.3  0.7638 0.4991  85.7 6.452      1.0    5.45
+ level 9   7   2.0  0.2870 0.4771  57.1 1.985      1.7    1.15
+level 10   3   1.6  0.5250 0.3622 100.0   inf     -0.0     NaN
+level 11   3  -0.2 -0.0644 0.6330  33.3 0.854      1.3   -0.15
+level 12   1  -1.0 -1.0255    NaN   0.0 0.000     -0.0     NaN
+     ALL 666 293.5  0.4406 0.0740  45.8 1.876     33.8    8.69
+
+  Grouped (to fight small-n at depth):
+              key   n  sumR   avgR    seR  win%    PF
+               L1 211  64.2 0.3040 0.1290  42.2 1.548
+               L2 147  77.2 0.5250 0.1758  42.2 1.995
+               L3 104  75.3 0.7242 0.1975  51.0 2.731
+               L4  77  33.1 0.4304 0.2020  49.4 1.900
+             L2-3 251 152.5 0.6075 0.1314  45.8 2.260
+             L4-5 130  52.0 0.4002 0.1557  47.7 1.813
+             L6-7  53  17.1 0.3223 0.2386  47.2 1.620
+              L8+  21   7.7 0.3672 0.2532  66.7 2.437
+L2+ (all stacked) 455 229.3 0.5040 0.0902  47.5 2.052
+       L4+ (deep) 204  76.8 0.3765 0.1194  49.5 1.793
+
+==============================================================================
+4. PER-LEVEL x 3-BLOCK HOLDOUT (train<=2022 / test 2023-24 / fwd 2025+)
+==============================================================================
+  Gate calibration: a block FAILS only on a MATERIAL loss
+  (block sumR < -5R OR avgR < -0.02R).
+            group  train_<=2022_n  train_<=2022_sumR  train_<=2022_avgR  test_2023-24_n  test_2023-24_sumR  test_2023-24_avgR  fwd_2025+_n  fwd_2025+_sumR  fwd_2025+_avgR
+               L1              99               29.0              0.293              70               33.1              0.473           42             2.0           0.047
+               L2              72               50.7              0.704              49               30.2              0.617           26            -3.7          -0.144
+               L3              52               41.5              0.798              34               32.8              0.966           18             1.0           0.054
+               L4              41               24.3              0.592              25                8.4              0.334           11             0.5           0.048
+             L2-3             124               92.2              0.744              83               63.1              0.760           44            -2.8          -0.063
+             L4-5              63               35.0              0.555              47               16.4              0.349           20             0.6           0.032
+             L6-7              21                9.5              0.451              18               13.9              0.770           14            -6.2          -0.446
+              L8+               2                5.8              2.903               9                3.9              0.429           10            -2.0          -0.196
+L2+ (all stacked)             210              142.4              0.678             157               97.2              0.619           88           -10.3          -0.118
+       L4+ (deep)              86               50.2              0.584              74               34.1              0.461           44            -7.6          -0.172
+
+  MATERIAL-loss flags per group/block:
+    MATERIAL LOSS:                 L2     fwd_2025+ n=  26 sumR=   -3.7 avgR=-0.144
+    MATERIAL LOSS:               L2-3     fwd_2025+ n=  44 sumR=   -2.8 avgR=-0.063
+    MATERIAL LOSS:               L6-7     fwd_2025+ n=  14 sumR=   -6.2 avgR=-0.446
+    MATERIAL LOSS:                L8+     fwd_2025+ n=  10 sumR=   -2.0 avgR=-0.196
+    MATERIAL LOSS:  L2+ (all stacked)     fwd_2025+ n=  88 sumR=  -10.3 avgR=-0.118
+    MATERIAL LOSS:         L4+ (deep)     fwd_2025+ n=  44 sumR=   -7.6 avgR=-0.172
+
+==============================================================================
+5. CAP-K RE-SIM: keep only levels <= K  (MODULE level only)
+==============================================================================
+  Honest method: the simulator is RE-RUN with a hard stack cap, so the
+  surviving trades' own levels are recomputed. (Naively deleting deep
+  rows from the uncapped ledger mis-states every level above the cut.)
+     key   n  sumR   avgR  win%    PF  maxDD_R  ret/DD  peak_risk_%eq  train_<=2022  test_2023-24  fwd_2025+
+  cap<=1 241  86.6 0.3592  43.2 1.658     11.5    7.52           0.68          53.0          33.0        0.6
+  cap<=2 396 166.7 0.4210  43.2 1.788     16.9    9.84           1.36         103.1          66.2       -2.5
+  cap<=3 492 222.7 0.4527  43.9 1.874     20.9   10.64           2.04         131.7          93.9       -2.8
+  cap<=4 556 245.7 0.4420  44.4 1.861     26.2    9.39           2.72         144.8         103.2       -2.3
+  cap<=6 627 278.0 0.4434  45.0 1.866     32.0    8.68           4.08         163.5         120.0       -5.5
+  cap<=8 653 290.1 0.4442  45.5 1.875     33.5    8.66           5.44         168.8         128.1       -6.8
+cap<=inf 666 293.5 0.4406  45.8 1.876     33.8    8.69           8.16         171.5         130.3       -8.4
+
+  MARGINAL step (what each extra allowed level ADDS, re-sim to re-sim):
+              step  d_n  d_sumR  d_avgR_on_new  d_maxDD_R  ret/DD
+  cap<=1 -> cap<=2  155    80.1          0.517        5.4    9.84
+  cap<=2 -> cap<=3   96    56.0          0.583        4.0   10.64
+  cap<=3 -> cap<=4   64    23.0          0.359        5.3    9.39
+  cap<=4 -> cap<=6   71    32.3          0.455        5.8    8.68
+  cap<=6 -> cap<=8   26    12.1          0.465        1.5    8.66
+cap<=8 -> cap<=inf   13     3.4          0.262        0.3    8.69
+
+==============================================================================
+6. EQUAL-RISK CONTROL (the honest comparison)
+==============================================================================
+  A stack cap CUTS DEPLOYED RISK, so comparing raw sumR is unfair -- the
+  desk's standing finding is that overlap is a SIZE dial, not an edge
+  ([[overlap-is-leverage]]). Normalise each cap to the SAME average
+  deployed risk by scaling its R-curve so peak position-count matches.
+  Reported: sumR per unit of maxDD (scale-invariant) -- already in ret/DD
+  above. Also: R per POSITION-BAR of exposure (capital efficiency).
+  cap   n  sumR  position_bars  R_per_1000_pos_bars  ret/DD
+  <=1 241  86.6           7604                11.38    7.52
+  <=2 396 166.7          12618                13.21    9.84
+  <=3 492 222.7          16005                13.92   10.64
+  <=4 556 245.7          18223                13.48    9.39
+  <=6 627 278.0          20697                13.43    8.68
+  <=8 653 290.1          21747                13.34    8.66
+<=inf 666 293.5          22297                13.16    8.69
+
+==============================================================================
+7. EXIT-REASON MIX AND HOLD BY LEVEL (texture check)
+==============================================================================
+  counts:
+reason   SL  TIMEOUT  TP
+g                       
+L1      110       97   4
+L2-3    112      131   8
+L4-5     61       67   2
+L6-7     25       28   0
+L8+       5       16   0
+  row %:
+reason    SL  TIMEOUT   TP
+g                         
+L1      52.1     46.0  1.9
+L2-3    44.6     52.2  3.2
+L4-5    46.9     51.5  1.5
+L6-7    47.2     52.8  0.0
+L8+     23.8     76.2  0.0
+  hold / stop / cost:
+        n  med_hold_h  med_stop_dist  med_cost_r   avgR
+g                                                      
+L1    211        40.0          0.378       0.012  0.304
+L2-3  251        48.0          0.403       0.008  0.608
+L4-5  130        48.0          0.434       0.007  0.400
+L6-7   53        48.0          0.457       0.002  0.322
+L8+    21        48.0          0.613       0.000  0.367
+
+==============================================================================
+8. REGIME CONCENTRATION + IS THE DEPTH DIFFERENCE EVEN REAL?
+==============================================================================
+  (a) Is the stacking benefit concentrated in one window? Per-year R,
+      level-1 vs stacked (L2+), on the UNCAPPED ledger.
+       sum        size    
+grp     L1    L2+   L1 L2+
+y                         
+2018   1.0   -5.6    7  12
+2019  -6.5  -11.6    8  12
+2020  -1.9   -6.4    7  12
+2021  -1.8   45.2   45  83
+2022  38.2  120.8   32  91
+2023   2.7   37.4   37  68
+2024  30.4   59.8   33  89
+2025  -3.3    6.3   16  22
+2026   5.3  -16.6   26  66
+
+  (b) Regime buckets (desk's canonical windows):
+                 window  L1_n  L1_sumR  L1_avgR  L2+_n  L2+_sumR  L2+_avgR  yrs
+2000-2012 (pre-drought)     0      0.0      NaN      0       0.0       NaN 13.0
+2013-2017 (THE DROUGHT)     0      0.0      NaN      0       0.0       NaN  5.0
+   2018-2022 (momentum)    99     29.0    0.293    210     142.4     0.678  5.0
+       2023-2024 (test)    70     33.1    0.473    157      97.2     0.619  2.0
+    2025-2026 (forward)    42      2.0    0.047     88     -10.3    -0.118  2.0
+  VETO RULE: a window may veto only if it spans >= 5 years OR >= 100 trades.
+
+  (c) Does per-trade quality DEGRADE with depth? Welch test on avgR.
+      L2+ avgR - L1    avgR = +0.1999 R  (se 0.1574, t = +1.27, n=211/455)  -> NOT distinguishable from noise
+      L4+ avgR - L1-3  avgR = -0.0924 R  (se 0.1512, t = -0.61, n=462/204)  -> NOT distinguishable from noise
+      L6+ avgR - L1-5  avgR = -0.1188 R  (se 0.2011, t = -0.59, n=592/74)  -> NOT distinguishable from noise
+
+  (d) R share vs RISK share (the 'do they earn their risk' identity):
+    levels >=2:  68.3% of positions (=  68.3% of risk deployed, equal-size book) and  78.1% of module R
+    levels >=3:  46.2% of positions (=  46.2% of risk deployed, equal-size book) and  51.8% of module R
+    levels >=4:  30.6% of positions (=  30.6% of risk deployed, equal-size book) and  26.2% of module R
+    levels >=6:  11.1% of positions (=  11.1% of risk deployed, equal-size book) and   8.4% of module R
+    levels >=8:   3.2% of positions (=   3.2% of risk deployed, equal-size book) and   2.6% of module R
+
+  (e) Per-window Welch test, stacked (L2+) vs first (L1):
+        2018-2022 (momentum): L2+ - L1 = +0.385 R  t=+1.59  n=99/210  -> noise
+            2023-2024 (test): L2+ - L1 = +0.146 R  t=+0.50  n=70/157  -> noise
+         2025-2026 (forward): L2+ - L1 = -0.165 R  t=-0.67  n=42/88  -> noise
+
+==============================================================================
+9. PAIRED BLOCK BOOTSTRAP -- is a cap's ret/DD gain a SINGLE-PATH MIRAGE?
+==============================================================================
+  The desk has been burned once already by an 'equal-DD win' that was one
+  path's luck ([[low-rr-leverage-efficiency-null]]). maxDD is a single
+  order statistic with huge sampling error, so we resample it.
+  Method: calendar QUARTERS are the bootstrap blocks (keeps within-quarter
+  clustering intact). Each iteration draws len(Q) quarters with
+  replacement and rebuilds the R-curve for EVERY cap on the SAME drawn
+  quarter sequence -> PAIRED comparison of ret/DD.
+  quarters with trades: 26   iterations: 2000
+  cap  retDD_actual  boot_median  boot_p05  boot_p95
+  <=1          7.52         6.75      1.55     16.38
+  <=2          9.84         7.48      1.86     18.08
+  <=3         10.64         7.90      2.03     18.96
+  <=4          9.39         7.23      1.79     18.08
+  <=6          8.68         6.67      1.61     17.21
+  <=8          8.66         6.79      1.64     17.54
+<=inf          8.69         6.90      1.67     17.60
+
+  PAIRED difference vs UNCAPPED (positive = the cap wins that path):
+cap  median_d_retDD  P(cap wins)   p05  p95
+<=1           -0.39        0.418 -6.35 4.46
+<=2            0.31        0.577 -3.61 4.43
+<=3            0.68        0.684 -2.38 4.31
+<=4            0.21        0.577 -2.44 2.79
+<=6           -0.08        0.433 -1.90 0.76
+<=8           -0.07        0.276 -0.62 0.16
+  READ: P(cap wins) near 0.5 = coin flip = the ret/DD ranking is NOISE.
+
+==============================================================================
+10. THE 'ONE ADVERSE MOVE KILLS ALL N' TAIL, MEASURED
+==============================================================================
+  Mechanism confirmed in the builder: stop_fn = max(close - ll12, atr14),
+  so every entry in a fast run anchors to the SAME 12-bar low -> the same
+  STOP PRICE, with a WIDER stop DISTANCE for each later entry (see the
+  med_stop_dist column in section 7). Each position still risks exactly
+  1R = 0.68% of equity to that shared price, so a shared stop-out books
+  N x -1R. THAT IS ALREADY IN THE LEDGER ABOVE -- it is not an unmodelled
+  risk. What follows sizes the resulting concentrated tail.
+
+  distinct exit bars: 538   max trades closed in ONE bar: 7
+  worst 10 single-bar aggregate losses (R, and % of equity at 0.68%/pos):
+            exit_dt  n_exits      sumR  n_sl  pct_equity
+2026-05-25 00:00:00        6 -7.931639     6       -5.39
+2026-04-30 11:00:00        7 -7.107491     7       -4.83
+2026-06-03 10:00:00        6 -6.172211     6       -4.20
+2023-11-13 17:00:00        6 -6.150082     6       -4.18
+2024-03-27 12:00:00        5 -5.091406     5       -3.46
+2021-12-29 16:00:00        4 -4.225919     4       -2.87
+2019-11-18 16:00:00        4 -4.157216     4       -2.83
+2021-12-10 17:00:00        4 -4.140980     4       -2.82
+2024-07-03 17:00:00        4 -4.133892     4       -2.81
+2021-06-04 16:00:00        4 -4.122984     4       -2.80
+
+  same-bar SL clusters by size (all-SL bars only):
+         bars    worstR  pct_equity_if_all_SL
+n_exits                                      
+1         119 -1.157895                 -0.68
+2          34 -2.629302                 -1.36
+3          17 -3.208049                 -2.04
+4          10 -4.225919                 -2.72
+5           1 -5.091406                 -3.40
+6           3 -7.931639                 -4.08
+7           1 -7.107491                 -4.76
+
+  NOTE: gap-aware fills mean a cluster stop-out can EXCEED N x -1R (the
+  worst bar books -7.9R on 6 positions = -1.32R each: a gapped open).
+  For scale: the module's own maxDD is 33.8R (~23% of equity as a LINEAR approximation at 0.68%/pos, no compounding, module alone).
+  So the worst single-hour cluster is ~15% of the module's worst
+  cumulative drawdown -- the simultaneous stop-out is real but it is NOT
+  the module's main risk driver; the slow bleed is.

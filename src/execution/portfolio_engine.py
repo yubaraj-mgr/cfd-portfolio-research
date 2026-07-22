@@ -2,22 +2,34 @@
 Live portfolio execution engine — runs the whole Python portfolio against MT5.
 
 Per cycle:
-  1. manage timeouts (close positions that hit their module's max_hold)
-  2. if a new H1 bar has closed: refresh a bounded MT5 candle window, evaluate
-     ALL modules (source-of-truth signals), and place orders for fresh signals
-  3. heartbeat; sleep
+  1. heartbeat / close-detection / rogue + drawdown + swap watches
+  2. if a new gate BAR has closed: refresh a bounded MT5 candle window, manage
+     bar-count timeouts, evaluate ALL modules (source-of-truth signals), and
+     place orders for fresh signals
+  3. sleep
 
 Order placement: per-module magic number, IOC, SL+TP always, sized from LIVE
 equity + the chosen risk map. Dedupe: skip a non-overlap module that already
 holds a position; overlap modules may stack (as in the backtest). Restart-safe:
-open positions are read back from MT5 (timeouts use the broker's open time).
+open positions are read back from MT5, and the acted-bar map is persisted.
 
-dry-run mode logs intended orders; demo mode sends them.
+TIMEOUTS COUNT BARS, NOT HOURS (fix 2026-07-14): pbf.sim() holds for `max_hold`
+DATA BARS over a frame with no weekend rows (bars_held = i - entry_i). The old
+engine converted max_hold into wall-clock hours, so a weekend injected 48 phantom
+"hours" the backtest never spends and every position still open at the Friday
+close was force-closed at the Monday reopen — up to 47 bars of hold short, and it
+pre-empted the broker's SL/TP. See manage_timeouts().
+
+dry-run mode logs intended orders; demo mode sends them. dry-run NEVER touches the
+demo dedupe state (its own mode-scoped file) and never consumes a signal bar.
 """
 
+import datetime as dtm
 import json
+import os
 import time
 import traceback
+import types
 
 import pandas as pd
 
@@ -30,7 +42,7 @@ from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.execution import alerts
-from src.data.feed import write_mt5_window
+from src.data.feed import write_mt5_window, rates_to_df
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
 
@@ -70,6 +82,64 @@ M15_SYMBOLS = ["US500.a"]
 SWAP_WATCH_SYMBOLS = ["GBPJPY.a", "AUDJPY.a", "USDJPY.a"]
 SWAP_CHECK_EVERY_S = 3600
 
+# M15 window size (must match write_mt5_window's m15_bars default) — the frame the
+# M15 timeout bar-count reads. 400 M15 bars ~ 4 trading days; ORB's max_hold is 20.
+M15_BARS = 400
+
+# Bar period in seconds, per timeframe key. Used to floor a position's server-time
+# open epoch onto the dt of the bar it was ENTERED on (pbf's entry_i).
+BAR_SECONDS = {"H1": 3600, "M15": 900}
+
+# A rejected order releases its bar so the next gate tick retries — but a HARD reject
+# (10016 INVALID_STOPS, 10019 NO_MONEY) would otherwise spin forever on every tick.
+# After this many attempts the bar is stamped permanently and the desk is alerted.
+MAX_SEND_ATTEMPTS = 3
+
+# ── SEND-RESULT CLASSIFICATION (fix 2026-07-15) ──────────────────────────────────────
+# A RETRY IS ONLY SAFE WHEN THE ORDER PROVABLY DID NOT EXECUTE. This is the WHITELIST of
+# retcodes that mean exactly that: the server refused the request outright, nothing is
+# live, and re-sending the same signal on the next gate tick cannot duplicate anything.
+#
+# EVERYTHING ELSE IS "unknown" — including order_send() -> None. MetaTrader5 returns None
+# on an IPC/transport failure (e.g. -10005 IPC timeout), and that INCLUDES the case where
+# the terminal forwarded the order, the server FILLED it, and only the REPLY was lost.
+# 10008 PLACED (accepted, execution pending), 10012 TIMEOUT and 10031 NO_CONNECTION are the
+# same class, as is any retcode we do not recognise. Treating those as "retryable" was the
+# blocking bug in the first fix: evaluate_and_act saw a batch with no "done", RELEASED the
+# bar, and the US500 M15 gate re-presented the identical H1 bar ~15 min later -> the order
+# went out TWICE. The five overlap=True modules (XAUUSD_InsideBreakout, XAUUSD_EMA20_Reclaim,
+# AUDJPY_Long, USDJPY_Long, EURUSD_MR_DipFade_Long — i.e. the ones that carry the book's P&L)
+# bypass the existing-position guard by design and have no ONE_PER_DAY belt, so nothing else
+# would have caught it. The book is fat-tailed: a doubled position doubles the tail in BOTH
+# directions. Fail-safe (lose a signal) always beats fail-dangerous (duplicate a position).
+_DEFINITIVE_REJECTS = (
+    ("TRADE_RETCODE_REQUOTE",            10004),
+    ("TRADE_RETCODE_REJECT",             10006),   # request rejected
+    ("TRADE_RETCODE_INVALID_PRICE",      10015),
+    ("TRADE_RETCODE_INVALID_STOPS",      10016),
+    ("TRADE_RETCODE_MARKET_CLOSED",      10018),
+    ("TRADE_RETCODE_NO_MONEY",           10019),
+    ("TRADE_RETCODE_PRICE_OFF",          10021),
+    ("TRADE_RETCODE_CLIENT_DISABLES_AT", 10027),   # 'Algo Trading' off in the terminal
+    ("TRADE_RETCODE_INVALID_FILL",       10030),   # unsupported filling mode
+    ("TRADE_RETCODE_CLOSE_ONLY",         10044),   # symbol accepts closing orders only
+)
+
+
+def definitive_reject_codes(mt5):
+    """The whitelist as NUMBERS. The numeric codes ARE the wire protocol, so they are always
+    included; the getattr lookup only ADDS a package constant whose value happens to differ,
+    and can never crash on a missing or renamed name."""
+    codes = {num for _name, num in _DEFINITIVE_REJECTS}
+    for name, _num in _DEFINITIVE_REJECTS:
+        try:
+            v = getattr(mt5, name, None)
+        except Exception:                       # a hostile/partial mt5 stand-in must not kill us
+            v = None
+        if isinstance(v, int) and not isinstance(v, bool):
+            codes.add(v)
+    return codes
+
 
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
@@ -96,13 +166,22 @@ class LivePortfolioEngine:
         # (review fix Phase 3): for the no-overlap structure modules this map is the
         # ONLY guard against re-consuming a still-fresh signal whose position already
         # stopped out — a mid-hour watchdog restart used to wipe it and double-enter.
-        self._acted_path = config.PROJECT_ROOT / "logs" / "last_acted.json"
+        #
+        # MODE-SCOPED (fix 2026-07-14): dry-run used to write the SAME file demo reads,
+        # so a dry-run smoke test silently ATE a real demo signal (the later demo run
+        # SKIP_STALEd it). Only demo owns last_acted.json.
+        name = "last_acted.json" if mode == "demo" else f"last_acted_{mode}.json"
+        self._acted_path = config.PROJECT_ROOT / "logs" / name
         try:
             raw = json.loads(self._acted_path.read_text())
             self._last_acted = {tuple(k.rsplit("|", 1)): pd.Timestamp(v)
                                 for k, v in raw.items()}
         except (OSError, ValueError):
             self._last_acted = {}
+        # (symbol, tf, bar) -> send attempts already made. A retryable rejection RELEASES
+        # the bar (see evaluate_and_act); this counter stops a hard reject from re-sending
+        # on every gate tick forever.
+        self._retry = {}
         # Equity high-water mark for drawdown alerts — PERSISTED across restarts
         # (audit LOW: a restart used to reset the peak and silence DD-band alerts).
         try:
@@ -152,7 +231,7 @@ class LivePortfolioEngine:
     def refresh(self):
         failures = write_mt5_window(self.c, LIVE_DIR, SYMBOLS, self.h1_bars,
                                     self.d1_bars, H4_SYMBOLS, self.h4_bars,
-                                    m15_symbols=M15_SYMBOLS) or []
+                                    m15_symbols=M15_SYMBOLS, m15_bars=M15_BARS) or []
         # REVIEW FIX Phase 3: a PERSISTENTLY failing window (locked file, dead symbol
         # feed) used to warn only in the log. The bar_dt dedupe keeps a frozen CSV
         # from re-firing trades, but its module(s) are dark — say so once per outage.
@@ -210,7 +289,100 @@ class LivePortfolioEngine:
                         f"remove any EA still attached to a chart.")
 
     # ── management ────────────────────────────────────────────────────────────────
+    def _tf_of(self, module):
+        """The module's OWN bar timeframe — max_hold is expressed in THESE bars."""
+        return "M15" if module in M15_MODULES else "H1"
+
+    def _tf_handle(self, tf):
+        return self.c.mt5.TIMEFRAME_M15 if tf == "M15" else self.c.tf_h1()
+
+    def _entry_bar_dt(self, position, tf):
+        """dt of the bar the position was ENTERED on (pbf's entry_i).
+
+        MT5 position epochs are SERVER time and feed.rates_to_df builds `dt` from the
+        SAME epoch (pd.to_datetime(time, unit='s')), so flooring the open epoch to the
+        bar period lands exactly on the entry bar's dt. The engine only sends seconds
+        after a bar closes, so the fill always falls inside the bar it entered on."""
+        secs = BAR_SECONDS[tf]
+        return pd.Timestamp((int(position.time) // secs) * secs, unit="s")
+
+    def _bars_held(self, symbol, tf, entry_dt):
+        """CLOSED bars in the live candle frame with dt > entry_dt — i.e. pbf's
+        bars_held = i - entry_i, counted on the SAME weekend-free bar grid.
+
+        Returns None when it CANNOT be determined; the caller must then NOT close
+        (never fall back to wall clock — that is the bug being fixed)."""
+        handle = self._tf_handle(tf)
+        n = M15_BARS if tf == "M15" else self.h1_bars
+        try:
+            df = self.c.closed_bars(symbol, handle, n)
+        except Exception:
+            self.log.warning("bars_held: closed_bars(%s, %s) failed", symbol, tf, exc_info=True)
+            df = None
+        if df is not None and len(df) and pd.Timestamp(df["dt"].iloc[0]) <= entry_dt:
+            return int((pd.to_datetime(df["dt"]) > entry_dt).sum())
+        # The bounded window does not reach back to the entry (restart / very long
+        # hold), or closed_bars() failed. EXTEND from the entry bar with copy_rates_range.
+        return self._bars_held_range(symbol, handle, tf, entry_dt)
+
+    def _bars_held_range(self, symbol, handle, tf, entry_dt):
+        """Fallback count via copy_rates_range — MUST equal what closed_bars() would give.
+
+        OFF-BY-ONE FIX 2026-07-15 (BLOCKING): the two MT5 calls do NOT return the same set.
+        closed_bars() is copy_rates_from_pos(start_pos=1), which EXCLUDES the currently
+        forming bar. copy_rates_range(start, end) INCLUDES it — the forming bar's OPEN time
+        is <= now <= end, so the range comes back with one EXTRA, not-yet-closed row. Counting
+        it made the fallback report closed_count + 1, i.e. with 47 closed bars held and
+        max_hold 48 the healthy path correctly HELD while this path CLOSED — truncating
+        exactly the 1:7 runners that carry the book.
+
+        So drop every row whose bar has not CLOSED yet: keep only bars whose
+        open + BAR_SECONDS[tf] <= NOW ON THE BROKER'S CLOCK. `now` must be SERVER time — the
+        bar `dt` grid and position.time are server epochs (see _entry_bar_dt), so the wall
+        clock would be wrong by the server's UTC offset (3 whole H1 bars at UTC+3). The tick
+        epoch is that clock. If we cannot read it we return None (= "unknown" -> never close),
+        which is the fail-safe direction: holding a bar too long costs a bar; closing a bar
+        early costs the runner."""
+        secs = BAR_SECONDS[tf]
+        try:
+            now_srv = int(self.c.tick(symbol).time)      # SERVER epoch (same base as rates 'time')
+        except Exception:
+            self.log.warning("bars_held: no server tick for %s - cannot tell which range bar is "
+                             "still forming, NOT counting", symbol, exc_info=True)
+            return None
+        try:
+            start = dtm.datetime.fromtimestamp(entry_dt.timestamp(), tz=dtm.timezone.utc)
+            end = dtm.datetime.now(dtm.timezone.utc) + dtm.timedelta(days=1)
+            rates = self.c.rates_range(symbol, handle, start, end)
+            if rates is None or len(rates) == 0:
+                return None
+            df = rates_to_df(rates)
+            dt = pd.to_datetime(df["dt"])
+            # Resolution-independent epoch (pandas 3 hands back datetime64[s], pandas 2 [ns] —
+            # an .astype("int64") would silently mean SECONDS on one and NANOSECONDS on the other).
+            open_epoch = (dt - pd.Timestamp("1970-01-01")) // pd.Timedelta(seconds=1)
+            closed = (open_epoch + secs) <= now_srv          # exclude the forming bar, exactly
+            return int(((dt > entry_dt) & closed).sum())
+        except Exception:
+            self.log.warning("bars_held: rates_range(%s) from %s failed",
+                             symbol, entry_dt, exc_info=True)
+            return None
+
     def manage_timeouts(self):
+        """Close positions that have held for their module's max_hold — counted in
+        DATA BARS, exactly like pbf.sim().
+
+        pbf: bars_held = i - entry_i over a frame with NO weekend rows; the position is
+        closed at the CLOSE of bar entry_i+max_hold and ONLY AFTER that bar's SL/TP
+        check. Live: bars_held = CLOSED bars in the same frame with dt > entry_bar_dt,
+        so the count only reaches max_hold once that final bar has CLOSED — which is
+        precisely the parity we need, because it gives the broker-side SL/TP the whole
+        final bar before we time out. CALL ON NEW-BAR EVENTS ONLY (see run()), never on
+        the 30s poll: a wall-clock/intrabar timeout pre-empts the stop and the target.
+
+        The old wall-clock version force-closed any position still open at the Friday
+        close on the Monday reopen (a weekend injects 48 phantom "hours" the backtest
+        never spends). Affects the 4 live modules with max_hold > 0."""
         for p in self.c.our_positions(OUR_MAGICS):
             if p.magic in SLEEVE_MAGICS:        # sleeves manage their own exits
                 continue
@@ -218,18 +390,35 @@ class LivePortfolioEngine:
             if module is None:
                 continue
             max_hold = MODULE_META[module][2]
-            if max_hold <= 0:
+            if max_hold <= 0:                   # SL/TP only (gold + the 5 structure longs)
                 continue
-            # max_hold is in the module's OWN bar units: H1 bars = hours for most,
-            # M15 bars for the ORB modules (20 M15 = 5h, NOT 20h — Phase 2).
-            hold_h_limit = max_hold * 0.25 if module in M15_MODULES else float(max_hold)
-            held_h = (self.c.tick(p.symbol).time - p.time) / 3600.0
-            if held_h >= hold_h_limit:
-                r = self.c.close_position(p, comment=f"timeout_{module}")
-                self.log.info("TIMEOUT_CLOSE %s %s held=%.1fh>=%.1fh magic=%s retcode=%s",
-                              module, p.symbol, held_h, hold_h_limit, p.magic, getattr(r, "retcode", None))
-                if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
-                    alerts.closed(self.mode, p.symbol, module, reason=f"timeout {held_h:.0f}h")
+            tf = self._tf_of(module)            # M15 for the ORB modules, else H1
+            entry_dt = self._entry_bar_dt(p, tf)
+            bars = self._bars_held(p.symbol, tf, entry_dt)
+            if bars is None:
+                self.log.warning("TIMEOUT_UNKNOWN %s %s: cannot count %s bars since entry bar "
+                                 "%s - NOT closing (wall clock is never a fallback)",
+                                 module, p.symbol, tf, entry_dt)
+                continue
+            if bars < max_hold:
+                self.log.debug("timeout: %s %s held %d/%d %s bars",
+                               module, p.symbol, bars, max_hold, tf)
+                continue
+            if not self.send_orders:
+                # DRY-RUN (fix 2026-07-15, BLOCKING): this path used to call close_position()
+                # UNCONDITIONALLY — so a dry-run engine sent REAL closes against the LIVE demo
+                # positions, against both the module docstring and the dry-run contract.
+                self.log.info("DRY_RUN_NO_CLOSE %s %s ticket=%s bars_held=%d>=%d %s entry_bar=%s "
+                              "- close INTENDED, nothing sent", module, p.symbol, p.ticket, bars,
+                              max_hold, tf, entry_dt)
+                continue
+            r = self.c.close_position(p, comment=f"timeout_{module}")
+            self.log.info("TIMEOUT_CLOSE %s %s bars_held=%d>=%d %s entry_bar=%s magic=%s retcode=%s",
+                          module, p.symbol, bars, max_hold, tf, entry_dt, p.magic,
+                          getattr(r, "retcode", None))
+            if getattr(r, "retcode", None) == self.c.mt5.TRADE_RETCODE_DONE:
+                alerts.closed(self.mode, p.symbol, module,
+                              reason=f"timeout {bars} {tf} bars")
 
     # ── SL / TP win-loss alerts ───────────────────────────────────────────────────────
     @staticmethod
@@ -299,7 +488,6 @@ class LivePortfolioEngine:
         by_key = {}
         for s in signals:
             by_key.setdefault((s["symbol"], s["tf"]), []).append(s)
-        changed = False
         for (sym, tf), sigs in by_key.items():
             cur = max(s["bar_dt"] for s in sigs)   # all sigs in a book share one bar
             key = (sym, tf)
@@ -315,17 +503,127 @@ class LivePortfolioEngine:
                                  "for new positions - retcode 10044 settlement window) - not "
                                  "dropped, retries when it reopens", sym, tf, cur)
                 continue                         # no try_order, no last_acted -> recovers on reopen
-            for s in sigs:
-                self.try_order(s)
+            if not self.send_orders:
+                # DRY-RUN (fix 2026-07-14): log the INTENT (try_order sizes + logs, sends
+                # nothing) but never consume the bar. The old path stamped last_acted and
+                # persisted it to the SAME file demo reads, so a dry-run smoke test ATE a
+                # real demo signal. The state file is also mode-scoped now (see __init__).
+                self.log.info("HOLD_DRY_RUN %s %s: bar %s - intent logged, nothing sent, "
+                              "bar NOT consumed", sym, tf, cur)
+                for s in sigs:
+                    self.try_order(s)
+                continue
+
+            # a released bar that never came back leaves a counter behind — drop this
+            # book's counters for any bar other than the one we are acting on now.
+            for k in [k for k in self._retry if k[:2] == (sym, tf) and k[2] != str(cur)]:
+                self._retry.pop(k, None)
+
+            # COMMIT INTENT BEFORE SENDING (fix 2026-07-14). A crash between order_send
+            # and the stamp used to leave the bar unconsumed -> the watchdog restart
+            # re-fired the SAME signal and an overlap module (which bypasses the
+            # existing-position check) opened a SECOND position = double risk. Stamping
+            # first is FAIL-SAFE: the worst case is a lost signal, never a duplicate.
             self._last_acted[key] = cur
-            changed = True
-        if changed:
             self._save_last_acted()
+            results = [self.try_order(s) for s in sigs]
+
+            if "unknown" in results:
+                # AMBIGUOUS SEND (fix 2026-07-15, BLOCKING): order_send returned None, or the
+                # retcode was 10008 PLACED / 10012 TIMEOUT / 10031 NO_CONNECTION / something we
+                # do not recognise, and the reconcile re-poll did not (yet) show the position.
+                # We CANNOT know whether it executed, so the bar is NEVER released: the US500
+                # M15 gate re-fires evaluate_and_act 3x/hour inside the same H1 bar, and a
+                # re-send on an overlap module (no existing-position guard, no ONE_PER_DAY belt)
+                # would open a SECOND position. Keep the bar, drop the signal, shout for a
+                # manual reconcile. Losing a signal beats duplicating a position — always.
+                self._retry.pop((sym, tf, str(cur)), None)
+                unknown = [s["module"] for s, r in zip(sigs, results) if r == "unknown"]
+                self.log.error("UNKNOWN_SEND %s %s bar %s: AMBIGUOUS send result for %s - bar "
+                               "stays consumed (a retry could DUPLICATE a live position). "
+                               "RECONCILE MANUALLY.", sym, tf, cur, unknown)
+                alerts.info(f"AMBIGUOUS ORDER on {sym} {tf} bar {cur}: the send result for "
+                            f"{', '.join(unknown)} could NOT be confirmed (transport error / "
+                            f"PLACED / TIMEOUT / no connection). The order MAY BE LIVE. The "
+                            f"engine will NOT retry this bar - a re-send would duplicate the "
+                            f"position if it did fill. CHECK MT5 NOW: if no position exists for "
+                            f"{sym}, place it manually or accept the missed signal.")
+                continue
+
+            if "retryable" not in results:
+                self._retry.pop((sym, tf, str(cur)), None)      # clean batch -> forget attempts
+                continue
+            if "done" in results:
+                # MIXED (some filled, some rejected): KEEP the bar stamped. Releasing it
+                # would RE-SEND the already-filled sig on the next tick = DUPLICATE.
+                # Losing one signal is strictly safer than duplicating one — but say so.
+                self._retry.pop((sym, tf, str(cur)), None)
+                modules = [s["module"] for s, r in zip(sigs, results) if r == "retryable"]
+                self.log.error("MIXED_BATCH %s %s bar %s: some orders filled, REJECTED=%s - bar "
+                               "stays consumed (a release would duplicate the filled leg); the "
+                               "rejected signal(s) are DROPPED", sym, tf, cur, modules)
+                alerts.info(f"MIXED ORDER BATCH on {sym} {tf} bar {cur}: at least one order "
+                            f"FILLED and at least one was REJECTED ({', '.join(modules)}). The "
+                            f"rejected signal(s) are DROPPED on purpose - re-sending the batch "
+                            f"would duplicate the filled position. Check the log and decide "
+                            f"manually whether to place the missing leg.")
+                continue
+
+            if "skipped" in results:
+                # REJECT + SKIP (fix 2026-07-15, BLOCKING re-review): a "skipped" leg means a
+                # no-overlap module ALREADY HOLDS a position and its signal for THIS bar was
+                # correctly consumed. If we released the bar (below), the US500 M15 gate would
+                # re-present the identical H1 bar 15 min later; should that skipped module's
+                # position stop out inside the bar, it would RE-ENTER on the stale, already-
+                # consumed signal -> an extra unmodelled entry pbf.sim() never takes. Release
+                # ONLY when the batch is purely retryable. Here it is not: keep the bar, drop the
+                # rejected leg (fail-safe, same policy as the MIXED batch above).
+                self._retry.pop((sym, tf, str(cur)), None)
+                modules = [s["module"] for s, r in zip(sigs, results) if r == "retryable"]
+                self.log.error("REJECT_WITH_SKIP %s %s bar %s: REJECTED=%s but another leg on this "
+                               "bar already holds a position (skipped) - bar stays consumed to "
+                               "avoid a stale re-entry; rejected signal(s) DROPPED", sym, tf, cur,
+                               modules)
+                alerts.info(f"REJECT+SKIP on {sym} {tf} bar {cur}: {', '.join(modules)} was "
+                            f"rejected while another module on this bar already holds a position. "
+                            f"The rejected signal(s) are DROPPED on purpose - releasing the bar "
+                            f"could re-fire an already-consumed signal. Decide manually whether to "
+                            f"place the missing leg.")
+                continue
+
+            # NOTHING was actually sent -> safe to RELEASE the bar and retry next gate tick.
+            rkey = (sym, tf, str(cur))
+            attempts = self._retry.get(rkey, 0) + 1
+            self._retry[rkey] = attempts
+            if attempts < MAX_SEND_ATTEMPTS:
+                self._last_acted.pop(key, None)
+                self._save_last_acted()
+                self.log.warning("HOLD_REJECTED %s %s: bar %s released (attempt %d/%d), will retry",
+                                 sym, tf, cur, attempts, MAX_SEND_ATTEMPTS)
+            else:
+                # A hard reject (10016 INVALID_STOPS / 10019 NO_MONEY) never heals — stop
+                # spinning on every gate tick. The bar stays stamped (it was stamped before
+                # the send), so the signal is dropped permanently. Tell the desk.
+                self._retry.pop(rkey, None)
+                self.log.error("DROP_REJECTED %s %s: bar %s rejected %d times - giving up, bar "
+                               "stamped permanently", sym, tf, cur, attempts)
+                alerts.info(f"ORDER GIVEN UP on {sym} {tf} bar {cur}: rejected "
+                            f"{attempts} times in a row (hard reject - invalid stops / no money / "
+                            f"unsupported filling?). The signal is now DROPPED. Fix the cause in "
+                            f"MT5; the engine will not retry this bar.")
 
     def _save_last_acted(self):
+        """ATOMIC persist (tmp + os.replace). A crash mid-write used to leave a TRUNCATED
+        last_acted.json, and the loader's `except (OSError, ValueError)` then wiped the
+        WHOLE map to {} — which is exactly how one crash becomes MASS duplicate entries."""
+        if self._acted_path is None:               # loop tests run without persistence
+            return
         try:
-            self._acted_path.write_text(json.dumps(
-                {f"{sym}|{tf}": str(dt) for (sym, tf), dt in self._last_acted.items()}))
+            payload = json.dumps({f"{sym}|{tf}": str(dt)
+                                  for (sym, tf), dt in self._last_acted.items()})
+            tmp = self._acted_path.parent / (self._acted_path.name + ".tmp")
+            tmp.write_text(payload)
+            os.replace(tmp, self._acted_path)      # atomic on Windows and POSIX
         except Exception:                          # persistence must never kill the loop
             self.log.debug("last_acted persist failed", exc_info=True)
 
@@ -350,6 +648,26 @@ class LivePortfolioEngine:
             return False        # fail-open: sim's own one-per-day replay is the second belt
 
     def try_order(self, s):
+        """Place one module's order. Returns an OUTCOME the caller reconciles with the
+        early bar-stamp (fix 2026-07-14, corrected 2026-07-15):
+
+          "done"      - a position IS live (10009 DONE, 10010 DONE_PARTIAL, or an ambiguous
+                        send that the reconcile re-poll PROVED had filled).
+          "skipped"   - a legitimate non-send (no-overlap guard, one_per_day, lot<=0,
+                        dry-run). The bar is CONSUMED: re-presenting it changes nothing.
+          "retryable" - the broker DEFINITIVELY rejected the order (see _DEFINITIVE_REJECTS:
+                        requote, invalid stops, no money, market closed...). The order
+                        PROVABLY did not execute, so the caller may release the bar and
+                        retry on the next gate tick.
+          "unknown"   - WE CANNOT TELL whether a position was opened (order_send -> None,
+                        10008 PLACED, 10012 TIMEOUT, 10031 NO_CONNECTION, or any retcode not
+                        on the whitelist). The caller must KEEP the bar stamped and alert.
+
+        "unknown" is the DEFAULT for anything unrecognised — never "retryable". The first
+        version of this fix collapsed ambiguity into "retryable", and because the caller
+        releases a no-"done" bar, the US500 M15 gate re-presented the same H1 bar 15 min
+        later and the order went out TWICE on the overlap modules (which have no dedupe belt
+        at all). One signal -> two live positions on the modules that carry the whole P&L."""
         module = s["module"]
         magic = MODULE_MAGIC[module]
         symbol, _side, _max_hold, overlap = MODULE_META[module]
@@ -357,14 +675,14 @@ class LivePortfolioEngine:
         existing = self.c.positions(symbol, magic)
         if existing and not overlap:
             self.log.info("SKIP %s reason=existing_position(no_overlap) count=%d", module, len(existing))
-            return
+            return "skipped"
 
         # ONE-PER-DAY guard (Phase 2): the backtest's sim() takes at most one entry per
         # server-time day for these modules — even after an intraday SL exit. Enforce it
         # live via today's broker deal history (restart-safe, unlike an in-process flag).
         if module in ONE_PER_DAY and self._entered_today(symbol, magic):
             self.log.info("SKIP %s reason=one_per_day(already entered today)", module)
-            return
+            return "skipped"
 
         si = self.c.symbol_info(symbol)
         tick = self.c.tick(symbol)
@@ -380,10 +698,10 @@ class LivePortfolioEngine:
                       module, symbol, s["side"], price, sl, tp, rk, lot, magic,
                       "" if lot > 0 else f"(REJECT {why})")
         if lot <= 0:
-            return
+            return "skipped"
         if not self.send_orders:
             self.log.info("DRY_RUN_NO_SEND %s (order not sent)", module)
-            return
+            return "skipped"
 
         req = {
             "action":       self.c.mt5.TRADE_ACTION_DEAL,
@@ -400,17 +718,174 @@ class LivePortfolioEngine:
             "type_filling": self.c.filling_mode_for(symbol),
         }
         r = self.c.send(req)
-        self.log.info("ORDER_RESPONSE %s retcode=%s comment=%s order=%s price=%s",
-                      module, r.retcode, r.comment, getattr(r, "order", None), getattr(r, "price", None))
-        if r.retcode == self.c.mt5.TRADE_RETCODE_DONE:
-            fill = getattr(r, "price", None) or price
-            rr = abs(tp - fill) / abs(fill - sl) if (sl and fill != sl) else None
-            risk_usd = float(lot) * (s["stop_dist"] / si.trade_tick_size) * si.trade_tick_value
-            alerts.trade(self.mode, symbol, module, s["side"], entry=fill,
-                         sl=sl, tp=tp, rr=rr, lot=lot, risk_pct=rk, risk_usd=risk_usd)
-        else:
-            self.log.error("ORDER_FAILED %s retcode=%s comment=%s", module, r.retcode, r.comment)
-            alerts.failed(self.mode, module, r.retcode, r.comment)
+
+        # order_send() returns None on an IPC/transport error (e.g. -10005 IPC timeout). That is
+        # NOT a rejection: the terminal may have forwarded the order, the server may have FILLED
+        # it, and only the REPLY was lost. AMBIGUOUS -> reconcile, then "unknown". (It also must
+        # never raise an AttributeError here, which used to abort the rest of the batch.)
+        if r is None:
+            err = None
+            try:
+                err = self.c.mt5.last_error()
+            except Exception:
+                pass
+            self.log.error("ORDER_SEND_NONE %s: order_send returned None (last_error=%s) - the "
+                           "order MAY still have executed", module, err)
+            return self._resolve_ambiguous(s, None, module, magic, symbol, si, price, sl, tp,
+                                           lot, rk, existing,
+                                           why=f"order_send returned None (last_error={err})")
+
+        retcode = getattr(r, "retcode", None)
+        self.log.info("ORDER_RESPONSE %s retcode=%s comment=%s order=%s price=%s volume=%s",
+                      module, retcode, getattr(r, "comment", None), getattr(r, "order", None),
+                      getattr(r, "price", None), getattr(r, "volume", None))
+
+        DONE = getattr(self.c.mt5, "TRADE_RETCODE_DONE", 10009)
+        DONE_PARTIAL = getattr(self.c.mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)
+        if retcode == DONE or retcode == DONE_PARTIAL:
+            # 10010 DONE_PARTIAL: a position IS live (just smaller than asked). Booking it
+            # as a failure was the old bug — the engine would have re-fired it as a dupe.
+            self._book_fill(s, r, module, magic, symbol, si, price, sl, tp, lot, rk)
+            return "done"
+
+        if retcode in definitive_reject_codes(self.c.mt5):
+            # WHITELIST ONLY: the server refused the request outright. Nothing is live, so a
+            # retry on the next gate tick cannot duplicate anything.
+            self.log.error("ORDER_REJECTED %s retcode=%s comment=%s - the order provably did NOT "
+                           "execute; nothing is live, the bar may be retried",
+                           module, retcode, getattr(r, "comment", None))
+            alerts.failed(self.mode, module, retcode, getattr(r, "comment", "") or "")
+            return "retryable"
+
+        # DEFAULT = UNKNOWN. 10008 PLACED (accepted, execution pending), 10012 TIMEOUT,
+        # 10031 NO_CONNECTION, or any retcode this engine has never seen. A position MIGHT
+        # be live -> reconcile once, then hand "unknown" up; NEVER "retryable".
+        return self._resolve_ambiguous(s, r, module, magic, symbol, si, price, sl, tp, lot, rk,
+                                       existing,
+                                       why=f"retcode {retcode} ({getattr(r, 'comment', None)}) "
+                                           f"is not a definitive rejection")
+
+    def _resolve_ambiguous(self, s, r, module, magic, symbol, si, price, sl, tp, lot, rk,
+                           existing, why):
+        """An AMBIGUOUS send result: we cannot know whether a position was opened.
+
+        Make ONE cheap reconciliation attempt — re-poll positions(symbol, magic), which
+        try_order already sampled into `existing` BEFORE sending. If the count GREW, the order
+        really did execute: book it off the ACTUAL position (fill price + filled volume, SL/TP
+        re-anchored to that fill) and report "done".
+
+        If the count did NOT grow we still return "unknown", never "retryable" — the fill may
+        simply not have landed yet, and a re-send is the one mistake that cannot be undone."""
+        before = list(existing or [])
+        after = None
+        try:
+            after = self.c.positions(symbol, magic)
+        except Exception:
+            self.log.error("RECONCILE_FAILED %s %s: could not re-poll positions after an "
+                           "ambiguous send", module, symbol, exc_info=True)
+        if after is not None and len(after) > len(before):
+            known = {getattr(p, "ticket", None) for p in before}
+            fresh = [p for p in after if getattr(p, "ticket", None) not in known] or [after[-1]]
+            p = fresh[-1]
+            self.log.error("AMBIGUOUS_SEND_FILLED %s %s: %s - but the position count GREW %d -> "
+                           "%d, so the order DID execute (ticket=%s). Booking it as live.",
+                           module, symbol, why, len(before), len(after),
+                           getattr(p, "ticket", None))
+            proxy = types.SimpleNamespace(
+                retcode=getattr(r, "retcode", None),
+                price=float(getattr(p, "price_open", 0) or 0) or None,
+                volume=float(getattr(p, "volume", 0) or 0) or None,
+                order=getattr(p, "ticket", None),
+                deal=None,
+                comment="reconciled_after_ambiguous_send")
+            self._book_fill(s, proxy, module, magic, symbol, si, price, sl, tp, lot, rk)
+            return "done"
+
+        self.log.error("ORDER_UNKNOWN %s %s: %s. The position count did NOT grow (%d) - but a "
+                       "fill may not have landed yet, so this is NOT a rejection. NOT retrying "
+                       "(a re-send could DUPLICATE). RECONCILE %s magic=%s MANUALLY.",
+                       module, symbol, why, len(before), symbol, magic)
+        alerts.failed(self.mode, module, getattr(r, "retcode", "None"),
+                      f"AMBIGUOUS ({why}) - could not confirm whether it filled; NOT retried")
+        return "unknown"
+
+    # ── fill handling ─────────────────────────────────────────────────────────────
+    def _book_fill(self, s, r, module, magic, symbol, si, req_price, req_sl, req_tp, lot, rk):
+        """A position is LIVE. Re-anchor its SL/TP to the ACTUAL fill and report the
+        REALIZED risk (fix 2026-07-14).
+
+        pbf anchors the stop to the real entry (sl = entry_px - side*stop_d), but the
+        live path pinned SL/TP to the PRE-SEND tick price and reported risk_usd from the
+        model stop_dist. Any slippage therefore made realized risk != intended risk (the
+        cardinal rule) — measured +0.11% mean / +1.42% worst on the 13 real fills."""
+        filled = float(getattr(r, "volume", 0) or 0) or float(lot)
+        fill = getattr(r, "price", None)
+        fill = float(fill) if fill else float(req_price)
+
+        sl, tp = req_sl, req_tp
+        if fill != req_price:
+            # sl_offset/tp_offset are offsets FROM THE ENTRY, so this reproduces pbf exactly.
+            new_sl = round(fill + s["sl_offset"], si.digits)
+            new_tp = round(fill + s["tp_offset"], si.digits)
+            if (new_sl, new_tp) != (req_sl, req_tp) and self._modify_sltp(
+                    r, module, magic, symbol, new_sl, new_tp, fill, req_price):
+                sl, tp = new_sl, new_tp
+
+        # Report the risk that is ACTUALLY on the book: fill -> the stop the position
+        # really carries (which is req_sl if the re-anchor modify failed).
+        stop_d = abs(fill - sl)
+        rr = (abs(tp - fill) / stop_d) if (sl and stop_d > 0) else None
+        risk_usd = filled * (stop_d / si.trade_tick_size) * si.trade_tick_value
+        alerts.trade(self.mode, symbol, module, s["side"], entry=fill, sl=sl, tp=tp, rr=rr,
+                     lot=filled, risk_pct=rk, risk_usd=risk_usd)
+
+        if filled < float(lot):
+            # DONE_PARTIAL (or a short fill): we are LIVE but risking LESS than intended.
+            # Do NOT top up — a second deal would be a second position for the overlap
+            # modules and a second entry price for everyone. Say it out loud instead.
+            self.log.error("PARTIAL_FILL %s %s: filled %s of %s lots - risking LESS than intended "
+                           "($%.2f). NOT topping up.", module, symbol, filled, lot, risk_usd)
+            alerts.info(f"PARTIAL FILL: {module} on {symbol} filled {filled} of {lot} lots "
+                        f"(retcode {getattr(r, 'retcode', '?')}). The position IS live but we are "
+                        f"risking LESS than intended (${risk_usd:,.2f} instead of {rk:.2f}% of "
+                        f"equity). Not topping up - a second deal would double the entry.")
+
+    def _modify_sltp(self, r, module, magic, symbol, sl, tp, fill, req_price):
+        """TRADE_ACTION_SLTP re-anchor onto the fill. Defensive: on failure log LOUDLY
+        and alert, but NEVER close the position — it already carries valid (slightly
+        off) levels, and closing it would turn a rounding error into a realized loss."""
+        ticket = getattr(r, "order", None) or getattr(r, "deal", None)
+        if not ticket:
+            self.log.error("SLTP_REANCHOR %s: no position ticket on the send result - levels "
+                           "stay anchored to the pre-send price %s (fill %s)", module, req_price, fill)
+            return False
+        try:
+            m = self.c.send({
+                "action":   self.c.mt5.TRADE_ACTION_SLTP,
+                "symbol":   symbol,
+                "position": int(ticket),
+                "sl":       float(sl),
+                "tp":       float(tp),
+                "magic":    magic,
+            })
+        except Exception:
+            self.log.error("SLTP_REANCHOR %s: modify raised - position KEPT with its original "
+                           "levels", module, exc_info=True)
+            return False
+        rc = getattr(m, "retcode", None)
+        if m is not None and rc == getattr(self.c.mt5, "TRADE_RETCODE_DONE", 10009):
+            self.log.info("SLTP_REANCHOR %s %s: fill %s != request %s -> sl=%s tp=%s (position %s)",
+                          module, symbol, fill, req_price, sl, tp, ticket)
+            return True
+        self.log.error("SLTP_REANCHOR_FAILED %s %s: retcode=%s comment=%s - position KEPT (it "
+                       "still has its original, slightly-off SL/TP; realized risk is reported "
+                       "from the levels actually on the book)",
+                       module, symbol, rc, getattr(m, "comment", None))
+        alerts.info(f"SL/TP RE-ANCHOR FAILED: {module} on {symbol} filled at {fill} (requested "
+                    f"{req_price}) but the SL/TP modify was rejected (retcode {rc}). The position "
+                    f"is LIVE and protected by its original stop - realized risk differs slightly "
+                    f"from intended. No action needed unless it repeats.")
+        return False
 
     # ── alerts ───────────────────────────────────────────────────────────────────────
     def _startup_ping(self):
@@ -512,10 +987,10 @@ class LivePortfolioEngine:
         self._beat()
         self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
         self._detect_closes()       # seed tracked positions (no alert on first pass)
-        self.manage_timeouts()
         self.last_bar = self._gate_bars()
         self.log.info("evaluating current bars %s", self.last_bar)
         self.refresh()
+        self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
         self.evaluate_and_act()
         self.sleeves.run()
 
@@ -529,7 +1004,6 @@ class LivePortfolioEngine:
                 self._beat()                # dead-man heartbeat for the external watchdog
                 self._detect_closes()       # broker SL/TP -> win/loss alert (before we mutate positions)
                 self._check_rogue()         # zombie-EA / manual-position alarm
-                self.manage_timeouts()
                 self._check_drawdown()
                 self._check_swaps()         # carry-flip watch on the long JPY crosses (hourly)
                 self._check_algo_trading()  # alert if the Algo Trading button is off (before we act)
@@ -537,6 +1011,9 @@ class LivePortfolioEngine:
                 if self.last_bar is None:
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
+                    # a restart can land on a position that ALREADY passed its bar limit
+                    # (pbf would have closed it at that bar's close) -> settle it now.
+                    self.manage_timeouts()
                     self.log.info("baseline bars set %s; waiting for the next close to act", t)
                 elif t != self.last_bar:
                     changed = [g for g in t if t.get(g) != self.last_bar.get(g)]
@@ -544,6 +1021,11 @@ class LivePortfolioEngine:
                     self.log.info("new gate bar closed: %s",
                                   {g: str(t[g]) for g in changed})
                     self.refresh()
+                    # TIMEOUTS ARE BAR EVENTS, NOT CLOCK EVENTS (fix 2026-07-14): pbf closes
+                    # at the CLOSE of bar entry_i+max_hold and only AFTER that bar's SL/TP
+                    # check. Running this on the 30s poll fired the timeout INTRABAR and
+                    # pre-empted the broker's stop/target. Exits before entries = pbf order.
+                    self.manage_timeouts()
                     self.evaluate_and_act()
                     self.sleeves.run()
                 else:

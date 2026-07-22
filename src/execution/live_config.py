@@ -12,9 +12,18 @@ live engine — NOT strategy parameters (those live in src/strategy/).
 # refuses to send orders on a non-demo account regardless of this flag.
 ALLOW_REAL_TRADING = False
 
-# Magic number namespace for every order this Python engine places. Lets us find
-# and de-duplicate our own positions without touching anything placed by the EAs.
-MAGIC = 990001
+# ── MAGIC NUMBERS: NOT HERE. DO NOT RE-ADD. ────────────────────────────────────
+# There was a module-independent `MAGIC = 990001` here. It was a BUG and it is
+# DELETED (2026-07-14). 990001 is not a free namespace id — it is AUDJPY_Long's
+# magic (MODULE_MAGIC = MAGIC_BASE + i + 1, insertion-order, src/strategy/module_meta.py).
+# Any order stamped with it was mis-attributed to a REAL module: the rogue-position
+# alarm stayed silent (990001 is inside OUR_MAGICS), the desk auditor booked the
+# stray P&L to AUDJPY_Long, and the portfolio engine would force-close the stray
+# under AUDJPY_Long's 48h max_hold.
+#
+# THE RULE: every order's magic comes from MODULE_MAGIC[module] (see
+# portfolio_engine.py:354 and sleeve_manager.py). Never a constant defined outside
+# module_meta.py. Enforced by tests/test_magic_collision.py.
 
 # ── POLLING / DATA ──────────────────────────────────────────────────────────────
 POLL_SECONDS = 30        # how often to check for a newly-closed H1 bar

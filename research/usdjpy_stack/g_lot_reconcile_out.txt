@@ -1,0 +1,34 @@
+USDJPY_Long trades: 1563   2000-11-15..2026-06-29   equity=$12,000
+
+============================================================================================
+PER-LEG RISK ERROR (realised lot vs continuous intended), at $12K
+============================================================================================
+SKIPPED legs (ideal lot < 0.01 min): 0 of 1563  = 0.00%
+err% : mean +0.02%   median +0.03%   mean|err| 1.17%   worst |err| 6.50%
+err$ : mean +0.014   worst under -5.17   worst over +5.30   (intended $81.60/leg)
+raw_lot: min 0.0605  median 0.236  max 1.183   (skip needs raw_lot < 0.01)
+
+============================================================================================
+BY STACK LEVEL -- is the DEEP leg the one that rounds/skips?
+============================================================================================
+level       n  med_stop   med_lot mean|err%| worst|err%|    skips med_err%
+1         560     0.394     0.250      1.10      6.12        0     0.07
+2         376     0.420     0.240      1.16      6.34        0    -0.10
+3         246     0.464     0.210      1.36      6.50        0     0.04
+4         163     0.437     0.230      1.18      5.46        0     0.28
+5         103     0.430     0.230      1.02      3.25        0    -0.06
+6          50     0.507     0.205      1.18      3.76        0    -0.25
+7          34     0.489     0.220      1.35      4.13        0     0.63
+8          16     0.598     0.180      1.73      3.63        0    -0.13
+L>=4 : n=381  med_stop=0.464  med_lot=0.220  mean|err%|=1.17  worst|err%|=5.46  skips=0
+
+============================================================================================
+AGGREGATE STACK ERROR -- when N legs are open at once, total realised vs total intended
+============================================================================================
+  depth >= 1: n=1554  mean stack risk error -0.00%  worst 6.12%
+  depth >= 2: n= 999  mean stack risk error +0.01%  worst 3.67%
+  depth >= 3: n= 626  mean stack risk error +0.04%  worst 3.37%
+  depth >= 4: n= 380  mean stack risk error +0.03%  worst 2.11%
+  depth >= 6: n= 114  mean stack risk error -0.02%  worst 1.57%
+
+CONCLUSION line printed by caller.

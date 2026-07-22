@@ -1,4 +1,21 @@
 """
+RETIRED 2026-07-14 — DEAD CODE. DO NOT RUN / DO NOT IMPORT. Kept for reference only.
+
+This was the single-strategy LiveEngine driven by the (also retired) run_live.py.
+It is superseded by src/execution/portfolio_engine.py (LivePortfolioEngine), the
+declared live path. It was moved out of src/execution/ because it stamped every
+order with `LC.MAGIC` (990001) — a module-independent constant that COLLIDES with
+AUDJPY_Long's magic in MODULE_MAGIC, silently mis-booking stray positions to a real
+module and blinding both the rogue-position alarm and the desk auditor's CUT-leak
+detector. It also never consulted CUT_MODULES.
+
+`live_config.MAGIC` has been DELETED, so this file will raise AttributeError if run —
+that loud failure is intentional. Any resurrection must take its magic from
+MODULE_MAGIC[module] like portfolio_engine.py / sleeve_manager.py do.
+See archive/run_live.py and tests/test_magic_collision.py.
+
+--- original docstring below ---
+
 Live execution engine.
 
 Per cycle:

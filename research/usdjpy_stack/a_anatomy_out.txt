@@ -1,0 +1,279 @@
+
+==============================================================================
+0. DATA-QUALITY GATE (independent re-check, not provenance on trust)
+==============================================================================
+File : research/dukascopy/data/USDJPY.a_H1.csv
+Span : 2000-01-03 00:00:00 .. 2026-07-06 14:00:00   (164535 H1 bars)
+MANIFEST (research/data_quality/DEEP_DATA_MANIFEST.md, re-run 2026-07-11):
+  USDJPY.a_H1.csv | 2000-01-03..2026-07-06 | clean from 2000 | CLEAN
+MEMORY 'deep-data-manifest' warns 'USDJPY H1 fake pre-2023'. That warning
+describes the OLD truncated file (kept as *.dukascopy_trunc_bak, starts
+2018-01-24). PROVENANCE: replaced 2026-07-06 by a clean IC Markets export.
+Verifying that claim year by year below.
+
+  year   bars  bars/day  zero-range%  max weekday hole  clean?
+  2000   6227     23.95         0.02                1    OK
+  2001   6243     23.92         0.08                1    OK
+  2002   6242     23.92         0.05                1    OK
+  2003   6249     23.94         0.02                1    OK
+  2004   6234     23.79         0.00                1    OK
+  2005   6238     23.99         0.00                1    OK
+  2006   6199     23.93         0.00                2    OK
+  2007   6142     23.71         0.05                2    OK
+  2008   6161     23.70         0.00                2    OK
+  2009   6120     23.63         0.03                2    OK
+  2010   6202     23.85         0.11                1    OK
+  2011   6210     23.88         0.10                1    OK
+  2012   6212     23.89         0.13                2    OK
+  2013   6160     23.69         0.16                2    OK
+  2014   6130     23.67         0.10                2    OK
+  2015   6195     23.92         0.00                2    OK
+  2016   6230     23.96         0.00                1    OK
+  2017   6214     23.99         0.00                2    OK
+  2018   6211     23.98         0.00                2    OK
+  2019   6210     23.98         0.00                2    OK
+  2020   6233     23.97         0.00                2    OK
+  2021   6228     23.95         0.00                1    OK
+  2022   6215     24.00         0.00                2    OK
+  2023   6215     24.00         0.00                2    OK
+  2024   6240     24.00         0.00                2    OK
+  2025   6216     24.00         0.00                2    OK
+  2026   3159     23.93         0.00                1    OK
+
+VERDICT: verified clean_from = 2000  (manifest says 2000)
+=> The stale 'USDJPY H1 fake pre-2023' memory is SUPERSEDED. The refreshed
+   IC Markets file gives ~26 YEARS of real H1. Full window is usable.
+
+==============================================================================
+1. STACK DEPTH DISTRIBUTION
+==============================================================================
+Module   : USDJPY_Long  (allow_overlap=True, max_hold=48h, target 7R)
+Ledger   : research/dukascopy/output/portfolio_trades.csv
+Window   : 2000-11-15 10:00:00 .. 2026-06-29 22:00:00   (1563 trades, 560 episodes)
+Risk     : 0.68% of equity per POSITION (nominal framing)
+
+A) TRADE-WEIGHTED -- depth of the stack at the moment each entry is taken
+   depth   trades   share   cumulative
+       1      560   35.83%      35.83%
+       2      376   24.06%      59.88%
+       3      246   15.74%      75.62%
+       4      163   10.43%      86.05%
+       5      103    6.59%      92.64%
+       6       50    3.20%      95.84%
+       7       34    2.18%      98.02%
+       8       16    1.02%      99.04%
+       9        8    0.51%      99.55%
+      10        3    0.19%      99.74%
+      11        3    0.19%      99.94%
+      12        1    0.06%     100.00%
+   max=12  median=2  mean=2.58  p95=6
+   share of entries taken while >=1 position was ALREADY open: 64.2%
+
+B) TIME-WEIGHTED -- depth over the 20882 H1 bars the module actually holds risk
+   depth    bars   share of open-position time
+       1    7892    37.79%
+       2    5444    26.07%
+       3    3413    16.34%
+       4    2039     9.76%
+       5    1073     5.14%
+       6     398     1.91%
+       7     341     1.63%
+       8     155     0.74%
+       9      79     0.38%
+      10      34     0.16%
+      11      12     0.06%
+      12       2     0.01%
+   max=12  median=2  mean=2.38  p95=5
+   time at depth >=2 : 62.2% of open-position time
+   time at depth >=4 : 19.8% of open-position time
+   module is in the market 12.7% of all H1 bars in the window
+
+==============================================================================
+2. ENTRY CLUSTERING INSIDE A STACK EPISODE
+==============================================================================
+For every episode with >=2 positions: how far apart are the entry PRICES?
+Measured in price, in %, and -- the number that matters -- as a MULTIPLE OF
+ONE STOP DISTANCE. <1 stop apart = the same trade re-bought; >1 = a genuinely
+different price level.
+
+stacked episodes (n>=2): 350 of 560 episodes (62.5%); they contain 1353 of 1563 trades (86.6%)
+
+  metric                                     median     mean      p90      max
+  entry span (price, JPY)                     0.243    0.434    1.093    3.377
+  entry span (% of price)                     0.205    0.362    0.852    2.799
+  entry span (MULTIPLES of one stop)          0.572    0.911    2.237    5.629
+  first->last entry gap (H1 bars)             8.500   20.051   50.100  120.000
+
+  episodes whose entries all sit within 1.00 stop distance : 69.7%
+  episodes whose entries all sit within 0.50 stop distance : 44.3%
+  episodes whose entries all sit within 0.25 stop distance : 22.9%
+  weighted by trades (entry-span<=1 stop episodes hold 52.8% of stacked trades)
+
+==============================================================================
+3. STOP CLUSTERING -- does ONE adverse move kill the whole stack?
+==============================================================================
+stop level of a long = entry_px - stop_dist. In pbf.usdjpy_long,
+    stop_dist = max(close - ll12, atr14)
+so whenever the (close - ll12) term binds, the stop level collapses to the
+12-bar LOW -- which barely moves from one H1 bar to the next. Prediction:
+consecutive entries share a stop BY CONSTRUCTION. Measuring it:
+
+  spread of stop LEVELS inside one episode, as % of one stop distance:
+    median 35.31%   mean 74.82%   p90 217.71%   p99 404.69%   max 611.40%
+  spread in price (JPY): median 0.1210  max 3.1420
+
+  episodes whose stops all sit within     2% of one stop distance:  23.4%  (15.3% of stacked trades)
+  episodes whose stops all sit within     5% of one stop distance:  31.4%  (20.3% of stacked trades)
+  episodes whose stops all sit within    10% of one stop distance:  37.4%  (24.3% of stacked trades)
+  episodes whose stops all sit within    25% of one stop distance:  44.6%  (29.5% of stacked trades)
+  episodes whose stops all sit within    50% of one stop distance:  56.3%  (40.2% of stacked trades)
+
+  PRE-REGISTERED TEST (brief: 'all stops within ~10% of each other'):
+    -> 37.4% of stacked episodes PASS = one adverse move takes out the stack.
+
+  How much FURTHER must price fall to sweep the WHOLE stack once the
+  shallowest stop is hit?  extra distance / one stop distance:
+    median 0.353   p90 2.177   max 6.114   (0 = literally the same level)
+
+  CONSECUTIVE-BAR ENTRY PAIRS (the exact live 2026-07-17 00/01/02 pattern):
+    n = 457 such adjacent-bar pairs
+    stop-level difference: median 0.0020 JPY = 0.57% of one stop distance
+    pairs with stops within 10% of one stop distance : 89.3%
+    entry-price difference: median 19.00% of one stop distance
+    pairs that exit on the SAME BAR                   : 39.8%
+
+==============================================================================
+3B. CONCURRENT-SET VIEW -- the positions actually open AT THE SAME MOMENT
+==============================================================================
+Section 2/3 grouped by EPISODE = a CHAIN of overlaps. With a 48h max hold a
+long signal run chains into one 6-day, 18-deep episode, and its first and last
+entries are days apart -- which DILUTES the clustering. The user's question is
+point-in-time: 'these 3 are open RIGHT NOW, do they share one stop?'. So here
+the unit is the SIMULTANEOUSLY-OPEN SET on each H1 bar, time-weighted.
+
+  12990 H1 bars carry >=2 simultaneously-open USDJPY_Long positions
+  TIME-WEIGHTED across those bars:
+    entry span of the open set : median 0.48 stops   p90 1.31   max 3.57
+    stop span of the open set  : median 13.5% of one stop   p90 114.9%   max 353.7%
+    time with ALL open stops inside     5% of one stop distance:  39.0%
+    time with ALL open stops inside    10% of one stop distance:  46.3%
+    time with ALL open stops inside    25% of one stop distance:  58.5%
+    time with ALL open stops inside    50% of one stop distance:  74.0%
+    time with ALL open stops inside   100% of one stop distance:  87.5%
+
+  JOINTLY-KILLABLE EQUITY -- how much dies on ONE move to the shallowest stop:
+    share of stacked TIME where the WHOLE open set dies together : 46.3%
+    jointly-killable % of equity: max 4.08%  p99 3.40%  p95 2.72%  median 1.36%
+    ratio jointly-killable / total open risk: median 0.75  mean 0.70
+
+==============================================================================
+4. SHARED FATE -- do stacked positions live and die together?
+==============================================================================
+  episodes where ALL positions exit on the SAME H1 bar : 28.3%  (99 of 350)
+  episodes where all exits fall within 1 bar           : 37.1%
+  episodes where all exits fall within 4 bars          : 50.3%
+  episodes where every position shares ONE exit reason : 65.1%
+  episodes where every r_net has the SAME SIGN         : 70.0%
+  median exit-bar span inside an episode               : 4 bars
+
+  POOLED within-episode pair correlation of r_net : +0.545
+  Intraclass correlation (share of r_net variance
+    explained by WHICH EPISODE you are in)        :  0.725  = 72.5%
+  (1.00 = positions in a stack are carbon copies; 0.00 = independent bets)
+
+  r_net of SOLO trades   : n= 210  mean -0.449R  sd 1.339  win% 19.5
+  r_net of STACKED trades: n=1353  mean +0.405R  sd 1.839  win% 46.3
+  CAUTION: that gap is NOT evidence stacking pays. Stacking only HAPPENS when
+  price keeps making 12h highs -- i.e. it is conditioned on the trend already
+  having worked. It is an outcome-selected split, not an ex-ante edge.
+
+  THE ASYMMETRY THAT MATTERS -- losses are shared, wins are staggered:
+    episodes where every position was stopped out (all SL): n=139
+      of those, 71.2% exit on the SAME H1 BAR (one move killed the stack)
+    episodes with any non-SL exit (TP/TIMEOUT): n=211
+      of those, only 0.0% exit on the same bar -- each position times out
+      48h after ITS OWN entry, so winners unwind one by one.
+    exit-reason mix (all USDJPY_Long trades): {'SL': 791, 'TIMEOUT': 745, 'TP': 27}
+    => the stack is CORRELATED ON THE DOWNSIDE and staggered on the upside.
+       That is the worst orientation for risk: the shared-fate concentration
+       shows up precisely in the loss tail.
+
+==============================================================================
+5. TRUE CONCENTRATED RISK vs THE NOMINAL '0.68% PER TRADE' FRAMING
+==============================================================================
+A) Simultaneous OPEN risk on this ONE instrument (depth x 0.68%):
+   max 8.16% of equity   p99 5.44%   p95 3.40%   median 1.36%   mean 1.62%
+   Nominal framing says one bet = 0.68%. The module actually carries
+   >= 1.36% (2 deep) for 62.2% of its open time and >= 2.72% (4 deep) for 19.8%.
+
+B) How much of that simultaneous risk is JOINTLY killable (shared stop)?
+   For each stacked episode: how many of its positions sit within 10% of one
+   stop distance of the SHALLOWEST stop, i.e. die on the SAME adverse move?
+   share of episodes where ALL positions die together : 37.4%
+   jointly-killable equity in one move: max 4.08%  p99 3.40%  median 1.36%
+
+C) REALISED (not hypothetical) episode P&L in % of equity, r_net x 0.68%:
+   worst episode  -5.39% of equity   p1 -3.61%   median -0.69%   best +29.64%
+   worst episode detail: 6 positions, 2026-05-21 09:00:00 .. 2026-05-25 00:00:00, sum -7.93R = -5.39% equity
+   reasons: {'SL': 6}
+
+D) The 8 largest stack EPISODES on record (episode = a CHAIN of overlaps,
+   so n here can exceed the max SIMULTANEOUS depth of 12 -- an 18-position
+   episode ladders in and out over days, never 18 open at once):
+   n   first entry          last entry           entrySpan(stops) stopSpan(%stop) sameExitBar  sumR   equity%
+  18   2023-11-07 04:00:00  2023-11-13 17:00:00      4.046        423.25        False     +9.22    +6.27
+  17   2024-05-08 03:00:00  2024-05-14 16:00:00      2.855        314.46        False     +0.85    +0.58
+  16   2013-06-26 01:00:00  2013-07-03 01:00:00      3.943        364.85        False     +8.65    +5.88
+  13   2014-12-18 16:00:00  2014-12-29 04:00:00      2.774        350.42        False     +7.99    +5.44
+  13   2026-03-11 02:00:00  2026-03-16 00:00:00      1.917        230.46        False     +7.78    +5.29
+  12   2017-12-07 08:00:00  2017-12-12 18:00:00      2.673        278.73        False     +4.59    +3.12
+  12   2026-02-03 12:00:00  2026-02-05 10:00:00      1.657        180.18        False     +6.63    +4.51
+  11   2021-12-22 11:00:00  2021-12-29 12:00:00      2.857        316.33        False     +8.39    +5.70
+
+==============================================================================
+VERDICT -- unique trades, or one trade in N pieces?
+==============================================================================
+Window: 2000-2026, 1563 USDJPY_Long trades on VERIFIED-CLEAN H1 data (26 yr).
+
+THE NUMBER THAT SETTLES IT:
+  entries inside one stack span a median of 0.57 STOP DISTANCES (0.205% of price);
+  70% of stacked episodes keep every entry within ONE stop distance.
+  stop LEVELS inside a stack differ by a median of 35.3% of one stop distance;
+  37% of stacked episodes have every stop within 10% of one stop distance,
+  and 28% of stacked episodes exit EVERY position on the SAME H1 bar.
+  Within-episode r_net intraclass correlation = 0.73 (73% of outcome variance
+  is 'which stack am I in', not 'which position am I').
+
+POINT-IN-TIME (the honest unit for 'one move kills them all'):
+  median stop span of the SIMULTANEOUSLY-OPEN set = 13.5% of one stop distance;
+  46% of stacked TIME has every open stop inside 10% of one stop distance;
+  46% of stacked time the WHOLE open set dies on a single move.
+  Adjacent-bar entries (the live 2026-07-17 case): stops differ by a median of
+  0.57% of one stop distance; 89% of such pairs share a stop within 10%.
+
+VERDICT: **MOSTLY ONE BET IN N PIECES; NOT UNIFORMLY SO.**
+  * The CORE of a stack is one trade re-bought. Entries fired on adjacent H1
+    bars land 19.00% of a stop apart in price and inherit an essentially
+    IDENTICAL stop (0.57% of a stop apart, 89% of pairs within 10%). This is
+    BY CONSTRUCTION: stop_dist = max(close - ll12, atr14), so the stop level
+    pins to the 12-bar LOW, which does not move while price ladders up.
+  * But a stack is NOT always tight. 54% of stacked time the open stops are
+    spread WIDER than 10% of a stop (median span in that wide half = 49% of a
+    stop, p90 of all stacked time = 115%), because a
+    long trend run keeps re-arming the stop higher as ll12 climbs. Those are
+    partly-independent bets stacked into a trailing ladder.
+  * Outcomes: 73% intraclass correlation, 65% of episodes share one exit
+    reason, 70% share the sign of the P&L.
+  * DIRECTIONAL ASYMMETRY (the important part): all-stopped-out episodes exit on
+    the SAME BAR 71% of the time; episodes with a TP/TIMEOUT do so only 0%.
+    The stack behaves like ONE bet when it LOSES and like N bets when it WINS.
+
+SO THE '0.68% PER TRADE' FRAMING UNDERSTATES THE BET:
+  true simultaneous risk on this one instrument reaches 8.16% of equity (12 deep),
+  p99 5.44%; up to 4.08% of it is killable by a SINGLE move to one shared stop.
+  Worst REALISED stack: -5.39% of equity (6 positions, all SL, 2026-05-21).
+
+NOTE ON SCOPE: this is the ANATOMY only. Whether the stacking is WORTH it is a
+separate, book-level test bound by PREREG.md (a)-(d). Memory 'overlap-is-leverage'
+already says overlap is a SIZE dial with unchanged risk-adjusted return, so the
+prior is that concentration is the PRICE of the size, not a bug to be capped.

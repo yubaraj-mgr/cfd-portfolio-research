@@ -1,5 +1,34 @@
 #!/usr/bin/env python3
 """
+RETIRED 2026-07-14 — DEAD CODE. DO NOT RUN. Kept for reference only.
+
+This was the ORIGINAL single-strategy live entry point (one process = one module).
+It was superseded by `run_portfolio_live.py` (LivePortfolioEngine), which is what
+START_ENGINE.bat, start_live.bat and tools/watchdog.py all launch. Nothing imports
+this file; it was left at the repo root as a LOADED GUN. Three defects, any one of
+which loses real money:
+
+  1. CUT MODULES: --strategy DEFAULTED to "EURUSD_FailedNR7_Short", which is in
+     CUT_MODULES (src/strategy/module_meta.py). Neither this file nor the engine
+     ever consulted CUT_MODULES — the only CUT filter in the live path lives in
+     src/strategy/portfolio_live.py and is reached ONLY via LivePortfolioEngine.
+     3 of the 4 registry entries are cut modules. `python run_live.py --mode demo`
+     with no args = live orders on a killed edge.
+  2. MAGIC COLLISION: the engine stamped every order with live_config.MAGIC = 990001,
+     which is AUDJPY_Long's magic in MODULE_MAGIC. Because 990001 is inside OUR_MAGICS,
+     the rogue-position alarm stayed SILENT, the desk auditor mis-booked the stray P&L
+     to AUDJPY_Long (blinding the CUT-leak detector), and the portfolio engine would
+     eventually force-close the stray position under AUDJPY_Long's 48h max_hold.
+     live_config.MAGIC has since been DELETED, so this file no longer even imports.
+  3. NO MUTEX: it had no single_instance_guard(), so it happily CO-RAN with the live
+     portfolio engine and fired duplicate orders.
+
+Resurrecting this requires: a required --strategy that rejects CUT_MODULES, magics
+from MODULE_MAGIC[name] (never a module-independent constant), and the named mutex
+"YubiLivePortfolioEngine". Guarded by tests/test_magic_collision.py.
+
+--- original docstring below ---
+
 Python -> MT5 live execution entry point (DEMO ONLY).
 
 Python strategy logic is the single source of truth; MT5 is only the broker

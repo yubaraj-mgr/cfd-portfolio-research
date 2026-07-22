@@ -1,0 +1,277 @@
+==============================================================================
+JOB D -- USDJPY_Long STACKING: DATA-QUALITY GATE + INDEPENDENCE CHECK
+==============================================================================
+
+PART 1 -- DATA-QUALITY GATE (manifest first, assume nothing)
+------------------------------------------------------------------------------
+manifest.csv rows for USDJPY.a_H1.csv (regenerated 2026-07-11):
+  years 2000..2026  med_bars_day min=24.0 max=24.0  backfill_years=NONE  max zero_rng=0.20%
+  -> DEEP_DATA_MANIFEST.md verdict for USDJPY.a_H1: clean_from = 2000, flag = CLEAN
+
+MEMORY SAYS 'USDJPY H1 fake pre-2023'. VERDICT: that memory is STALE for the
+CURRENT file, and STILL TRUE for the frozen deep reference. Provenance note on disk:
+  | USDJPY.a_H1.csv + USDJPY.a_Daily.csv sourced from ICMarketsAU-Demo (login 23009617) on 2026-07-06.
+  | Replaces the truncated Dukascopy MT5 pull (started 2018-01-24, 2018-2022 backfill/synthetic).
+  | IC Markets = clean deep 2000-01-03..2026-07-06, ~6200 H1 bars/yr, zero-range 0.03%.
+  | Old files kept as *.dukascopy_trunc_bak.
+
+Raw-file audit (median H1 bars per trading day, per year) -- proof, not trust:
+  year | current USDJPY.a_H1.csv | old *.dukascopy_trunc_bak (what the ref was built on)
+  2000 |                24.0 |         -
+  2001 |                24.0 |         -
+  2002 |                24.0 |         -
+  2003 |                24.0 |         -
+  2004 |                24.0 |         -
+  2005 |                24.0 |         -
+  2006 |                24.0 |         -
+  2007 |                24.0 |         -
+  2008 |                24.0 |         -
+  2009 |                24.0 |         -
+  2010 |                24.0 |         -
+  2011 |                24.0 |         -
+  2012 |                24.0 |         -
+  2013 |                24.0 |         -
+  2014 |                24.0 |         -
+  2015 |                24.0 |         -
+  2016 |                24.0 |         -
+  2017 |                24.0 |         -
+  2018 |                24.0 |       1.0   <-- OLD FILE FAKE (daily bars posing as H1)
+  2019 |                24.0 |       1.0   <-- OLD FILE FAKE (daily bars posing as H1)
+  2020 |                24.0 |       1.0   <-- OLD FILE FAKE (daily bars posing as H1)
+  2021 |                24.0 |       1.0   <-- OLD FILE FAKE (daily bars posing as H1)
+  2022 |                24.0 |       1.0   <-- OLD FILE FAKE (daily bars posing as H1)
+  2023 |                24.0 |      24.0
+  2024 |                24.0 |      24.0
+  2025 |                24.0 |      24.0
+  2026 |                24.0 |      24.0
+
+USDJPY_Long trade counts per ledger:
+  research/stop_audit/ref_mini_v5_deep_trades.csv   (built 2026-07-04, BEFORE the
+    2026-07-06 data replacement -> sits on the OLD truncated Dukascopy file)
+      n=391   span 2019-04-15 00:00:00 .. 2026-06-25 10:00:00   sumR=+117.2
+      trades on FAKE (daily-backfilled) H1, entry < 2023-01-01 : n=25 (6.4%), sumR=+1.2 (1.0% of module R)
+      trades on REAL H1, entry >= 2023-01-01                   : n=366 (93.6%), sumR=+116.0 (99.0%)
+
+  research/dukascopy/output/portfolio_trades.csv    (built 2026-07-07, AFTER the
+    replacement -> IC Markets deep H1, manifest clean_from 2000)
+      n=1563   span 2000-11-15 10:00:00 .. 2026-06-29 22:00:00   sumR=+453.1
+
+CROSS-LEDGER CHECK on the window where BOTH files hold real H1 (entry >= 2023-01-01):
+      ref_mini_v5_deep : n=366  sumR=+116.0  avgR=+0.317
+      portfolio_trades : n=363  sumR=+130.0  avgR=+0.358
+      -> CONSISTENT (n diff +3, sumR diff -14.0R). Same signal, different vendor feed;
+         a residual gap here is Dukascopy-vs-IC-Markets tick noise, not a logic bug.
+
+CONCLUSION PART 1:
+  * MANIFEST VERDICT (authoritative, regenerated 2026-07-11): USDJPY.a_H1 clean_from
+    = 2000, flag CLEAN. The memory line 'USDJPY H1 fake pre-2023' is STALE -- the
+    file was REPLACED on 2026-07-06 with an IC Markets deep pull (provenance above,
+    old file kept as *.dukascopy_trunc_bak). Verified independently: 24.0 median H1
+    bars/day every year 2000-2026, backfill flag NONE, zero-range <=0.20%.
+  * So the usable USDJPY history is NOT short: 1563 clean USDJPY_Long trades over
+    25.6 years. This study is NOT data-capped -- PROVIDED the clean ledger is used.
+  * THE ONE BIG CAVEAT, AND IT IS BIG: the frozen deep reference this study pack was
+    handed (research/stop_audit/ref_mini_v5_deep_trades.csv, built 2026-07-04) PREDATES
+    the 2026-07-06 data fix. Its USDJPY_Long block is a 7.2-year stub whose 2019-2022
+    section is DAILY BARS POSING AS H1 (1.0 bar/day). Those 4 fake years yield only
+    25 trades / +1.2R (6.4% of n); the module's whole reference history is
+    effectively the 366 REAL trades from 2023-01 on -- a 3.5-YEAR SAMPLE.
+    Intrabar stop/target sequencing -- exactly what decides whether stacked legs die
+    together -- CANNOT be measured on a daily bar. Any USDJPY stacking conclusion
+    computed off ref_mini_v5_deep_trades.csv is a 3.5-year, single-regime (post-2022
+    yen-carry blowoff) result, and should be treated as anecdote, not evidence.
+  * ACTION FOR THE DESK: ref_mini_v5_deep_trades.csv should be REGENERATED before it
+    is cited again for USDJPY. Everything in Part 2 below therefore uses the clean
+    post-fix ledger research/dukascopy/output/portfolio_trades.csv (2000-11..2026-06).
+
+==============================================================================
+PART 2 -- INDEPENDENCE TEST (clean ledger: portfolio_trades.csv, 2000-11..2026-06)
+------------------------------------------------------------------------------
+Stack-depth distribution (level = how many USDJPY_Long positions were already open):
+  level |    n |   % of trades |    sumR |  avgR   |  PF   | win%
+      1 |  560 |        35.8% |  +148.2 | +0.265 |  1.47 | 41.2%
+      2 |  376 |        24.1% |  +111.1 | +0.296 |  1.55 | 42.0%
+      3 |  246 |        15.7% |   +94.5 | +0.384 |  1.76 | 43.1%
+      4 |  163 |        10.4% |   +34.8 | +0.214 |  1.38 | 42.3%
+      5 |  103 |         6.6% |   +14.6 | +0.142 |  1.23 | 37.9%
+      6 |   50 |         3.2% |   +18.0 | +0.359 |  1.75 | 52.0%
+      7 |   34 |         2.2% |   +15.8 | +0.465 |  2.15 | 52.9%
+      8 |   16 |         1.0% |   +11.0 | +0.686 |  4.82 | 75.0%
+      9 |    8 |         0.5% |    +4.7 | +0.590 |  3.31 | 62.5%
+     10 |    3 |         0.2% |    +1.6 | +0.525 |   inf | 100.0%
+     11 |    3 |         0.2% |    -0.2 | -0.064 |  0.85 | 33.3%
+     12 |    1 |         0.1% |    -1.0 | -1.025 |  0.00 |  0.0%
+  max stack depth observed = 12  (=8.16% of equity at 0.68%/position)
+
+R SHARE:  level-1 entries = +148.2R (32.7% of module sumR) on 560 trades (35.8%)
+          level-2+ entries = +304.9R (67.3% of module sumR) on 1003 trades (64.2%)
+          risk deployed:   level-2+ carries 64.2% of all risk placed by this module.
+
+DAILY P&L CORRELATION (R booked on exit date), level-1-only vs level-2+:
+  all calendar days (n=9358, mostly flat)          corr = +0.368
+  active days only  (n=737, either leg trades)    corr = +0.359
+  days BOTH legs realise (n=300)                  corr = +0.759
+  monthly R                                       corr = +0.509
+
+CLUSTER TEST -- a 'cluster' = a run of overlapping USDJPY_Long positions:
+  clusters total = 560 ; multi-position clusters = 350 (62.5%) ; positions inside them = 1353
+  all members SAME SIGN of R          : 245 / 350 = 70.0%   (independent bets would be ~50%)
+  all members SAME exit reason        : 228 / 350 = 65.1%
+  all members exit on the SAME BAR    : 99 / 350 = 28.3%
+  stop-price dispersion inside a cluster, measured in R (0 = literally one shared stop):
+     median 0.35 R | mean 0.75 R | p90 2.18 R   -> clusters with all stops within 0.25R: 44.6%
+  entry-price dispersion inside a cluster, in R:
+     median 0.57 R | mean 0.91 R | p90 2.24 R
+
+PAIRWISE: every (first-in-cluster, later-in-cluster) pair, n=1003
+  corr(R_first, R_later) = +0.623 ; both-lose 30.3% ; both-win 43.5% ; opposite 26.2%
+
+COUNTERFACTUAL -- (i) uncapped stacking  vs  (ii) LEVEL-1-ONLY scaled x2.791 so the
+total risk deployed matches (same sum of risk_pct placed over 25.6 years):
+  metric              |   (i) uncapped |  (ii) L1 scaled
+  sumR                |        +453.1 |         +413.6
+  maxDD (R)           |         -52.4 |          -89.8
+  return/maxDD        |          8.65 |           4.61
+  PF                  |          1.54 |           1.47
+  trades              |          1563 |            560
+  avgR/trade          |        +0.290 |         +0.265
+  corr of the two daily curves (active days) = +0.686
+  corr of the two EQUITY curves              = +0.948
+
+3-BLOCK SPLIT of the counterfactual (train <=2022 / test 2023-24 / forward >=2025),
+module-level only -- NOT a book-level adoption test:
+  block        | uncapped sumR  avgR |  L1-scaled sumR  avgR | n_all  n_L1
+  train<=2022  |        +323.1 +0.269 |          +304.9 +0.684 |  1200   446
+  test 23-24   |        +130.3 +0.574 |           +92.5 +1.321 |   227    70
+  fwd >=2025   |          -0.4 -0.003 |           +16.2 +0.367 |   136    44
+
+WHERE THE LEVEL-2+ R COMES FROM (regime-concentration check), by 5-year window:
+  window     | n_L1  sumR_L1 | n_L2+  sumR_L2+ | L2+ share of module R
+  2000-2005  |   69    +12.6 |   74      +0.9 | +6.9%
+  2005-2010  |   80    +27.1 |  110      -5.4 | -25.0%
+  2010-2015  |  108    +41.2 |  195     +51.0 | +55.3%
+  2015-2020  |  105     -6.3 |  189      +7.7 | +532.6%
+  2020-2027  |  198    +73.5 |  435    +250.6 | +77.3%
+
+ROBUSTNESS -- same independence numbers on sub-windows (is this one regime?):
+  window        |  n   | L2+ R share | pair corr | same-sign clusters | ret/DD unc | ret/DD L1sc
+  FULL 2000-26  | 1563 |       67.3% |    +0.623 |          70.0% |       8.65 |        4.61
+  pre-2013      |  398 |      -32.4% |    +0.672 |          70.8% |       0.82 |        3.46
+  2013-2022     |  802 |       78.8% |    +0.630 |          69.7% |       5.47 |        1.89
+  2023+ (ref win) |  363 |       70.1% |    +0.612 |          69.6% |       3.74 |        7.54
+
+==============================================================================
+PART 3 -- LIVE ENGINE vs BACKTEST: does live stack the way pbf models it?
+------------------------------------------------------------------------------
+Read (not executed): portfolio_backtest_full.py, src/strategy/module_meta.py,
+src/strategy/portfolio_live.py, src/execution/portfolio_engine.py.
+
+[1] pbf builder -- portfolio_backtest_full.py:610-624
+      def usdjpy_long(allow_overlap: bool = True, use_filter: bool = False):
+          ...
+          return sim(h, sig, +1, stop_fn, 7.0, 48, sym, "USDJPY_Long",
+                     allow_overlap=allow_overlap)
+    CONFIRMED allow_overlap=True by default, target 7R, max_hold 48 bars, no one_per_day.
+
+[2] pbf.sim stacking rule -- portfolio_backtest_full.py:320-322
+      # AllowOverlap=false: block if ANY position open in this module
+      if not allow_overlap and open_positions:
+          continue
+    With allow_overlap=True the guard is bypassed: ONE new position per signal BAR,
+    unlimited depth, every position carries its OWN sl/tp computed from its OWN entry
+    open (pbf:334-336: entry_px=open; sl=entry_px-side*stop_d; tp=...). There is NO
+    stack cap and NO shared-stop code anywhere -- the shared stop the user saw is an
+    EMERGENT property of the signal (stop = close-ll12 off nearly the same 12h low).
+
+[3] live wiring -- src/strategy/portfolio_live.py:35
+      lambda: pbf.usdjpy_long(allow_overlap=True, use_filter=False),   # USDJPY_Long 0.68%
+    The live engine CALLS THE PBF FUNCTION ITSELF (monkeypatched loaders + one synthetic
+    forming bar). Zero re-implementation -> the signal cannot drift.
+
+[4] live overlap gate -- src/execution/portfolio_engine.py:673-678
+      symbol, _side, _max_hold, overlap = MODULE_META[module]
+      existing = self.c.positions(symbol, magic)
+      if existing and not overlap:
+          ... return "skipped"
+    MODULE_META["USDJPY_Long"] = ("USDJPY.a", "long", 48, True)  (module_meta.py:15)
+    -> overlap True, so the existing-position guard is bypassed live exactly as in sim.
+    USDJPY_Long is NOT in ONE_PER_DAY (module_meta.py:99 = {USDJPY_Short, US500_PDL_Sweep,
+    USTEC_ORB_Long, US500_ORB_Long}) -- matching sim(), which passes no one_per_day here.
+
+[5] one-entry-per-bar belt -- portfolio_engine.py:527-528 stamps _last_acted[key]=cur
+    BEFORE sending, and :531-551 keeps the bar consumed on an ambiguous send. That is the
+    live equivalent of sim()'s per-bar loop: at most ONE new USDJPY_Long position per H1
+    bar. The comments at :669-670 and :537 show the desk already hit the failure mode
+    (a released bar re-fired and double-stacked an overlap module) and fixed it fail-safe.
+
+VERDICT PART 3: NO live-vs-backtest divergence in the STACKING LOGIC. Live and pbf both
+stack unbounded, one per bar, each leg with its own SL/TP. The user's 3 live positions
+(2026-07-17 00/01/02) are exactly what pbf.sim() would have booked.
+
+RESIDUAL DIVERGENCE RISK (not stacking logic, flagged not measured -- needs broker data):
+  * pbf risks a continuous 0.68% per leg; live rounds lot to the broker step and SKIPS
+    any leg whose ideal lot < volume_min (portfolio_engine.py:694-701 -> lot_by_risk).
+    At $12K equity a deep stack's later legs are the ones most likely to round or be
+    skipped, so realised stack risk can differ from the modelled 0.68% x N. Reconcile
+    REALISED risk vs INTENDED on the next stacked cluster.
+  * pbf's timeout closes at the H1 bar CLOSE at exactly 48 bars; the live timeout runs
+    off the poll loop (portfolio_engine.py:392). A stacked cluster amplifies any slippage
+    in that exit N-fold. Worth a separate parity check; out of scope for Job D.
+
+==============================================================================
+JOB D VERDICT (scope: data quality + independence + live parity. NOT a book-level
+adoption test -- by the isolated-vs-portfolio rule I cannot and do not recommend a cap.)
+------------------------------------------------------------------------------
+1. DATA: gate PASSES on the clean ledger (USDJPY H1 clean_from 2000, verified 24.0
+   bars/day 2000-2026). The memory 'fake pre-2023' is STALE. But the frozen deep
+   reference is NOT fixed -- for USDJPY it is a 3.5-year real sample. Regenerate it.
+
+2. INDEPENDENCE: the stacked legs are NOT independent bets, and they are NOT one
+   trade in N pieces either. They are a HIGHLY CORRELATED SIZE ADD-ON:
+     - 70.0% of multi-position clusters resolve ALL-SAME-SIGN (chance ~50%),
+       pairwise corr(R_first, R_later) = +0.62, and in 44.6% of clusters every stop
+       sits within 0.25R of the others -- the user's read of the 2026-07-17 cluster
+       is CORRECT and TYPICAL, not a one-off.
+     - but 26.2% of pairs still resolve OPPOSITE and only 28.3% of clusters exit on
+       the same bar, so it is not literally one bet: the later legs enter higher with
+       a slightly different stop, so they are the SAME BET AT WORSE ODDS-PER-UNIT-RISK,
+       partially decorrelated by the 48-bar clock and by their own TP.
+     - level-2+ carries 64.2% of the module's deployed risk and 67.3% of its R:
+       proportional. That is the signature of SIZE, not of EDGE.
+
+3. THE COUNTERFACTUAL IS REGIME-DEPENDENT -- and this is the finding that should
+   stop anyone from adopting a cap on module numbers alone:
+     FULL 2000-26 : uncapped ret/DD 8.65 vs L1-scaled 4.61  -> stacking looks GOOD
+     pre-2013     : uncapped ret/DD 0.82 vs L1-scaled 3.46  -> stacking looks BAD
+                    (n=398 trades over 12 years -- this window QUALIFIES as a veto
+                     window under the pre-registered rule: >=5 years AND >=100 trades)
+     2023+        : uncapped ret/DD 3.74 vs L1-scaled 7.54  -> stacking looks BAD
+   The 'stacking wins' result lives almost entirely in 2013-2022 (L2+ share 78.8%).
+   Pre-2013 the level-2+ legs contributed NEGATIVE R (-32.4% share). So the module-
+   level evidence does not point one way; it points wherever you cut it.
+
+4. LIVE PARITY: CLEAN. No divergence found in the stacking path (Part 3). The live
+   book stacks exactly as pbf.sim models. The open flag is the LOT-ROUNDING/min-lot
+   skip on deep-stack legs -- reconcile realised vs intended risk on the next cluster.
+
+HONEST BOTTOM LINE for the user's question: the stacked USDJPY entries are the SAME
+TRADE IN N PIECES far more than they are N unique trades (70% same-sign, +0.62 pair
+corr, near-identical stops), so 3 open positions really is one ~2.06% bet and a
+12-deep stack really is one ~8.16% bet on one instrument. That is a SIZE decision
+that should be judged on the GLOBAL RISK DIAL, exactly as [[overlap-is-leverage]]
+already found book-wide -- not a diversification benefit. But 'it is size' is NOT
+the same as 'cap it': the module-level ret/DD case for a cap flips sign between
+windows, and per-module tinkering is the desk's known OOS failure mode. Unless the
+BOOK-level test (other agents) clears (a)-(d), the answer is KEEP STACKING AS IS and
+move USDJPY risk with the global dial if the concentration is unwanted.
+
+METHOD CAVEATS: (1) R-space maxDD on realised-exit dates, not a compounded % equity
+curve -- ranks are comparable, magnitudes are not the book's % DD. (2) The L1-scaled
+counterfactual matches TOTAL risk deployed but not the exposure PROFILE (it
+concentrates the same risk into fewer, larger, non-overlapping bets -- realistically
+2.8x lots, which at 82.5x peak book exposure may not even be placeable). (3) Level
+assignment is reconstructed from entry/exit timestamps in the ledger, matching sim()'s
+exit-before-entry ordering; ties on the same bar cannot occur (one entry per bar).
+(4) Module-level only -- book-level correlation with the other 10 modules is NOT
+measured here and is where [[overlap-is-leverage]] says the benefit gets eaten.
+

@@ -11,7 +11,7 @@ and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 | Path | What's in it |
 |---|---|
 | `portfolio_backtest_full.py` | **The backtest monolith** (`pbf`) — source of truth for every strategy's signal logic. Imported across the repo. |
-| `run_portfolio_live.py` / `run_live.py` | Live engine entry points (demo-gated). `start_live.bat` runs the first. |
+| `run_portfolio_live.py` | **The** live engine entry point (demo-gated). Run by `START_ENGINE.bat`, `start_live.bat`, `tools/watchdog.py`. |
 | `config.py`, `fred.py`, `notify.py`, `dq.py`, `setup_telegram.py` | Shared config + integrations (FRED, Telegram, DuckDB). |
 | `generate_report.py`, `portfolio_report_auto.py` | Report builders. |
 | `portfolio_trades.csv`, `portfolio_equity.csv` | The canonical backtest trade list & equity curve (read by report/floor tools — **do not move**). |
@@ -20,7 +20,7 @@ and [ARCHITECTURE.md](ARCHITECTURE.md) for the design.
 | `reports/` | Generated reports & reconciliations (broker specs, deep history, MT5 headless, dashboards). |
 | `research/` | Research campaigns (drought hunt, diversifiers, relative-value, carry, etc.). |
 | `docs/` | Project write-ups: reviews, plans, findings, runbooks, edge reports, the journey report. |
-| `archive/` | Dead/superseded artifacts (old per-asset report variants, orphan scan CSVs, MT5 deal logs). Kept for reference, not used by code. |
+| `archive/` | Dead/superseded artifacts (old per-asset report variants, orphan scan CSVs, MT5 deal logs). Kept for reference, not used by code. Includes the **deprecated** single-strategy live path `run_live.py` + `engine.py` (retired 2026-07-14: defaulted to a CUT module, no single-instance mutex, and stamped orders with a magic that collided with AUDJPY_Long's — **do not run**). |
 | `data/`, `outputs/`, `logs/` | Market data, scratch outputs, run logs. |
 | `VPS_Migration_Package/` | The **deprecated** MQL5 EA package (kept for reference; the live path is the Python engine). |
 | `liquidity_sweep_research/`, `failed_continuation_research/`, `diversifier_scan/`, `work/` | Self-contained, mostly-closed research sub-projects. |
