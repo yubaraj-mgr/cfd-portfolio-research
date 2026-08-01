@@ -1,0 +1,38 @@
+# Engine hardening — external audit findings & fixes (2026-08-01)
+
+Source: an independent ChatGPT-Codex audit of the live engine (commit `0395128`), rated **5.5/10**
+with a **REAL-CAPITAL: NO-GO** verdict (which matches our own go-live gate). Every finding was
+independently re-verified against the source by a 5-agent falsify-first workflow
+(`research/` transcripts) — **12 CONFIRMED, 1 PARTIAL, 0 refuted** — then fixed. Severities below are
+OUR verified assessment (several of Codex's CRITICALs are really HIGH/MED once the demo-only context
+and trigger-narrowness are accounted for). **All fixes live in the execution/live path, tests, or
+docs — the golden master / backtest is byte-identical (234-test suite green, regression hash matched).**
+
+Nothing here threatened the demo book at rest (single engine, hedging demo account, flat); these are
+correctness + pre-real-capital hardening. Real capital stays NO-GO until the go-live `RISK_SCALE` is
+re-derived (module_meta.py) — unchanged by this work.
+
+| # | Finding | Verified sev | Status | Fix | File(s) |
+|---|---|---|---|---|---|
+| F5 | Monday/post-holiday D1 context = NaN → the 5 D1-gated modules silently skip signals live | HIGH (live-now) | DONE | live D1 loader appends a synthetic forming daily so Friday's D1 forward-fills onto Monday H1 (live-only; backtest already covers it) | `src/strategy/portfolio_live.py` |
+| F6 | Heartbeat stamped before cycle work → dead gate feed = book dark but watchdog "healthy" | HIGH | DONE | `_beat()` moved to AFTER core work; H1 gate fetch guarded per-symbol | `src/execution/portfolio_engine.py` |
+| F3 | Persist failure swallowed + order still sent → crash/restart can resend on an overlap module | HIGH | DONE | `_save_last_acted()` returns success; loop fails closed (rollback stamp + hold) on failure; corrupt-state alerts instead of silent `{}` | `src/execution/portfolio_engine.py` |
+| F2 | Mutex session-local (no `Global\`) + fails open → 2nd engine in another Windows session double-trades | HIGH | DONE | `Global\` mutex + fail-closed on NULL handle / exception (non-Windows still allowed) | `run_portfolio_live.py` |
+| F1 | `positions_get()==None` (API error) treated as flat → transient error + re-fire = 2nd position | HIGH | DONE | `_positions_or_error()` distinguishes error from empty (raises on error); `try_order` holds when it can't confirm flat; `our_positions` stays lenient | `src/execution/mt5_client.py`, `portfolio_engine.py` |
+| F4 | Demo checked only at startup; hedging/netting mode never enforced | MED | DONE | `assert_send_safe()` re-verifies demo + pinned login/server on every order/close; `connect()` refuses a non-hedging account | `src/execution/mt5_client.py` |
+| F7 | Non-atomic feed CSV writes + `==` (not `≤`) dedupe → rolled-back timestamp can retrade | MED | DONE | feed writes tmp+`os.replace`; stale-signal dedupe now monotonic (`prev >= cur`) | `src/data/feed.py`, `portfolio_engine.py` |
+| F8 | Dry-run shares demo heartbeat; watchdog matches any engine → a dry-run can mask a dead demo | MED | DONE | heartbeat file mode-scoped (peak stays shared — benign); watchdog process-match requires `--mode demo` | `portfolio_engine.py`, `tools/watchdog.py` |
+| F9 | Live loads 400 D1 bars → EMA200 ~1.8% under-warmed vs backtest | LOW | DONE | live `d1_bars` 400 → 1200 (seed weight < 1e-4) | `src/execution/portfolio_engine.py` |
+| F10 | Missed bars not replayed *or reported* | MED (obs only) | DONE | `_report_downtime()` alerts on restart when the engine was down across bars (no stale-entry replay — deliberate) | `src/execution/portfolio_engine.py` |
+| F11 | `test_regression` silently PASSES (bare `return`) when data absent | LOW | DONE | now `pytest.skip()` | `tests/test_regression.py` |
+| RC-4 | timeout-parity "trade-for-trade" wording overstated (count + 0.5R, not exact rows) | LOW | SKIPPED | cosmetic text in a read-only research script; no behavior — left as-is | `research/timeout_parity/timeout_parity.py` |
+| RC-count | brief said `MODULE_META − CUT_MODULES = 11`; it is 13 (2 zero-risk RV) → 11 operational | LOW | DONE | brief corrected | `CODEX_ENGINE_AUDIT.md` |
+
+## Verification
+- `pytest tests/` → **234 passed** (same count as pre-fix); golden-master regression hash matched → backtest untouched.
+- Engine loop suite 49/49; all changed modules import clean.
+- One over-reach found & corrected during testing: equity-peak was needlessly mode-scoped (a test + the verification both said peak-sharing is benign) → reverted to shared, heartbeat-only scoping kept.
+
+## Not changed (by design)
+- No strategy/signal logic, no risk sizing, no `RISK_SCALE`, no golden master.
+- Real-capital go-live remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.

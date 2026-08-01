@@ -9,6 +9,8 @@ close) H1 and D1 frames the strategy layer expects, from either:
 Strategy code never knows which source produced the frame.
 """
 
+import os
+
 import pandas as pd
 
 # Reuse the source-of-truth CSV parsing (same loader the backtest uses).
@@ -66,8 +68,14 @@ def write_mt5_window(client, out_dir, symbols, h1_bars, d1_bars, h4_symbols, h4_
 
     def _write(sym, handle, bars, suffix):
         try:
-            _to_export_df(client.closed_bars(sym, handle, bars)).to_csv(
-                out_dir / f"{sym}_{suffix}.csv", index=False)
+            df = _to_export_df(client.closed_bars(sym, handle, bars))
+            # ATOMIC (finding F7): write a temp file then os.replace, so a crash / disk-full
+            # mid-write can never leave a TRUNCATED CSV whose last complete row is an OLDER
+            # bar (which the stale-signal dedupe could then re-trade at today's price).
+            target = out_dir / f"{sym}_{suffix}.csv"
+            tmp = out_dir / f"{sym}_{suffix}.csv.tmp"
+            df.to_csv(tmp, index=False)
+            os.replace(tmp, target)
         except Exception as e:  # noqa: BLE001
             failures.append(f"{sym}_{suffix}: {type(e).__name__}: {e}")
 

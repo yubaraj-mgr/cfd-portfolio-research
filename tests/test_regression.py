@@ -96,8 +96,8 @@ def _data_available():
 
 def test_backtest_output_matches_baseline():
     if not _data_available():
-        print("SKIP test_backtest_output_matches_baseline: data folders not found")
-        return
+        import pytest
+        pytest.skip("data folders not found — golden-master regression cannot run here")
 
     env = dict(os.environ)
     env["PYTHONIOENCODING"] = "utf-8"   # work around cp1252 console crash

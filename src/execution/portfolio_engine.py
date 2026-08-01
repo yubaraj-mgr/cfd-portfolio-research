@@ -42,6 +42,7 @@ from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.execution import alerts
+from src.execution.mt5_client import MT5Error
 from src.data.feed import write_mt5_window, rates_to_df
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
@@ -143,7 +144,7 @@ def definitive_reject_codes(mt5):
 
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
-                 h1_bars=800, d1_bars=400, h4_bars=400):
+                 h1_bars=800, d1_bars=1200, h4_bars=400):   # d1_bars 400->1200: EMA200 warmup (F9)
         self.c = client
         self.log = logger
         self.mode = mode
@@ -160,7 +161,13 @@ class LivePortfolioEngine:
         self._feed_fail = {}        # window key -> consecutive refresh failures (feed outage alert)
         self._swap_neg = {}         # watch symbol -> True once alerted its long swap went negative
         self._swap_check_t = 0.0    # last swap poll (throttle: swaps update <= 1x/day)
-        self._hb_path = config.PROJECT_ROOT / "logs" / "engine_heartbeat.txt"
+        # MODE-SCOPED HEARTBEAT (fix 2026-08-01, finding F8): only demo owns the canonical
+        # heartbeat file, so a concurrent dry-run cannot refresh it and mask a DEAD demo
+        # engine to the watchdog. The equity peak stays SHARED on purpose — both modes read
+        # the same demo account so the peak is identical; scoping it buys nothing and a
+        # dry-run legitimately restores the demo peak.
+        hb_name = "engine_heartbeat.txt" if mode == "demo" else f"engine_heartbeat_{mode}.txt"
+        self._hb_path = config.PROJECT_ROOT / "logs" / hb_name
         self._peak_path = config.PROJECT_ROOT / "logs" / "equity_peak.txt"
         # (symbol, tf) -> last DATA bar acted on (stale-signal dedupe). PERSISTED
         # (review fix Phase 3): for the no-overlap structure modules this map is the
@@ -172,12 +179,23 @@ class LivePortfolioEngine:
         # SKIP_STALEd it). Only demo owns last_acted.json.
         name = "last_acted.json" if mode == "demo" else f"last_acted_{mode}.json"
         self._acted_path = config.PROJECT_ROOT / "logs" / name
-        try:
-            raw = json.loads(self._acted_path.read_text())
-            self._last_acted = {tuple(k.rsplit("|", 1)): pd.Timestamp(v)
-                                for k, v in raw.items()}
-        except (OSError, ValueError):
-            self._last_acted = {}
+        self._last_acted = {}
+        if self._acted_path.exists():
+            try:
+                raw = json.loads(self._acted_path.read_text())
+                self._last_acted = {tuple(k.rsplit("|", 1)): pd.Timestamp(v)
+                                    for k, v in raw.items()}
+            except (OSError, ValueError) as e:
+                # A corrupt/partial dedupe file silently reset to {} is exactly how one
+                # glitch becomes MASS duplicate entries (finding F3): the overlap modules
+                # lose their only re-entry guard. Keep {} to fail safe, but SHOUT.
+                self.log.error("last_acted CORRUPT (%s) - dedupe state lost; a still-fresh "
+                               "signal could re-fire until the next stamp", e, exc_info=True)
+                try:
+                    alerts.info(f"WARNING: dedupe state {self._acted_path.name} was corrupt "
+                                f"and reset to empty - a fresh signal may re-fire. Check logs.")
+                except Exception:
+                    pass
         # (symbol, tf, bar) -> send attempts already made. A retryable rejection RELEASES
         # the bar (see evaluate_and_act); this counter stops a hard reject from re-sending
         # on every gate tick forever.
@@ -217,7 +235,12 @@ class LivePortfolioEngine:
         distinctly). Any change = a new bar closed somewhere -> evaluate.
         On a transient M15 fetch failure, REUSE the last known bar (review fix:
         a None-flip would read as 'new bar' and trigger spurious evaluations)."""
-        t = {g: self.latest_closed_h1(g) for g in GATE_SYMBOLS}
+        t = {}
+        for g in GATE_SYMBOLS:
+            try:
+                t[g] = self.latest_closed_h1(g)
+            except Exception:            # dead feed/symbol: reuse last known, don't abort the cycle (F6)
+                t[g] = (self.last_bar or {}).get(g)
         for s in M15_SYMBOLS:
             key = f"{s}@M15"
             try:
@@ -259,14 +282,37 @@ class LivePortfolioEngine:
         self._check_rogue()
 
     def _beat(self):
-        """Touch the heartbeat file every cycle. The external watchdog
-        (tools/watchdog.py, Windows Scheduled Task) alerts + relaunches when this
-        goes stale — the engine has died silently before with positions open
-        (audit CRITICAL-4)."""
+        """Touch the heartbeat file AFTER a completed cycle (finding F6). The external
+        watchdog (tools/watchdog.py, Windows Scheduled Task) alerts + relaunches when
+        this goes stale — the engine has died silently before with positions open
+        (audit CRITICAL-4). Stamping only after the cycle's core work means a throw in
+        _gate_bars/refresh/evaluate leaves the beat stale so the watchdog actually
+        catches a dark book, instead of a top-of-loop beat masking it as healthy."""
         try:
             self._hb_path.write_text(str(int(time.time())))
         except OSError:
             self.log.debug("heartbeat write failed", exc_info=True)
+
+    def _report_downtime(self):
+        """On (re)start, compare the PREVIOUS heartbeat to now. A gap longer than a poll
+        plus grace means the engine was DOWN; entry signals on bars that closed during the
+        gap are NOT replayed (desk policy: never chase a stale entry) but the outage must
+        be VISIBLE, never silent (finding F10). Read before the first _beat() overwrites it."""
+        try:
+            prev = int(self._hb_path.read_text().strip())
+        except (OSError, ValueError):
+            return
+        down = int(time.time()) - prev
+        if down > 2 * self.poll + 60:
+            hrs = down / 3600.0
+            self.log.warning("DOWNTIME ~%.1fh (%ds since last heartbeat) - signals on bars "
+                             "that closed while down were NOT acted on", hrs, down)
+            try:
+                alerts.info(f"WARNING: live engine was DOWN ~{hrs:.1f}h. Entry signals on any "
+                            f"bars that closed during the outage were NOT taken (no stale-entry "
+                            f"replay); open positions and bar-count timeouts were reconciled.")
+            except Exception:
+                pass
 
     def _check_rogue(self):
         """Alarm on ANY open position this engine does not own (audit HIGH-4: a
@@ -491,8 +537,12 @@ class LivePortfolioEngine:
         for (sym, tf), sigs in by_key.items():
             cur = max(s["bar_dt"] for s in sigs)   # all sigs in a book share one bar
             key = (sym, tf)
-            if self._last_acted.get(key) == cur:
-                self.log.info("SKIP_STALE %s %s: bar %s already acted on", sym, tf, cur)
+            prev = self._last_acted.get(key)
+            # MONOTONIC (finding F7): skip if we've acted on this bar OR a LATER one. The
+            # old `== cur` let a rolled-back/older feed timestamp (cur < prev, e.g. from a
+            # truncated CSV) slip through and re-trade at today's price on overlap modules.
+            if prev is not None and prev >= cur:
+                self.log.info("SKIP_STALE %s %s: bar %s <= last acted %s", sym, tf, cur, prev)
                 continue
             if not self._algo_ok:               # Algo Trading OFF: HOLD, do NOT consume the signal
                 self.log.warning("HOLD_ALGO_OFF %s %s: fresh signal on bar %s held (Algo Trading "
@@ -525,7 +575,20 @@ class LivePortfolioEngine:
             # existing-position check) opened a SECOND position = double risk. Stamping
             # first is FAIL-SAFE: the worst case is a lost signal, never a duplicate.
             self._last_acted[key] = cur
-            self._save_last_acted()
+            # FAIL CLOSED (finding F3): 'stamp-before-send is fail-safe' only holds if the
+            # stamp is DURABLE. If the persist raised (disk full / read-only), a restart
+            # re-reads the stale file and re-fires on an overlap module = duplicate. So if
+            # persistence FAILED, roll back the in-memory stamp and do NOT send this bar.
+            if not self._save_last_acted():
+                self._last_acted.pop(key, None)
+                self.log.error("PERSIST_FAILED %s %s bar %s: dedupe stamp did not persist - "
+                               "HOLDING (not sending) to avoid a post-restart duplicate", sym, tf, cur)
+                try:
+                    alerts.info(f"HOLD {sym} {tf} bar {cur}: could not persist the dedupe stamp "
+                                f"(disk?) - order NOT sent, to avoid a duplicate on restart.")
+                except Exception:
+                    pass
+                continue
             results = [self.try_order(s) for s in sigs]
 
             if "unknown" in results:
@@ -613,19 +676,23 @@ class LivePortfolioEngine:
                             f"MT5; the engine will not retry this bar.")
 
     def _save_last_acted(self):
-        """ATOMIC persist (tmp + os.replace). A crash mid-write used to leave a TRUNCATED
-        last_acted.json, and the loader's `except (OSError, ValueError)` then wiped the
-        WHOLE map to {} — which is exactly how one crash becomes MASS duplicate entries."""
+        """ATOMIC persist (tmp + os.replace). Returns True on a durable write, False if
+        persistence FAILED — the caller MUST fail closed (not send) on False, because the
+        stamp-before-send anti-duplicate guarantee only holds when the stamp is durable
+        (finding F3). A crash mid-write used to leave a TRUNCATED last_acted.json and the
+        loader then wiped the WHOLE map to {} = mass duplicate entries."""
         if self._acted_path is None:               # loop tests run without persistence
-            return
+            return True
         try:
             payload = json.dumps({f"{sym}|{tf}": str(dt)
                                   for (sym, tf), dt in self._last_acted.items()})
             tmp = self._acted_path.parent / (self._acted_path.name + ".tmp")
             tmp.write_text(payload)
             os.replace(tmp, self._acted_path)      # atomic on Windows and POSIX
-        except Exception:                          # persistence must never kill the loop
-            self.log.debug("last_acted persist failed", exc_info=True)
+            return True
+        except Exception:                          # never CRASH the loop, but SIGNAL failure
+            self.log.error("last_acted persist FAILED - caller must fail closed", exc_info=True)
+            return False
 
     def _entered_today(self, symbol, magic):
         """True if this magic already ENTERED a position today (server-time date,
@@ -672,7 +739,19 @@ class LivePortfolioEngine:
         magic = MODULE_MAGIC[module]
         symbol, _side, _max_hold, overlap = MODULE_META[module]
 
-        existing = self.c.positions(symbol, magic)
+        try:
+            existing = self.c.positions(symbol, magic)
+        except MT5Error as e:
+            # F1: positions_get() returned None WITH an error (not a genuine flat). We
+            # cannot confirm the module is flat, so sending could DUPLICATE a no-overlap
+            # position. Hold this bar (do not send); it re-evaluates next bar.
+            self.log.error("POSITIONS_UNKNOWN %s %s: %s - cannot confirm flat, HOLDING", module, symbol, e)
+            try:
+                alerts.info(f"HOLD {module}: broker positions read failed for {symbol} "
+                            f"- not sending, to avoid a possible duplicate.")
+            except Exception:
+                pass
+            return "skipped"
         if existing and not overlap:
             self.log.info("SKIP %s reason=existing_position(no_overlap) count=%d", module, len(existing))
             return "skipped"
@@ -993,6 +1072,7 @@ class LivePortfolioEngine:
         self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
         self.evaluate_and_act()
         self.sleeves.run()
+        self._beat()                # stamp liveness only after the cycle completed (F6)
 
     def run(self):
         self.reconcile()
@@ -1001,7 +1081,6 @@ class LivePortfolioEngine:
                       "open positions are left intact.", self.poll, self.mode)
         while True:
             try:
-                self._beat()                # dead-man heartbeat for the external watchdog
                 self._detect_closes()       # broker SL/TP -> win/loss alert (before we mutate positions)
                 self._check_rogue()         # zombie-EA / manual-position alarm
                 self._check_drawdown()
@@ -1009,6 +1088,7 @@ class LivePortfolioEngine:
                 self._check_algo_trading()  # alert if the Algo Trading button is off (before we act)
                 t = self._gate_bars()
                 if self.last_bar is None:
+                    self._report_downtime()           # F10: alert if we were DOWN across bars
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
                     # a restart can land on a position that ALREADY passed its bar limit
@@ -1030,6 +1110,10 @@ class LivePortfolioEngine:
                     self.sleeves.run()
                 else:
                     self.log.debug("heartbeat: no new bar (last=%s)", self.last_bar)
+                # HEARTBEAT AFTER the cycle's core work (finding F6): a throw in
+                # _gate_bars/refresh/evaluate now leaves the beat stale so the watchdog
+                # catches a dark book, instead of a top-of-loop beat masking it healthy.
+                self._beat()
             except KeyboardInterrupt:
                 raise
             except Exception:

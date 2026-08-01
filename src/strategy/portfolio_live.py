@@ -110,7 +110,29 @@ def evaluate(data_dir, as_of=None):
         return _with_forming_bar(_trunc(orig_h1(symbol)), 60, synth_times, symbol)
 
     def live_load_d1(symbol):
-        return _trunc(orig_d1(symbol))
+        # F5: extend the D1 frame's coverage to the H1 frame's last date so the D1->H1
+        # merge forward-fills the last CLOSED daily (e.g. Friday) onto Monday / post-
+        # holiday H1 bars instead of leaving them NaN — which silently suppressed the
+        # D1-gated momentum modules (AUDJPY, USDJPY, both XAU, EURUSD_MR) on the first
+        # session after a weekend. Live-only (the backtest's full D1 history already
+        # covers this); we only APPEND a synthetic forming daily (mirroring the H1
+        # forming-bar trick), which is mapped one day forward and never read for today,
+        # so no real bar or indicator value the modules consume is altered.
+        d = _trunc(orig_d1(symbol))
+        try:
+            h_last = pd.Timestamp(_trunc(orig_h1(symbol))["dt"].iloc[-1]).normalize()
+            d_last = pd.Timestamp(d["dt"].iloc[-1]).normalize()
+            if h_last > d_last:
+                last = d.iloc[-1]
+                row = {c: last[c] for c in d.columns}
+                row["dt"] = h_last                     # synthetic forming daily = current session
+                for c in ("open", "high", "low", "close"):
+                    if c in row:
+                        row[c] = last["close"]         # carry the last CLOSED daily forward
+                d = pd.concat([d, pd.DataFrame([row])], ignore_index=True)
+        except Exception:
+            pass                                        # never let the D1 extension break evaluation
+        return d
 
     def live_load_h4(symbol):
         df = orig_h4(symbol)

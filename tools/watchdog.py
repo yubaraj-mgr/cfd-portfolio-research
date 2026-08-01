@@ -57,10 +57,14 @@ def send(msg, dedupe_key=None):
 
 def engine_running():
     try:
+        # F8: require BOTH the script marker AND '--mode demo', so a concurrent dry-run
+        # (run_portfolio_live.py --mode dry-run) is NOT mistaken for the live demo engine
+        # (which would make the watchdog report HUNG instead of relaunching the dead demo).
         out = subprocess.run(
             ["powershell", "-NoProfile", "-Command",
              "Get-CimInstance Win32_Process -Filter \"Name='python.exe'\" | "
-             f"Where-Object {{ $_.CommandLine -like '*{ENGINE_MARKER}*' }} | "
+             f"Where-Object {{ $_.CommandLine -like '*{ENGINE_MARKER}*' -and "
+             "$_.CommandLine -like '*--mode*demo*' }} | "
              "Select-Object -ExpandProperty ProcessId"],
             capture_output=True, text=True, timeout=90).stdout.strip()
         return bool(out)

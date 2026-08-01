@@ -52,14 +52,28 @@ def single_instance_guard(logger):
     double-trading the same magics). Returns the handle (keep it alive) or None."""
     try:
         import ctypes
-        h = ctypes.windll.kernel32.CreateMutexW(None, False, "YubiLivePortfolioEngine")
-        if ctypes.windll.kernel32.GetLastError() == 183:  # ERROR_ALREADY_EXISTS
+        kernel32 = ctypes.windll.kernel32
+        # GLOBAL\ namespace (finding F2): a session-local mutex does NOT see a second
+        # engine running in a different Windows session (e.g. an interactive run + a
+        # Scheduled Task), which would double-trade. Global\ is visible across sessions.
+        h = kernel32.CreateMutexW(None, False, "Global\\YubiLivePortfolioEngine")
+        last = kernel32.GetLastError()
+        if not h:                                   # NULL handle -> could not acquire the lock
+            logger.error("single-instance mutex NULL handle (err=%s) — exiting (fail closed).", last)
+            return None
+        if last == 183:                             # ERROR_ALREADY_EXISTS
             logger.error("ANOTHER LIVE ENGINE IS ALREADY RUNNING — exiting to avoid double-trading.")
             return None
         return h
-    except Exception as e:  # noqa: BLE001 — never let the guard itself crash startup
-        logger.warning("single-instance guard unavailable (%s); continuing", e)
+    except AttributeError:
+        # non-Windows (no ctypes.windll) — the cross-session Windows-mutex concern does
+        # not apply here (dry-run / CI on Linux); allow.
+        logger.warning("single-instance guard unavailable on this platform; continuing.")
         return True
+    except Exception as e:  # noqa: BLE001
+        # FAIL CLOSED (finding F2): a lock we cannot prove we hold is treated as 'do not run'.
+        logger.error("single-instance guard FAILED (%s) — exiting (fail closed).", e)
+        return None
 
 
 def run_offline(args, logger, risk_map):

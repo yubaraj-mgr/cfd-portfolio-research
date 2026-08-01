@@ -45,9 +45,21 @@ class MT5Client:
         acct = self.mt5.account_info()
         if acct is None:
             raise MT5Error(f"No account logged in to the terminal: {self.mt5.last_error()}")
+        # Pin the account identity so a mid-run login change (e.g. to a REAL account) is
+        # detected on every mutating send (finding F4).
+        self._pinned = (acct.login, acct.server)
+        # The per-magic multi-position engine (two XAU magics, three US500 magics on one
+        # symbol) can only exist on a HEDGING account; a NETTING account nets same-symbol
+        # positions into one and silently breaks per-magic stops/timeouts/stacking. Refuse
+        # to start otherwise (finding F4).
+        hedging = getattr(self.mt5, "ACCOUNT_MARGIN_MODE_RETAIL_HEDGING", 2)
+        mm = getattr(acct, "margin_mode", None)
+        if mm is not None and mm != hedging:
+            raise MT5Error(f"account margin mode {mm} is not RETAIL_HEDGING ({hedging}); the "
+                           f"per-magic multi-position engine requires a hedging account. Aborting.")
         term = self.mt5.terminal_info()
-        self.log.info("connected to MT5: build=%s account=%s server=%s currency=%s",
-                      getattr(term, "build", "?"), acct.login, acct.server, acct.currency)
+        self.log.info("connected to MT5: build=%s account=%s server=%s currency=%s margin_mode=%s",
+                      getattr(term, "build", "?"), acct.login, acct.server, acct.currency, mm)
         return acct
 
     def shutdown(self):
@@ -58,6 +70,25 @@ class MT5Client:
     def is_demo(self):
         acct = self.mt5.account_info()
         return acct is not None and acct.trade_mode == self.mt5.ACCOUNT_TRADE_MODE_DEMO
+
+    def assert_send_safe(self):
+        """Re-verify account IDENTITY + DEMO status before every mutating send/close
+        (finding F4). Demo is otherwise only checked at startup, so a mid-run login
+        change to a real account would silently route live orders. Raises on a mismatch;
+        a no-op only when ALLOW_REAL_TRADING is explicitly enabled elsewhere."""
+        from src.execution import live_config as _lc
+        if getattr(_lc, "ALLOW_REAL_TRADING", False):
+            return
+        acct = self.mt5.account_info()
+        if acct is None:
+            raise MT5Error("account_info() is None on a mutating send - refusing to send.")
+        pinned = getattr(self, "_pinned", None)
+        if pinned is not None and (acct.login, acct.server) != pinned:
+            raise MT5Error(f"account changed mid-run {pinned} -> {(acct.login, acct.server)} "
+                           f"- refusing to send (possible switch to a real account).")
+        if acct.trade_mode != self.mt5.ACCOUNT_TRADE_MODE_DEMO:
+            raise MT5Error("connected account is NOT demo - refusing to send "
+                           "(ALLOW_REAL_TRADING is False).")
 
     def algo_trading_on(self):
         """Is the terminal's 'Algo Trading' button enabled? When OFF, order_send is
@@ -135,17 +166,33 @@ class MT5Client:
         return t
 
     # ── positions / orders ──────────────────────────────────────────────────────────
+    def _positions_or_error(self, **kw):
+        """positions_get(**kw), distinguishing a genuine FLAT ([]) from an API ERROR.
+        MetaTrader5 returns None both when there are no positions AND on an internal
+        error; only last_error()'s code (RES_S_OK == 1) tells them apart. Treating an
+        error as 'flat' defeats the no-overlap guard and can DOUBLE a position (finding
+        F1), so on an error we RAISE and let the caller hold."""
+        pos = self.mt5.positions_get(**kw)
+        if pos is not None:
+            return list(pos)
+        err = self.mt5.last_error()
+        code = err[0] if isinstance(err, (tuple, list)) and err else None
+        if code in (1, 0, None):        # RES_S_OK / no-error -> genuinely no positions
+            return []
+        raise MT5Error(f"positions_get({kw}) returned None with error {err}")
+
     def positions(self, symbol, magic):
         symbol = to_broker(symbol)
-        pos = self.mt5.positions_get(symbol=symbol)
-        if pos is None:
-            return []
-        return [p for p in pos if p.magic == magic]
+        return [p for p in self._positions_or_error(symbol=symbol) if p.magic == magic]
 
     def our_positions(self, magic_set):
-        """All open positions across symbols whose magic is in magic_set."""
-        pos = self.mt5.positions_get()
-        if pos is None:
+        """All open positions whose magic is in magic_set. LENIENT: an API-error read is
+        logged and treated as empty here (these are monitoring paths); the strict
+        anti-duplicate guard lives in positions()/try_order (finding F1)."""
+        try:
+            pos = self._positions_or_error()
+        except MT5Error:
+            self.log.debug("our_positions read error; treating as empty this cycle", exc_info=True)
             return []
         return [p for p in pos if p.magic in magic_set]
 
@@ -165,6 +212,7 @@ class MT5Client:
         return self.mt5.ORDER_FILLING_RETURN
 
     def send(self, request):
+        self.assert_send_safe()     # F4: re-verify demo + account identity before every order
         # brain builds the request with a canonical symbol; translate to the broker.
         if "symbol" in request:
             request = {**request, "symbol": to_broker(request["symbol"])}
@@ -172,6 +220,7 @@ class MT5Client:
 
     def close_position(self, position, comment="close"):
         """Market-close an open position (opposite DEAL, IOC)."""
+        self.assert_send_safe()     # F4: re-verify demo + account identity before every close
         is_buy = position.type == self.mt5.POSITION_TYPE_BUY
         tick = self.tick(position.symbol)
         req = {

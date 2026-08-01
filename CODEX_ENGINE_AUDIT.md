@@ -43,9 +43,13 @@ The live engine is launched **only** by `start_live.bat` / `tools/watchdog.py` a
 - **Source of truth = `portfolio_backtest_full.py`** (`pbf`). It defines every signal, stop, target,
   timeout and cost. The live engine must not re-implement any strategy logic — it *reuses* the pbf
   builders and only adds execution plumbing.
-- **Deployed book = MINI v5, 11 modules.** The live roster is `MODULE_META` minus `CUT_MODULES`
-  (`src/strategy/module_meta.py`), realized as the builder list in `src/strategy/portfolio_live.py`.
-  Verify the roster from those two files; do not assume.
+- **Deployed book = MINI v5, 11 operational modules.** Note the exact arithmetic: the raw
+  set-difference `MODULE_META − CUT_MODULES` = **13** names, of which **2 are the zero-risk KILLED
+  RV spreads** (`RV_Spread_MR`, `RV_Spread_XAUWTI` — composite `/` symbols, `MODULE_RISK_PCT == 0.0`).
+  The **11** operational modules are the builder-emitted, single-symbol, positive-risk ones —
+  which the code computes correctly (e.g. `research/timeout_parity/timeout_parity.py` asserts
+  `len(LIVE_BOOK) == 11` after also dropping the `/` composites). Verify the roster from
+  `src/strategy/module_meta.py` + the builder list in `src/strategy/portfolio_live.py`; do not assume.
 
 ---
 
