@@ -33,6 +33,32 @@ re-derived (module_meta.py) — unchanged by this work.
 - Engine loop suite 49/49; all changed modules import clean.
 - One over-reach found & corrected during testing: equity-peak was needlessly mode-scoped (a test + the verification both said peak-sharing is benign) → reverted to shared, heartbeat-only scoping kept.
 
+## Round 2 (2026-08-01) — second Codex pass 6.7/10 (+1.2), incomplete fixes completed
+
+The re-audit on commit `fd884b5` rated **6.7/10**, NO-GO, and flagged four Round-1 fixes as
+fixed-but-incomplete (primary path closed, a secondary path left open). All were re-verified against
+the diff and closed:
+
+- **F1** — every `positions_get()==None` now HOLDS (only a tuple is authoritative "flat"); removed the
+  RES_S_OK/absent-code path that could still read an error as flat. `mt5_client.py`.
+- **F3** — corrupt STARTUP dedupe state now FAILS CLOSED: blocks entries for one cycle, re-stamps the
+  current bars, then resumes — not just an alert. `portfolio_engine.py`.
+- **F6** — (a) all-gates-dark feed-health alert (a dead feed can't masquerade as a healthy idle);
+  (b) stale-symbol signal gating (hold a symbol whose feed window failed to refresh). `portfolio_engine.py`.
+- **F10** — persisted gate-bar timestamps → restart reports exactly which bars closed while down,
+  replacing the coarse elapsed-time heuristic. `portfolio_engine.py`.
+- **dry-run peak** — equity peak now mode-scoped (a dry-run on a non-demo account can't contaminate
+  demo drawdown-band alerts). `portfolio_engine.py` + `tests/test_engine_loop.py`.
+- **parity portability** — structure parity tests SKIP (not error) on a clean clone missing the
+  gitignored refs/candles. `tests/test_structure_live_parity.py`.
+
+Verified: full suite **234 passed** (golden master byte-identical); engine/parity 107/107.
+
+**Deferred to the go-live project** (not chased on a demo, per the "stop at safe" call): the
+irreducible timeout weekend-gap execution-model difference (live fills at the first tick after the
+final bar vs `pbf` books the bar's close), targeted fault-injection tests, and the allowlisted
+real-account path. Real capital remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.
+
 ## Not changed (by design)
 - No strategy/signal logic, no risk sizing, no `RISK_SCALE`, no golden master.
 - Real-capital go-live remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.

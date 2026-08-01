@@ -43,6 +43,18 @@ STRUCT_SYMS = ["US500.a", "GBPJPY.a", "AUDJPY.a"]
 REF = ROOT / "research" / "stop_audit" / "ref_mini_v5_root_trades.csv"
 
 
+def _skip_if_no_data():
+    """Round 2 (portability): the frozen ref ledger and the live candle CSVs are gitignored,
+    so a CLEAN checkout has neither. SKIP (don't ERROR) the data-dependent parity tests there,
+    instead of the old bare FileNotFoundError that read as a failure on a fresh clone."""
+    if not REF.exists():
+        pytest.skip("frozen ref ledger absent (gitignored) — parity not reproducible here")
+    try:
+        _h1(STRUCT_SYMS[0])
+    except Exception:
+        pytest.skip("live candle data absent — parity not reproducible from a clean checkout")
+
+
 @pytest.fixture(autouse=True)
 def _mute_alerts(monkeypatch):
     """evaluate() runs ALL builders; the non-structure ones fail on the tmp dir
@@ -88,6 +100,7 @@ def test_magic_stability():
 # ── 3. money parity vs the frozen refs ────────────────────────────────────────
 
 def test_structure_parity_vs_frozen_ref():
+    _skip_if_no_data()
     ref = pd.read_csv(REF, parse_dates=["entry_dt", "exit_dt"])
     ref = ref[ref["module"].isin(STRUCT_MODULES)]
     got = pd.DataFrame(pbf.apply_costs(pbf.build_structure_trades()))
@@ -140,6 +153,7 @@ ANCHORS = [
 
 @pytest.mark.parametrize("module,entry_dt,rr", ANCHORS)
 def test_structure_live_signal_fires(tmp_path, module, entry_dt, rr):
+    _skip_if_no_data()
     entry_dt = pd.Timestamp(entry_dt)
     sym = MODULE_META[module][0]
     sig_dt = _h1(sym)[_h1(sym)["dt"] < entry_dt]["dt"].iloc[-1]
@@ -154,6 +168,7 @@ def test_structure_live_signal_fires(tmp_path, module, entry_dt, rr):
 
 
 def test_structure_no_signal_one_bar_earlier(tmp_path):
+    _skip_if_no_data()
     # Same GBPJPY_CHOCH anchor, window ending ONE bar before the signal bar:
     # the cross-up hadn't happened yet, so no fresh signal may fire.
     entry_dt = pd.Timestamp("2026-05-18 10:00:00")

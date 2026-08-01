@@ -161,14 +161,15 @@ class LivePortfolioEngine:
         self._feed_fail = {}        # window key -> consecutive refresh failures (feed outage alert)
         self._swap_neg = {}         # watch symbol -> True once alerted its long swap went negative
         self._swap_check_t = 0.0    # last swap poll (throttle: swaps update <= 1x/day)
-        # MODE-SCOPED HEARTBEAT (fix 2026-08-01, finding F8): only demo owns the canonical
-        # heartbeat file, so a concurrent dry-run cannot refresh it and mask a DEAD demo
-        # engine to the watchdog. The equity peak stays SHARED on purpose — both modes read
-        # the same demo account so the peak is identical; scoping it buys nothing and a
-        # dry-run legitimately restores the demo peak.
+        # MODE-SCOPED heartbeat AND equity peak (fix 2026-08-01, findings F8 + Round 2): only
+        # demo owns the canonical files. A concurrent dry-run must not refresh the demo
+        # heartbeat (masking a DEAD demo engine to the watchdog) nor write the demo equity
+        # peak — a dry-run may connect to a NON-demo account whose equity would then
+        # contaminate the demo drawdown-band alerts.
         hb_name = "engine_heartbeat.txt" if mode == "demo" else f"engine_heartbeat_{mode}.txt"
+        pk_name = "equity_peak.txt" if mode == "demo" else f"equity_peak_{mode}.txt"
         self._hb_path = config.PROJECT_ROOT / "logs" / hb_name
-        self._peak_path = config.PROJECT_ROOT / "logs" / "equity_peak.txt"
+        self._peak_path = config.PROJECT_ROOT / "logs" / pk_name
         # (symbol, tf) -> last DATA bar acted on (stale-signal dedupe). PERSISTED
         # (review fix Phase 3): for the no-overlap structure modules this map is the
         # ONLY guard against re-consuming a still-fresh signal whose position already
@@ -180,20 +181,28 @@ class LivePortfolioEngine:
         name = "last_acted.json" if mode == "demo" else f"last_acted_{mode}.json"
         self._acted_path = config.PROJECT_ROOT / "logs" / name
         self._last_acted = {}
+        self._dedupe_unhealthy = False        # F3 Round 2: corrupt startup state -> block sends
+        self._stale_symbols = set()           # F6 Round 2: symbols whose feed window failed
+        self._gate_dark = 0                    # F6 Round 2: consecutive all-gates-dark cycles
+        gb_name = "last_gate_bars.json" if mode == "demo" else f"last_gate_bars_{mode}.json"
+        self._gatebars_path = config.PROJECT_ROOT / "logs" / gb_name   # F10 Round 2
         if self._acted_path.exists():
             try:
                 raw = json.loads(self._acted_path.read_text())
                 self._last_acted = {tuple(k.rsplit("|", 1)): pd.Timestamp(v)
                                     for k, v in raw.items()}
             except (OSError, ValueError) as e:
-                # A corrupt/partial dedupe file silently reset to {} is exactly how one
-                # glitch becomes MASS duplicate entries (finding F3): the overlap modules
-                # lose their only re-entry guard. Keep {} to fail safe, but SHOUT.
-                self.log.error("last_acted CORRUPT (%s) - dedupe state lost; a still-fresh "
-                               "signal could re-fire until the next stamp", e, exc_info=True)
+                # A corrupt/partial dedupe file reset to {} is how one glitch becomes MASS
+                # duplicates (finding F3): overlap modules lose their only re-entry guard.
+                # Round 2 = not just alert -> FAIL CLOSED: mark the state unhealthy so the
+                # next evaluation HOLDS all entries (re-stamping the current bars) before any
+                # send, then resumes.
+                self._dedupe_unhealthy = True
+                self.log.error("last_acted CORRUPT (%s) - dedupe state lost; BLOCKING entries "
+                               "for one cycle while the guard rebuilds", e, exc_info=True)
                 try:
-                    alerts.info(f"WARNING: dedupe state {self._acted_path.name} was corrupt "
-                                f"and reset to empty - a fresh signal may re-fire. Check logs.")
+                    alerts.info(f"WARNING: dedupe state {self._acted_path.name} was corrupt. "
+                                f"Entries BLOCKED for one cycle while the guard rebuilds.")
                 except Exception:
                     pass
         # (symbol, tf, bar) -> send attempts already made. A retryable rejection RELEASES
@@ -236,17 +245,34 @@ class LivePortfolioEngine:
         On a transient M15 fetch failure, REUSE the last known bar (review fix:
         a None-flip would read as 'new bar' and trigger spurious evaluations)."""
         t = {}
+        gate_failed = 0
         for g in GATE_SYMBOLS:
             try:
                 t[g] = self.latest_closed_h1(g)
             except Exception:            # dead feed/symbol: reuse last known, don't abort the cycle (F6)
                 t[g] = (self.last_bar or {}).get(g)
+                gate_failed += 1
         for s in M15_SYMBOLS:
             key = f"{s}@M15"
             try:
                 t[key] = self.latest_closed_m15(s)
             except Exception:            # market closed / feed hiccup: keep last known
                 t[key] = (self.last_bar or {}).get(key)
+        # FEED-HEALTH (finding F6, Round 2): a TOTAL gate outage would otherwise look like a
+        # quiet 'no new bar' and keep writing a healthy heartbeat forever. Count consecutive
+        # all-gates-dark cycles and alert once — the process is alive but evaluating nothing.
+        if gate_failed >= len(GATE_SYMBOLS):
+            self._gate_dark += 1
+            if self._gate_dark == self.FEED_FAIL_ALERT_N:
+                self.log.error("ALL GATE FEEDS DARK for %d cycles - engine alive but NOT "
+                               "evaluating new bars", self._gate_dark)
+                try:
+                    alerts.info("WARNING: ALL live gate feeds are dark - the engine is alive but "
+                                "NOT evaluating any new bars. Check the MT5 terminal / feeds.")
+                except Exception:
+                    pass
+        else:
+            self._gate_dark = 0
         return t
 
     FEED_FAIL_ALERT_N = 8    # consecutive failed refreshes (~2h) before the one-time alert
@@ -259,6 +285,9 @@ class LivePortfolioEngine:
         # feed) used to warn only in the log. The bar_dt dedupe keeps a frozen CSV
         # from re-firing trades, but its module(s) are dark — say so once per outage.
         failed = {f.split(":", 1)[0] for f in failures}
+        # F6 Round 2: expose the symbols whose window failed THIS cycle so evaluate_and_act
+        # holds their signals instead of trading a frozen CSV. (Key = "SYM_SUFFIX".)
+        self._stale_symbols = {k.rsplit("_", 1)[0] for k in failed}
         for k in failed:
             self._feed_fail[k] = self._feed_fail.get(k, 0) + 1
             if self._feed_fail[k] == self.FEED_FAIL_ALERT_N:
@@ -293,26 +322,56 @@ class LivePortfolioEngine:
         except OSError:
             self.log.debug("heartbeat write failed", exc_info=True)
 
-    def _report_downtime(self):
-        """On (re)start, compare the PREVIOUS heartbeat to now. A gap longer than a poll
-        plus grace means the engine was DOWN; entry signals on bars that closed during the
-        gap are NOT replayed (desk policy: never chase a stale entry) but the outage must
-        be VISIBLE, never silent (finding F10). Read before the first _beat() overwrites it."""
-        try:
-            prev = int(self._hb_path.read_text().strip())
-        except (OSError, ValueError):
+    def _report_downtime(self, cur_gates):
+        """On (re)start, compare the PERSISTED last-processed gate bars to the current ones
+        (finding F10, Round 2). ANY gate that advanced = bars closed while we were down;
+        entry signals on them are NOT replayed (desk policy: never chase a stale entry) but
+        MUST be visible. The old elapsed-time-only heuristic silently missed a short outage
+        that still crossed a bar close. Read before _save_gate_bars() overwrites it."""
+        if self._gatebars_path is None:            # loop tests run without persistence
             return
-        down = int(time.time()) - prev
-        if down > 2 * self.poll + 60:
-            hrs = down / 3600.0
-            self.log.warning("DOWNTIME ~%.1fh (%ds since last heartbeat) - signals on bars "
-                             "that closed while down were NOT acted on", hrs, down)
-            try:
-                alerts.info(f"WARNING: live engine was DOWN ~{hrs:.1f}h. Entry signals on any "
-                            f"bars that closed during the outage were NOT taken (no stale-entry "
-                            f"replay); open positions and bar-count timeouts were reconciled.")
-            except Exception:
-                pass
+        prev_gates = {}
+        try:
+            prev_gates = {k: pd.Timestamp(v)
+                          for k, v in json.loads(self._gatebars_path.read_text()).items()}
+        except (OSError, ValueError):
+            pass
+        advanced = {g: (prev_gates[g], cur_gates[g]) for g in cur_gates
+                    if g in prev_gates and cur_gates.get(g) is not None
+                    and cur_gates[g] > prev_gates[g]}
+        down = None
+        try:
+            down = int(time.time()) - int(self._hb_path.read_text().strip())
+        except (OSError, ValueError):
+            pass
+        # nothing advanced AND no long heartbeat gap -> clean restart, say nothing
+        if not advanced and (down is None or down <= 2 * self.poll + 60):
+            return
+        if advanced:
+            detail = "; ".join(f"{g} {a} -> {b}" for g, (a, b) in advanced.items())
+            msg = f"bars closed while down -> {detail}"
+        else:
+            msg = f"engine was down ~{down / 3600.0:.1f}h (no gate advance recorded)"
+        self.log.warning("DOWNTIME %s - signals on those bars were NOT acted on", msg)
+        try:
+            alerts.info(f"WARNING: live engine restart - {msg}. Entry signals on those bars were "
+                        f"NOT taken (no stale-entry replay); positions and timeouts reconciled.")
+        except Exception:
+            pass
+
+    def _save_gate_bars(self):
+        """Persist the current gate bars so a restart can tell exactly which bars closed
+        while the engine was down (finding F10, Round 2). Atomic, mode-scoped."""
+        if self._gatebars_path is None:            # loop tests run without persistence
+            return
+        try:
+            payload = json.dumps({k: str(v) for k, v in (self.last_bar or {}).items()
+                                  if v is not None})
+            tmp = self._gatebars_path.parent / (self._gatebars_path.name + ".tmp")
+            tmp.write_text(payload)
+            os.replace(tmp, self._gatebars_path)
+        except Exception:
+            self.log.debug("gate-bars persist failed", exc_info=True)
 
     def _check_rogue(self):
         """Alarm on ANY open position this engine does not own (audit HIGH-4: a
@@ -544,6 +603,21 @@ class LivePortfolioEngine:
             if prev is not None and prev >= cur:
                 self.log.info("SKIP_STALE %s %s: bar %s <= last acted %s", sym, tf, cur, prev)
                 continue
+            if sym in self._stale_symbols:
+                # F6 Round 2: this symbol's feed window failed to refresh -> it's on a FROZEN
+                # CSV. Don't trade stale data; hold (no send, no stamp) -> recovers on refresh.
+                self.log.warning("HOLD_STALE_FEED %s %s: bar %s held - feed window failed to "
+                                 "refresh (frozen CSV); not trading stale data", sym, tf, cur)
+                continue
+            if self._dedupe_unhealthy:
+                # F3 Round 2: dedupe state was corrupt at startup. Re-STAMP the current bar
+                # (rebuild the map) but SEND NOTHING this cycle, so an overlap module cannot
+                # re-fire a still-fresh signal = duplicate. Normal entries resume next bar.
+                self._last_acted[key] = cur
+                self._save_last_acted()
+                self.log.warning("DEDUPE_RESEED %s %s: bar %s stamped, NO send (rebuilding "
+                                 "dedupe state after corrupt startup)", sym, tf, cur)
+                continue
             if not self._algo_ok:               # Algo Trading OFF: HOLD, do NOT consume the signal
                 self.log.warning("HOLD_ALGO_OFF %s %s: fresh signal on bar %s held (Algo Trading "
                                  "off) - not dropped, will act when re-enabled", sym, tf, cur)
@@ -674,6 +748,13 @@ class LivePortfolioEngine:
                             f"{attempts} times in a row (hard reject - invalid stops / no money / "
                             f"unsupported filling?). The signal is now DROPPED. Fix the cause in "
                             f"MT5; the engine will not retry this bar.")
+
+        # F3 Round 2: a corrupt-startup RESEED cycle held all entries above and re-stamped the
+        # current bars; once a signal-bearing cycle is processed the guard is rebuilt, so
+        # normal entries resume next bar.
+        if self._dedupe_unhealthy and by_key:
+            self._dedupe_unhealthy = False
+            self.log.info("DEDUPE_RESEED complete - normal entries resume next bar")
 
     def _save_last_acted(self):
         """ATOMIC persist (tmp + os.replace). Returns True on a durable write, False if
@@ -1063,10 +1144,10 @@ class LivePortfolioEngine:
     def run_once(self):
         self.reconcile()
         self._startup_ping()
-        self._beat()
         self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
         self._detect_closes()       # seed tracked positions (no alert on first pass)
         self.last_bar = self._gate_bars()
+        self._save_gate_bars()
         self.log.info("evaluating current bars %s", self.last_bar)
         self.refresh()
         self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
@@ -1088,9 +1169,10 @@ class LivePortfolioEngine:
                 self._check_algo_trading()  # alert if the Algo Trading button is off (before we act)
                 t = self._gate_bars()
                 if self.last_bar is None:
-                    self._report_downtime()           # F10: alert if we were DOWN across bars
+                    self._report_downtime(t)          # F10: which bars closed while we were down
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
+                    self._save_gate_bars()
                     # a restart can land on a position that ALREADY passed its bar limit
                     # (pbf would have closed it at that bar's close) -> settle it now.
                     self.manage_timeouts()
@@ -1098,6 +1180,7 @@ class LivePortfolioEngine:
                 elif t != self.last_bar:
                     changed = [g for g in t if t.get(g) != self.last_bar.get(g)]
                     self.last_bar = t
+                    self._save_gate_bars()
                     self.log.info("new gate bar closed: %s",
                                   {g: str(t[g]) for g in changed})
                     self.refresh()

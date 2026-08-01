@@ -174,12 +174,13 @@ class MT5Client:
         F1), so on an error we RAISE and let the caller hold."""
         pos = self.mt5.positions_get(**kw)
         if pos is not None:
-            return list(pos)
-        err = self.mt5.last_error()
-        code = err[0] if isinstance(err, (tuple, list)) and err else None
-        if code in (1, 0, None):        # RES_S_OK / no-error -> genuinely no positions
-            return []
-        raise MT5Error(f"positions_get({kw}) returned None with error {err}")
+            return list(pos)            # a tuple (empty == genuinely flat) is authoritative
+        # Per the MT5 contract a FLAT account returns an EMPTY TUPLE, not None; None is an
+        # ERROR (finding F1, Round 2 - the earlier RES_S_OK-None-as-flat heuristic still let a
+        # stale/absent error code bypass the no-overlap guard). So EVERY None -> hold. If a
+        # non-standard build ever returns None when flat, it surfaces LOUDLY as
+        # POSITIONS_UNKNOWN (a missed entry), never as a silent duplicate.
+        raise MT5Error(f"positions_get({kw}) returned None (error {self.mt5.last_error()})")
 
     def positions(self, symbol, magic):
         symbol = to_broker(symbol)

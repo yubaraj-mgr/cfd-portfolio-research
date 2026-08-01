@@ -223,6 +223,10 @@ def _engine(client):
     e._swap_neg = {}          # carry-flip watch state
     e._swap_check_t = 0.0
     e._acted_path = None      # persistence is a no-op in loop tests (guarded best-effort)
+    e._stale_symbols = set()  # Round 2: feed-stale gate (no refresh failures in loop tests)
+    e._dedupe_unhealthy = False   # Round 2: corrupt-state fail-closed flag
+    e._gate_dark = 0          # Round 2: all-gates-dark counter
+    e._gatebars_path = None   # Round 2: gate-bars persistence is a no-op in loop tests
     return e
 
 
@@ -444,12 +448,12 @@ def test_check_drawdown_persists_peak_and_alerts_bands(monkeypatch, tmp_path):
 
 def test_init_restores_persisted_peak(monkeypatch, tmp_path):
     (tmp_path / "logs").mkdir()
-    (tmp_path / "logs" / "equity_peak.txt").write_text("11500.00")
+    (tmp_path / "logs" / "equity_peak_dry.txt").write_text("11500.00")   # mode-scoped (Round 2)
     monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
     eng = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
     assert eng._peak_eq == 11500.0, "restart must restore the persisted equity peak"
 
-    (tmp_path / "logs" / "equity_peak.txt").write_text("not-a-number")
+    (tmp_path / "logs" / "equity_peak_dry.txt").write_text("not-a-number")
     eng2 = LivePortfolioEngine(FakeClient(), logging.getLogger("t"), "dry", {})
     assert eng2._peak_eq is None, "garbage in the peak file must fall back to None"
 
