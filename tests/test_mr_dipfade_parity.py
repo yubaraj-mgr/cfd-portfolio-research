@@ -14,6 +14,8 @@ Runnable: `python tests/test_mr_dipfade_parity.py` or `pytest tests/...`.
 import sys
 import pathlib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -52,22 +54,19 @@ def _check(truth, mod):
 
 def test_eurusd_mr_dipfade_parity():
     if not _data_available("EURUSD.a"):
-        print("SKIP test_eurusd_mr_dipfade_parity: EURUSD CSV data not found")
-        return
+        pytest.skip("EURUSD CSV data absent (gitignored) - local-data parity gate")
     _check(pbf.eurusd_mr_dipfade_long(), eur_mod)
 
 
 def test_usdjpy_mr_dipfade_parity():
     if not _data_available("USDJPY.a"):
-        print("SKIP test_usdjpy_mr_dipfade_parity: USDJPY CSV data not found")
-        return
+        pytest.skip("USDJPY CSV data absent (gitignored) - local-data parity gate")
     _check(pbf.usdjpy_mr_dipfade_long(), jpy_mod)
 
 
 def test_usdchf_mr_stretch_parity():
     if not _data_available("USDCHF.a"):
-        print("SKIP test_usdchf_mr_stretch_parity: USDCHF CSV data not found")
-        return
+        pytest.skip("USDCHF CSV data absent (gitignored) - local-data parity gate")
     _check(pbf.usdchf_mr_stretch_short(), chf_mod)
 
 

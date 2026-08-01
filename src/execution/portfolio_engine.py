@@ -628,8 +628,12 @@ class LivePortfolioEngine:
                 # re-fire a still-fresh signal = duplicate. Normal entries resume next bar.
                 self._last_acted[key] = cur
                 if not self._save_last_acted():
-                    # F3 R3: reseed did not durably persist -> stay unhealthy, retry the reseed
-                    # next cycle (a non-durable stamp can't be trusted across a restart).
+                    # F3 R4: reseed did not durably persist. POP the in-memory stamp (like the
+                    # normal send path) so it does NOT mask the retry via SKIP_STALE next cycle,
+                    # and stay unhealthy so the reseed is re-attempted until it's durable. Leaving
+                    # the stamp let prev>=cur short-circuit the retry, clearing the flag while the
+                    # book was never written to disk = post-restart duplicate on an overlap module.
+                    self._last_acted.pop(key, None)
                     reseed_deferred = True
                 self.log.warning("DEDUPE_RESEED %s %s: bar %s stamped, NO send (rebuilding "
                                  "dedupe state after corrupt startup)", sym, tf, cur)

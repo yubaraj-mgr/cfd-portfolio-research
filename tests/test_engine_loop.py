@@ -341,6 +341,39 @@ def test_frozen_csv_never_refires_a_consumed_signal(monkeypatch):
     assert len(taken) == 1, "a frozen CSV must never re-fire the same signal bar"
 
 
+def test_corrupt_reseed_persist_failure_stays_unhealthy(monkeypatch):
+    """F3 R4 (Codex pass-3 probe): if a corrupt-startup RESEED cannot DURABLY persist,
+    the engine must NOT declare itself healthy on the next cycle. The bug it locks out:
+    the failed reseed left its bar stamped in memory, so the next cycle SKIP_STALE
+    (prev>=cur) short-circuited the retry and cleared _dedupe_unhealthy while the book
+    was never written to disk -> a post-restart duplicate on an overlap module. Fix:
+    pop the stamp on save failure so the reseed is retried until it is durable."""
+    bar = pd.Timestamp("2026-07-01 14:00:00")
+    eng = _engine(FakeClient())
+    eng._dedupe_unhealthy = True                     # dedupe state corrupt at startup
+    key = ("XAUUSD.a", "H1")
+    saves = {"ok": False}                            # persistence is currently failing
+    monkeypatch.setattr(eng, "_save_last_acted", lambda: saves["ok"])
+    taken = _wire_eval(monkeypatch, eng, [
+        _sig("XAUUSD_InsideBreakout", "XAUUSD.a", bar_dt=bar)])   # an overlap module
+
+    eng.evaluate_and_act()                           # cycle 1: reseed persist FAILS
+    assert taken == [], "a reseed cycle sends nothing"
+    assert eng._dedupe_unhealthy, "a failed reseed persist must stay unhealthy"
+    assert key not in eng._last_acted, \
+        "a failed reseed stamp must be popped, not left to mask the retry via SKIP_STALE"
+
+    eng.evaluate_and_act()                           # cycle 2: same bar, persist STILL fails
+    assert eng._dedupe_unhealthy, "the flag must NOT clear while the reseed is not yet durable"
+    assert key not in eng._last_acted
+
+    saves["ok"] = True                               # disk recovers
+    eng.evaluate_and_act()                           # cycle 3: reseed now durable
+    assert eng._last_acted.get(key) == bar, "a durable reseed must stamp the bar"
+    assert not eng._dedupe_unhealthy, "once every book is durably reseeded, resume healthy"
+    assert taken == [], "the reseed itself never sends an order"
+
+
 def test_h1_and_m15_books_dedupe_independently(monkeypatch):
     """US500.a lives in BOTH books since Phase 3 (structure=H1, ORB=M15): acting on
     one book's bar must not eat the other book's signal on the same symbol."""

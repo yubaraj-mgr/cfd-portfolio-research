@@ -94,6 +94,35 @@ model (live fills at the first tick after the final bar vs `pbf` books the bar's
 fault-injection tests for F1/F3/F6/F10, and the allowlisted real-account path. Real capital NO-GO
 pending the honest-ledger `RISK_SCALE` derivation.
 
+## Round 4 (2026-08-01) — fourth Codex pass 7.2/10 (+0.2), cross-cycle F3 hole + test honesty
+
+The pass-4 re-audit on commit `6769e06` rated **7.2/10**, NO-GO, confirming F10 + F6 + WTI-skip
+FIXED but finding the Round-3 F3 fix had a **cross-cycle** hole (verified TRUE with Codex's own probe):
+
+- **F3** (P1, real duplicate risk) — when a reseed's `_save_last_acted()` FAILED, Round 3 set
+  `reseed_deferred` but LEFT the bar stamped in `_last_acted`. Next cycle that in-memory stamp tripped
+  `SKIP_STALE` (`prev >= cur`) **before** the reseed retry ran, so `reseed_deferred` stayed False and
+  `_dedupe_unhealthy` CLEARED while the book was never durably on disk → post-restart duplicate on an
+  overlap module. Fix: **pop the stamp on save failure** (matching the normal pre-send path at the
+  rollback site), so the reseed is retried every cycle until durable. `portfolio_engine.py`. Locked by
+  a regression test replaying Codex's probe (`test_corrupt_reseed_persist_failure_stays_unhealthy`).
+- **test honesty** — four older CSV-dependent parity tests still did `print("SKIP…"); return` (a
+  silent PASS on a clean clone, the F11 anti-pattern). Converted to real `pytest.skip()`:
+  `test_eurusd_signal_parity.py` (1) + `test_mr_dipfade_parity.py` (3). Clean clone now reports
+  honest skips, not false passes.
+
+**By design, NOT fixed** (Codex "STILL-OPEN: broad portable parity"): the golden-master regression +
+structure-ledger + WTI parity gates cannot run on a clean clone because their datasets are gitignored
+(`*.csv`, `data/mt5_broker_blackbull`) and MUST NOT be committed (CLAUDE.md safety rule). Full parity
+is a **local** gate — the pre-push hook runs it on the machine that has the data (234 passed). Making
+it clean-clone-portable would require committing banned data; declined.
+
+Verified: full suite **235 passed** (was 234 + the new F3 regression test); golden master byte-identical.
+
+**Still deferred to go-live** (unchanged): F1/F6/F10 fault-injection tests, feed-timestamp age
+validation, the timeout weekend-gap execution model, the allowlisted real-account path, and the
+honest-ledger `RISK_SCALE` derivation. Real capital NO-GO.
+
 ## Not changed (by design)
 - No strategy/signal logic, no risk sizing, no `RISK_SCALE`, no golden master.
 - Real-capital go-live remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.

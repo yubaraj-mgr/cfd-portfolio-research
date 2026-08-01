@@ -14,6 +14,8 @@ Runnable: `python tests/test_eurusd_signal_parity.py` or `pytest tests/...`.
 import sys
 import pathlib
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
@@ -32,8 +34,7 @@ def _data_available():
 
 def test_live_signal_matches_monolith():
     if not _data_available():
-        print("SKIP test_live_signal_matches_monolith: EURUSD CSV data not found")
-        return
+        pytest.skip("EURUSD CSV data absent (gitignored) - local-data parity gate")
 
     # Source of truth.
     truth = pbf.eurusd_failed_nr7_short()
