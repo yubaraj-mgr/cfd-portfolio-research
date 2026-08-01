@@ -258,10 +258,14 @@ class LivePortfolioEngine:
                 t[key] = self.latest_closed_m15(s)
             except Exception:            # market closed / feed hiccup: keep last known
                 t[key] = (self.last_bar or {}).get(key)
-        # FEED-HEALTH (finding F6, Round 2): a TOTAL gate outage would otherwise look like a
+                gate_failed += 1         # F6 P2 (Round 3): count M15 outages too (was H1-only),
+                                         # so a dead ORB feed also feeds the all-dark counter
+        # FEED-HEALTH (finding F6, Round 2/3): a TOTAL gate outage would otherwise look like a
         # quiet 'no new bar' and keep writing a healthy heartbeat forever. Count consecutive
-        # all-gates-dark cycles and alert once — the process is alive but evaluating nothing.
-        if gate_failed >= len(GATE_SYMBOLS):
+        # all-gates-dark cycles (every H1 AND M15 feed failed) and alert once — the process is
+        # alive but evaluating nothing. A PARTIAL M15-only outage stays caught by refresh()'s
+        # per-window FEED DARK alert, so it won't false-trip this total-outage counter.
+        if gate_failed >= len(GATE_SYMBOLS) + len(M15_SYMBOLS):
             self._gate_dark += 1
             if self._gate_dark == self.FEED_FAIL_ALERT_N:
                 self.log.error("ALL GATE FEEDS DARK for %d cycles - engine alive but NOT "
@@ -593,6 +597,13 @@ class LivePortfolioEngine:
         by_key = {}
         for s in signals:
             by_key.setdefault((s["symbol"], s["tf"]), []).append(s)
+        # F3 Round 3: only declare the corrupt-startup dedupe state HEALTHY again once EVERY
+        # signal-bearing book this cycle was actually reseed-stamped with a DURABLE save. If a
+        # book was held stale (never reseeded) or a reseed persist failed, keep the flag set and
+        # retry next cycle -- clearing early could let an overlap module re-fire that book's
+        # still-current bar. (Residual: a book with NO signal this cycle that reveals a same-bar
+        # pre-crash signal later is bounded by the SKIP_STALE monotonic guard once the bar rolls.)
+        reseed_deferred = False
         for (sym, tf), sigs in by_key.items():
             cur = max(s["bar_dt"] for s in sigs)   # all sigs in a book share one bar
             key = (sym, tf)
@@ -606,6 +617,8 @@ class LivePortfolioEngine:
             if sym in self._stale_symbols:
                 # F6 Round 2: this symbol's feed window failed to refresh -> it's on a FROZEN
                 # CSV. Don't trade stale data; hold (no send, no stamp) -> recovers on refresh.
+                if self._dedupe_unhealthy:
+                    reseed_deferred = True   # F3 R3: held stale => NOT reseeded => stay unhealthy
                 self.log.warning("HOLD_STALE_FEED %s %s: bar %s held - feed window failed to "
                                  "refresh (frozen CSV); not trading stale data", sym, tf, cur)
                 continue
@@ -614,7 +627,10 @@ class LivePortfolioEngine:
                 # (rebuild the map) but SEND NOTHING this cycle, so an overlap module cannot
                 # re-fire a still-fresh signal = duplicate. Normal entries resume next bar.
                 self._last_acted[key] = cur
-                self._save_last_acted()
+                if not self._save_last_acted():
+                    # F3 R3: reseed did not durably persist -> stay unhealthy, retry the reseed
+                    # next cycle (a non-durable stamp can't be trusted across a restart).
+                    reseed_deferred = True
                 self.log.warning("DEDUPE_RESEED %s %s: bar %s stamped, NO send (rebuilding "
                                  "dedupe state after corrupt startup)", sym, tf, cur)
                 continue
@@ -749,10 +765,11 @@ class LivePortfolioEngine:
                             f"unsupported filling?). The signal is now DROPPED. Fix the cause in "
                             f"MT5; the engine will not retry this bar.")
 
-        # F3 Round 2: a corrupt-startup RESEED cycle held all entries above and re-stamped the
-        # current bars; once a signal-bearing cycle is processed the guard is rebuilt, so
-        # normal entries resume next bar.
-        if self._dedupe_unhealthy and by_key:
+        # F3 Round 2/3: a corrupt-startup RESEED cycle held all entries above and re-stamped the
+        # current bars; resume normal entries only once EVERY signal-bearing book was durably
+        # reseeded this cycle (reseed_deferred stays False). If any book was held stale or a
+        # reseed persist failed, keep the flag set and retry next cycle.
+        if self._dedupe_unhealthy and by_key and not reseed_deferred:
             self._dedupe_unhealthy = False
             self.log.info("DEDUPE_RESEED complete - normal entries resume next bar")
 
@@ -1147,12 +1164,13 @@ class LivePortfolioEngine:
         self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
         self._detect_closes()       # seed tracked positions (no alert on first pass)
         self.last_bar = self._gate_bars()
-        self._save_gate_bars()
         self.log.info("evaluating current bars %s", self.last_bar)
         self.refresh()
         self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
         self.evaluate_and_act()
         self.sleeves.run()
+        self._save_gate_bars()      # F10 R3: persist the processed watermark AFTER the cycle, so a
+                                    # mid-cycle crash leaves the OLD bars -> restart reports the miss
         self._beat()                # stamp liveness only after the cycle completed (F6)
 
     def run(self):
@@ -1172,15 +1190,14 @@ class LivePortfolioEngine:
                     self._report_downtime(t)          # F10: which bars closed while we were down
                     self.refresh()                    # warm data; don't act on the bar in progress
                     self.last_bar = t
-                    self._save_gate_bars()
                     # a restart can land on a position that ALREADY passed its bar limit
                     # (pbf would have closed it at that bar's close) -> settle it now.
                     self.manage_timeouts()
+                    self._save_gate_bars()            # F10 R3: persist AFTER warm-up completes
                     self.log.info("baseline bars set %s; waiting for the next close to act", t)
                 elif t != self.last_bar:
                     changed = [g for g in t if t.get(g) != self.last_bar.get(g)]
                     self.last_bar = t
-                    self._save_gate_bars()
                     self.log.info("new gate bar closed: %s",
                                   {g: str(t[g]) for g in changed})
                     self.refresh()
@@ -1191,6 +1208,9 @@ class LivePortfolioEngine:
                     self.manage_timeouts()
                     self.evaluate_and_act()
                     self.sleeves.run()
+                    self._save_gate_bars()            # F10 R3: persist the processed watermark
+                                                      # AFTER evaluate/act, not before -> a crash
+                                                      # mid-cycle keeps the bar reported as missed
                 else:
                     self.log.debug("heartbeat: no new bar (last=%s)", self.last_bar)
                 # HEARTBEAT AFTER the cycle's core work (finding F6): a throw in

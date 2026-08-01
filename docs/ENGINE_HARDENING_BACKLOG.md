@@ -59,6 +59,41 @@ irreducible timeout weekend-gap execution-model difference (live fills at the fi
 final bar vs `pbf` books the bar's close), targeted fault-injection tests, and the allowlisted
 real-account path. Real capital remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.
 
+## Round 3 (2026-08-01) — third Codex pass 7.0/10 (+0.3), secondary paths closed
+
+The pass-3 re-audit on commit `ec02106` rated **7.0/10**, NO-GO, confirming F1 + dry-run peak FIXED
+but flagging that three Round-2 "closes" shut the front door and left a real side path. All three
+were re-verified TRUE against the source and closed:
+
+- **F3** (P1) — the corrupt-startup `_dedupe_unhealthy` flag cleared on ANY non-empty batch, even
+  when a book was held by `HOLD_STALE_FEED` (skipped BEFORE the reseed stamp) or its reseed persist
+  failed. Now the flag clears only once EVERY signal-bearing book this cycle was durably reseeded
+  (`reseed_deferred` gate); a held-stale or non-durable book keeps the guard set and retries next
+  cycle. `portfolio_engine.py`. (Residual: a signal-less book that later reveals a same-bar
+  pre-crash signal is bounded by the `SKIP_STALE` monotonic guard once the bar rolls — documented,
+  not chased.)
+- **F10** (P1) — `_save_gate_bars()` ran BEFORE `refresh`/`evaluate_and_act`, so a mid-cycle crash
+  persisted an unprocessed bar as "done" and restart under-reported the miss. Moved to AFTER the
+  cycle's core work in all three sites (`run_once`, baseline branch, new-bar branch). Observability
+  only — no trade behavior; the `_last_acted` dedup stamp was always durable per-signal.
+  `portfolio_engine.py`.
+- **F6** (P2) — the M15 gate loop reused the last value on failure but never incremented
+  `gate_failed`, so the all-dark counter ignored a dead ORB feed. Now M15 failures count too and the
+  all-dark threshold is `len(GATE_SYMBOLS)+len(M15_SYMBOLS)` (every H1 AND M15 feed dark = true total
+  outage). A partial M15-only outage stays caught by `refresh()`'s per-window `FEED DARK` alert, so
+  it won't false-trip the total-outage counter. `portfolio_engine.py`.
+- **parity portability** — the `deep_wti` parity fixture ERRORED on a clean clone (WTI deep CSV is
+  gitignored `*.csv`); now SKIPs, like the structure parity tests. `tests/test_wti_live_parity.py`.
+  The golden-master data itself stays gitignored by design (never committed) — full-suite parity is a
+  LOCAL-data gate, not a clean-clone one.
+
+Verified: full suite **234 passed** (golden master byte-identical); engine loop 49/49.
+
+**Still deferred to the go-live project** (unchanged): the irreducible timeout weekend-gap execution
+model (live fills at the first tick after the final bar vs `pbf` books the bar's close), targeted
+fault-injection tests for F1/F3/F6/F10, and the allowlisted real-account path. Real capital NO-GO
+pending the honest-ledger `RISK_SCALE` derivation.
+
 ## Not changed (by design)
 - No strategy/signal logic, no risk sizing, no `RISK_SCALE`, no golden master.
 - Real-capital go-live remains NO-GO pending the honest-ledger `RISK_SCALE` derivation.

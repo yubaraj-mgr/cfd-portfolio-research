@@ -36,6 +36,11 @@ DEEP = ROOT / "research" / "diversifier" / "commodity_deep_data"
 @pytest.fixture
 def deep_wti(monkeypatch):
     """Point pbf's loaders at the deep Dukascopy WTI history."""
+    # Deep Dukascopy CSVs are gitignored (*.csv) -> absent on a clean clone. This parity
+    # check is a LOCAL-data gate; SKIP (not error) when the history isn't present so a fresh
+    # checkout reports honestly instead of erroring. (Round 3 portability fix.)
+    if not (DEEP / "WTI_H1.csv").exists():
+        pytest.skip("deep Dukascopy WTI history absent (gitignored) - local-data parity gate")
     monkeypatch.setattr(pbf, "CANDLE_2018", DEEP)
     monkeypatch.setattr(pbf, "SHORT_HUNT", DEEP)
     monkeypatch.setattr(pbf, "BTC_DIR", DEEP)
