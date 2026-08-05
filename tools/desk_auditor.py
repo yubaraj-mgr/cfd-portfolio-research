@@ -12,8 +12,14 @@ THE RULES (binding):
      Cutting a module = the user + the full gauntlet. Sizing responses stay
      global-dial-or-cut (per-module throttling is settled overfit).
   A1 MONEY INTEGRITY (per trade, alerts once ever, delivery-confirmed):
-     - RECONCILE: risk-at-SL vs intended module budget beyond +/-30% (realism
-       rule 18: a mismatch is a BUG, not noise — the $7.58-vs-$12 class).
+     - RECONCILE (UNVERIFIED as of P0 — design C2): risk-at-SL vs intended module
+       budget. KNOWN-BROKEN: `intended` is recomputed from the audit-run equity x the
+       CURRENT risk map, NOT frozen at booking (see reconcile_row), so it can FALSE-PASS
+       an over-risk after equity grows and FALSE-BREACH on equity drift. Surfaced as an
+       UNVERIFIED estimate that asserts neither a pass nor an engine bug, and the phone
+       NEVER shows an unqualified "ALL CLEAR" while sizing is unverified — until the frozen
+       ORDER_INTENT record lands (docs/SHADOW_LEDGER_DESIGN.md P1/P2). Was: the
+       $7.58-vs-$12 class, realism rule 18.
      - NO-SL: any position closed without a stop = unbounded-risk event.
      - CALC-FAIL: risk not computable -> row deferred + alert (never drop silently).
   A2 MODULE HEALTH (statistical, slow; live realized R vs frozen root refs,
@@ -40,7 +46,8 @@ THE RULES (binding):
 Mechanics per run (read-only vs MT5 history, magics 990001+ only): newly-FLAT
 positions (closed vol == entered vol; partial closes wait) -> logs/
 auditor_ledger.csv with realized R (pnl+swap+commission vs broker-exact SL risk,
-order_calc_profit on full VWAP volume) + intended budget frozen at booking time.
+order_calc_profit on full VWAP volume) + an intended-budget ESTIMATE recomputed from
+the audit-run equity (NOT frozen at booking — see reconcile_row / design C2).
 Health refs: research/stop_audit/ref_mini_v5_root_trades.csv.
 
 Registered as Windows Scheduled Task "TradingDeskAuditor" (daily 21:30 via
@@ -50,6 +57,7 @@ ASCII-only console output (cp1252). Telegram via repo notify.py (best-effort).
 """
 import csv
 import datetime as dt
+import math
 import sys
 import time
 import traceback
@@ -171,47 +179,73 @@ def closed_positions(equity):
     return rows, calc_failed
 
 
-def run(digest):
-    if not mt5.initialize():
-        raise RuntimeError(f"cannot attach to MT5 terminal: {mt5.last_error()}")
-    acct = mt5.account_info()
-    if acct is None:
-        mt5.shutdown()
-        raise RuntimeError("attached but account_info() is None (terminal logged out?)")
-    equity = acct.equity
-    rows, calc_failed = closed_positions(equity)
-    mt5.shutdown()
+def reconcile_row(risk_usd, intended_usd):
+    """Classify a ledger row's realized-vs-intended risk.
 
-    # 1. ledger append (new flat positions only; header only on a fresh/empty file)
-    LEDGER.parent.mkdir(exist_ok=True)
-    fresh_file = not LEDGER.exists() or LEDGER.stat().st_size == 0
-    seen = set()
-    if not fresh_file:
-        with LEDGER.open() as f:
-            seen = {ln.split(",", 1)[0] for ln in f.read().splitlines()[1:]}
-    new = [r for r in rows if str(r["position_id"]) not in seen]
-    with LEDGER.open("a", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=FIELDS)
-        if fresh_file:
-            w.writeheader()
-        w.writerows(new)
+    P0 TRUTHFULNESS (design C2, docs/SHADOW_LEDGER_DESIGN.md sec 7): the ledger's
+    `intended_usd` is RECOMPUTED from the audit-run equity x the CURRENT MODULE_RISK_PCT,
+    NOT the equity/pct frozen when the trade was booked. So this comparison cannot certify
+    sizing:
+      - FALSE PASS: a trade opened at $12k (intended 0.3% = $36) that the engine wrongly
+        risked $48 will, once equity reaches $16k, recompute intended = 0.3% x $16k = $48
+        and show dev = 48/48 - 1 = 0% -> looks PERFECT, over-risk invisible.
+      - FALSE BREACH: equity drift alone can push a correctly-sized trade past the band.
+    Until a frozen ORDER_INTENT record exists (P1/P2), we return status 'UNVERIFIED' and
+    assert NEITHER a pass NOR an engine-bug verdict. `dev` is returned for display only.
 
-    led = pd.read_csv(LEDGER) if LEDGER.exists() else pd.DataFrame(columns=FIELDS)
-    breaches, lines = [], []                     # breaches: (fingerprint, line)
+    Returns (status, dev). status is 'UNVERIFIED' for a usable row, or 'COVERAGE_INCOMPLETE'
+    when the row cannot be compared (non-numeric / non-finite / intended <= 0). Guarding the
+    denominator matters: a 0/near-0 intended (near-zero-equity rounding or a malformed
+    historical row) would ZeroDivision/inf and, because the row PERSISTS in the ledger,
+    brick EVERY future 21:30 run. dev is None when status is COVERAGE_INCOMPLETE.
+    """
+    try:
+        r = float(risk_usd)
+        i = float(intended_usd)
+    except (TypeError, ValueError):
+        return "COVERAGE_INCOMPLETE", None
+    if not (math.isfinite(r) and math.isfinite(i)) or i <= 0.0:
+        return "COVERAGE_INCOMPLETE", None
+    return "UNVERIFIED", r / i - 1.0
 
-    # 2. reconcile + no-SL + calc failures — derived from the LEDGER every run, so
-    # an undelivered alert re-fires until Telegram confirms (review CRITICAL-2)
+
+def build_digest(led, equity, new_count, calc_failed, st, weekly, today=None, now=None):
+    """Pure report + Telegram-digest assembly (no MT5; only reads the health REFS csv).
+
+    Extracted from run() so the render behaviour is unit-testable without a live terminal —
+    in particular the P0 contract that the phone NEVER shows an unqualified 'ALL CLEAR'
+    while sizing reconciliation is UNVERIFIED. Returns (report_body, tg_body, fresh_keys).
+    """
+    today = dt.date.today() if today is None else today
+    now = time.time() if now is None else now
+    breaches, lines = [], []
+
+    # 2. reconcile (UNVERIFIED, P0 - design C2) + no-SL + calc failures. RECONCILE IS
+    # UNVERIFIED: intended_usd is recomputed from live equity, not frozen at booking
+    # (reconcile_row), so it can false-PASS an over-risk after equity grows and false-breach
+    # on drift. A >band deviation is a ONCE-EVER FYI (act="" -> NOT "needs you"); the phone
+    # is kept honest by the persistent UNVERIFIED banner below, never by a clean pass.
     rec = led[pd.to_numeric(led["risk_usd"], errors="coerce").notna() &
               pd.to_numeric(led["intended_usd"], errors="coerce").notna()]
+    recon_flagged = recon_incomplete = 0
     for t in rec.itertuples():
-        dev = float(t.risk_usd) / float(t.intended_usd) - 1.0
+        status, dev = reconcile_row(t.risk_usd, t.intended_usd)
+        if status == "COVERAGE_INCOMPLETE":
+            recon_incomplete += 1
+            continue
         if abs(dev) > RECON_BAND:
-            breaches.append((f"recon:{t.position_id}",
-                             f"RECONCILE {t.module} pos {t.position_id}: risked "
-                             f"${float(t.risk_usd):.2f}, should be ~${float(t.intended_usd):.2f} "
-                             f"({dev:+.0%}).",
-                             "DO: treat as an engine bug (rule 18) - check this module's "
-                             "lot/stop in the engine log vs spec before its next trade."))
+            recon_flagged += 1
+            breaches.append((f"unverif_recon:{t.position_id}",
+                             f"RECONCILE (UNVERIFIED) {t.module} pos {t.position_id}: risked "
+                             f"${float(t.risk_usd):.2f} vs recomputed-intended ~"
+                             f"${float(t.intended_usd):.2f} ({dev:+.0%}) - cannot tell a real "
+                             f"sizing bug from equity drift until frozen intent (design C2).",
+                             ""))
+    if len(rec) or recon_incomplete:
+        extra = f", {recon_incomplete} COVERAGE-INCOMPLETE" if recon_incomplete else ""
+        lines.append(f"reconcile: UNVERIFIED (intended recomputed from live equity, not frozen "
+                     f"at booking - design C2); {recon_flagged}/{len(rec)} row(s) "
+                     f">{RECON_BAND:.0%} off the estimate{extra}.")
     nostop = led[led["sl"].fillna(0) == 0]
     for t in nostop.itertuples():
         breaches.append((f"nostop:{t.position_id}",
@@ -283,28 +317,24 @@ def run(digest):
     swap_total = pd.to_numeric(led["swap"], errors="coerce").fillna(0).sum()
     lines.append(f"  no-SL to date: {len(nostop)}  |  swap paid to date: ${swap_total:+,.2f}")
 
-    # 4. report + confirmed-delivery send policy
-    # per-position facts (recon/nostop/calcfail) alert ONCE ever after a confirmed
-    # send; persistent conditions (watch/material/noref) re-fire weekly as reminders
-    st = state_load()
-    PERMANENT = ("recon:", "nostop:", "calcfail:")
+    # 4. report + confirmed-delivery send policy. Per-position facts (unverif_recon/nostop/
+    # calcfail) alert ONCE ever after a confirmed send; persistent conditions (watch/material/
+    # noref) re-fire weekly. The aggregate SIZING-UNVERIFIED banner (below) is weekly.
+    PERMANENT = ("unverif_recon:", "nostop:", "calcfail:")
     fresh = [(k, msg, act) for k, msg, act in breaches
              if ((k not in st) if k.startswith(PERMANENT)
-                 else (time.time() - st_time(st, k) > DEDUPE_S))]
+                 else (now - st_time(st, k) > DEDUPE_S))]
     acts = [(k, msg, act) for k, msg, act in fresh if act]      # need the user
     fyis = [(k, msg, act) for k, msg, act in fresh if not act]  # watch-only, no action
-    head = (f"DESK AUDIT {dt.date.today().isoformat()} - {len(new)} newly closed, "
+    head = (f"DESK AUDIT {today.isoformat()} - {new_count} newly closed, "
             f"{len(scored)} scored total")
     alert_block = "".join(f"{msg}{('  -> ' + act) if act else ''}\n" for _, msg, act in fresh)
     body = head + "\n" + alert_block + "\n".join(lines)
-    REPORT.parent.mkdir(parents=True, exist_ok=True)
-    REPORT.write_text(body + "\n", encoding="utf-8")
-    print(body)
 
-    # phone-native Telegram rendering: VERDICT first, action per alert, stats only
-    # in the weekly digest. Weekday silence = all clear by design.
-    weekly = digest or dt.date.today().weekday() == 6
-    tg = [f"\U0001F4CB DESK AUDIT {dt.date.today().isoformat()}"]
+    # phone-native Telegram rendering: VERDICT first, action per alert, stats only in the
+    # weekly digest. There is NO unqualified "ALL CLEAR": sizing reconciliation is UNVERIFIED
+    # by construction (design C2) until frozen intent lands, so a quiet run says exactly that.
+    tg = [f"\U0001F4CB DESK AUDIT {today.isoformat()}"]
     if acts:
         plural = "S" if len(acts) > 1 else ""
         tg.append(f"\U0001F6A8 {len(acts)} THING{plural} NEED{'' if plural else 'S'} YOU:")
@@ -314,18 +344,60 @@ def run(digest):
         tg.append("")
         tg += [f"⚠️ {msg}" for _, msg, _ in fyis]
     if not acts and not fyis:
-        tg.append("✅ ALL CLEAR - nothing needs you.")
+        tg.append("✅ NO ACTIONABLE FINDINGS - sizing reconciliation remains UNVERIFIED "
+                  "(design C2, not a pass).")
     if weekly:                                   # stats are context, weekly only
-        tg += ["", f"{len(new)} new · {len(scored)} scored · eq ${equity:,.0f}"]
+        tg += ["", f"{new_count} new · {len(scored)} scored · eq ${equity:,.0f}"]
+        tg.append("SIZING RECONCILIATION: UNVERIFIED - intended recomputed from live equity, "
+                  "not frozen at booking (design C2)"
+                  + (f"; {recon_incomplete} coverage-incomplete" if recon_incomplete else ""))
         tg += tg_health if tg_health else ["(no scored live trades yet)"]
         if cut_unmon:
             tg.append(f"(cut, historical: {len(cut_unmon)} modules not banded)")
         tg.append(f"no-SL: {len(nostop)} · swap: ${swap_total:+,.2f}")
     tg_body = "\n".join(tg)
+    return body, tg_body, [k for k, _, _ in fresh]
 
-    if weekly or fresh:
+
+def run(digest):
+    if not mt5.initialize():
+        raise RuntimeError(f"cannot attach to MT5 terminal: {mt5.last_error()}")
+    acct = mt5.account_info()
+    if acct is None:
+        mt5.shutdown()
+        raise RuntimeError("attached but account_info() is None (terminal logged out?)")
+    equity = acct.equity
+    rows, calc_failed = closed_positions(equity)
+    mt5.shutdown()
+
+    # 1. ledger append (new flat positions only; header only on a fresh/empty file)
+    LEDGER.parent.mkdir(exist_ok=True)
+    fresh_file = not LEDGER.exists() or LEDGER.stat().st_size == 0
+    seen = set()
+    if not fresh_file:
+        with LEDGER.open() as f:
+            seen = {ln.split(",", 1)[0] for ln in f.read().splitlines()[1:]}
+    new = [r for r in rows if str(r["position_id"]) not in seen]
+    with LEDGER.open("a", newline="") as f:
+        w = csv.DictWriter(f, fieldnames=FIELDS)
+        if fresh_file:
+            w.writeheader()
+        w.writerows(new)
+
+    led = pd.read_csv(LEDGER) if LEDGER.exists() else pd.DataFrame(columns=FIELDS)
+
+    # 2-3-4. all report/digest assembly is pure (build_digest) so it can be tested without
+    # a live terminal — in particular the "never a false ALL CLEAR" contract.
+    st = state_load()
+    weekly = digest or dt.date.today().weekday() == 6
+    body, tg_body, fresh_keys = build_digest(led, equity, len(new), calc_failed, st, weekly)
+    REPORT.parent.mkdir(parents=True, exist_ok=True)
+    REPORT.write_text(body + "\n", encoding="utf-8")
+    print(body)
+
+    if weekly or fresh_keys:
         if send(tg_body):
-            for k, _, _ in fresh:
+            for k in fresh_keys:
                 st[k] = str(time.time())         # stamp ONLY after confirmed delivery
             state_save(st)
         else:
