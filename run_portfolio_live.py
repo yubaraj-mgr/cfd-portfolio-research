@@ -23,6 +23,7 @@ Examples:
 
 import argparse
 import sys
+from pathlib import Path
 
 import pandas as pd
 
@@ -102,6 +103,11 @@ def main():
     ap.add_argument("--data-dir", default="data/mt5_broker")
     ap.add_argument("--at", default=None, help="Offline point-in-time: 'YYYY-MM-DD HH:MM'.")
     ap.add_argument("--equity", type=float, default=10000.0, help="Offline sizing equity.")
+    ap.add_argument(
+        "--shadow-ledger-dir", default=None,
+        help=("Opt in to the report-only execution observer and write its append-only "
+              "records here. Disabled by default; never changes trading decisions."),
+    )
     args = ap.parse_args()
 
     logger, _ = setup_logging("portfolio_" + args.mode)
@@ -133,7 +139,27 @@ def main():
                 "OK" if args.mode != "demo" else "DEMO", client.is_demo(), client.equity())
 
     from src.execution.portfolio_engine import LivePortfolioEngine
-    engine = LivePortfolioEngine(client, logger, args.mode, risk_map, poll=args.poll)
+    shadow = None
+    if args.shadow_ledger_dir:
+        try:
+            from src.execution.shadow_ledger import ShadowLedgerObserver
+            root = Path(args.shadow_ledger_dir)
+            if not root.is_absolute():
+                root = config.PROJECT_ROOT / root
+            shadow = ShadowLedgerObserver.from_client(
+                root, client, args.mode, config.PROJECT_ROOT,
+            )
+            logger.info("SHADOW_LEDGER enabled (report-only) at %s", root)
+        except Exception:
+            # Observability is deliberately not an execution dependency. The engine
+            # continues with its legacy request path and logs that comparison coverage
+            # is unavailable for this process.
+            logger.error("SHADOW_LEDGER could not initialize - COVERAGE INCOMPLETE; "
+                         "continuing with observer disabled", exc_info=True)
+            shadow = None
+    engine = LivePortfolioEngine(
+        client, logger, args.mode, risk_map, poll=args.poll, shadow=shadow,
+    )
     try:
         if args.once:
             engine.run_once()
@@ -142,6 +168,7 @@ def main():
     except KeyboardInterrupt:
         logger.info("SHUTDOWN requested (Ctrl+C). Open positions left intact with SL/TP.")
     finally:
+        engine.shutdown_shadow_writer()
         client.shutdown()
         logger.info("MT5 connection closed. Exited cleanly.")
 

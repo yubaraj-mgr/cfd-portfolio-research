@@ -1,0 +1,803 @@
+"""Tool-boundary receipts for activation, account isolation, and serialization."""
+
+import datetime as dt
+import json
+import logging
+import subprocess
+from types import SimpleNamespace
+
+import pytest
+
+from src.execution import shadow_ledger as sj
+from src.execution.mt5_client import MT5Error
+from tools import shadow_reconcile as sr
+
+
+UTC = dt.timezone.utc
+ACTIVATED = "2026-08-01T00:00:00Z"
+
+
+def _context(*, account="912225", instance="engine-one", started=ACTIVATED):
+    return sj.LedgerContext(
+        account_login=account,
+        server="BlackBull-Demo",
+        account_currency="USD",
+        engine_mode="demo",
+        engine_instance_id=instance,
+        source_commit="a" * 40,
+        started_at=started,
+    )
+
+
+def _account_context(account="912225"):
+    return ("BlackBull-Demo", account, "demo", "USD")
+
+
+def test_activation_receipt_is_post_journal_immutable_boundary(tmp_path):
+    root = tmp_path / "ledger"
+    sj.ShadowLedgerObserver(root, _context())
+    first = json.loads((root / sj.ACTIVATION_FILENAME).read_text(encoding="utf-8"))
+
+    sj.ShadowLedgerObserver(
+        root,
+        _context(instance="engine-two", started="2026-08-03T00:00:00Z"),
+    )
+    restarted = json.loads((root / sj.ACTIVATION_FILENAME).read_text(encoding="utf-8"))
+
+    assert restarted == first
+    assert first["activated_at"] == ACTIVATED
+    assert first["account_login"] == "912225"
+    assert all((root / name).is_file() for name in (
+        "signal_decisions.csv", "order_intents.csv", "order_results.csv",
+        "close_intents.csv", "close_results.csv", "open_position_snapshots.csv",
+        "coverage_errors.csv",
+    ))
+    assert (root / sj.LIVENESS_FILENAME).is_file()
+
+    current_before = (root / "current_context.json").read_text(encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="invalid activation receipt.*context"):
+        sj.ShadowLedgerObserver(root, _context(account="OTHER", instance="wrong-account"))
+    assert (root / "current_context.json").read_text(encoding="utf-8") == current_before
+
+    # Once activated, a deleted journal is evidence loss, not a fresh empty ledger.
+    (root / "order_results.csv").unlink()
+    with pytest.raises(sj.JournalError, match="activated ledger is missing journal"):
+        sj.ShadowLedgerObserver(root, _context(instance="engine-three"))
+    assert not (root / "order_results.csv").exists()
+
+
+def test_activation_is_not_published_when_journal_initialization_fails(
+    tmp_path, monkeypatch
+):
+    real_ensure = sj.AtomicCsvFile.ensure
+
+    def fail_one(self):
+        if self.path.name == "order_results.csv":
+            raise sj.JournalError("simulated header failure")
+        return real_ensure(self)
+
+    monkeypatch.setattr(sj.AtomicCsvFile, "ensure", fail_one)
+    root = tmp_path / "ledger"
+
+    with pytest.raises(sj.JournalError, match="simulated header failure"):
+        sj.ShadowLedgerObserver(root, _context())
+
+    assert not (root / sj.ACTIVATION_FILENAME).exists()
+    assert not (root / "current_context.json").exists()
+
+
+def test_missing_activation_cannot_reset_an_existing_boundary(tmp_path):
+    root = tmp_path / "ledger"
+    sj.ShadowLedgerObserver(root, _context())
+    (root / sj.ACTIVATION_FILENAME).unlink()
+
+    with pytest.raises(sj.JournalError, match="missing activation.json.*non-empty ledger"):
+        sj.ShadowLedgerObserver(
+            root, _context(instance="engine-two", started="2026-08-05T00:00:00Z")
+        )
+    assert not (root / sj.ACTIVATION_FILENAME).exists()
+
+
+def test_schema_v1_and_future_activation_fail_closed(tmp_path):
+    old = tmp_path / "old"
+    sj.ShadowLedgerObserver(old, _context())
+    receipt_path = old / sj.ACTIVATION_FILENAME
+    receipt = json.loads(receipt_path.read_text(encoding="utf-8"))
+    receipt["schema_version"] = "1"
+    receipt_path.write_text(json.dumps(receipt), encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="schema version '1'.*fresh schema-v2"):
+        sj.ShadowLedgerObserver(old, _context(instance="restart"))
+
+    future = (dt.datetime.now(UTC) + dt.timedelta(days=1)).isoformat()
+    with pytest.raises(sj.JournalError, match="future beyond"):
+        sj.ShadowLedgerObserver(tmp_path / "future", _context(started=future))
+
+
+def test_tool_rejects_naive_future_and_misordered_activation(tmp_path, monkeypatch):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    receipt_path = root / sj.ACTIVATION_FILENAME
+    original = json.loads(receipt_path.read_text(encoding="utf-8"))
+
+    naive = {**original, "activated_at": "2026-08-01T00:00:00"}
+    receipt_path.write_text(json.dumps(naive), encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="not timezone-aware"):
+        sr._read_activation_receipt(root)
+
+    future = {
+        **original,
+        "activated_at": (dt.datetime.now(UTC) + dt.timedelta(days=1)).isoformat(),
+    }
+    receipt_path.write_text(json.dumps(future), encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="future beyond"):
+        sr._read_activation_receipt(root)
+
+    receipt_path.write_text(json.dumps(original), encoding="utf-8")
+    monkeypatch.setattr(sj, "utc_now_iso", lambda: "2026-07-31T23:59:00Z")
+    observer.record_coverage_error("TEST", "pre-activation", "misordered")
+    specs = {"coverage": ("coverage_errors.csv", sj.COVERAGE_FIELDS)}
+    loaded, _coverage, _errors, _fingerprints = sr._read_consistent_engine_snapshot(
+        root, specs,
+    )
+    activation = dt.datetime(2026, 8, 1, tzinfo=UTC)
+    with pytest.raises(sj.JournalError, match="later than earliest durable engine event"):
+        sr._validate_activation_order(activation, loaded, dt.datetime.now(UTC))
+
+
+def test_context_validation_includes_non_signal_sources():
+    foreign_close_result = {
+        "server": "BlackBull-Demo",
+        "account_login": "OTHER",
+        "engine_mode": "demo",
+        "account_currency": "USD",
+    }
+    loaded = {
+        "signals": [],
+        "intents": [],
+        "results": [],
+        "close_intents": [],
+        "close_results": [foreign_close_result],
+        "coverage": [],
+        "engine_positions": [],
+        "deals": [],
+        "positions": [],
+    }
+
+    with pytest.raises(MT5Error, match="cross-account join"):
+        sr._validate_exact_context(loaded, _account_context(), _account_context())
+
+    loaded["close_results"] = []
+    sr._validate_exact_context(loaded, _account_context(), _account_context())
+
+
+def test_observer_liveness_is_current_and_stale_restart_fails_closed(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    current = dt.datetime.now(UTC)
+
+    with pytest.raises(sj.JournalError, match="not completed a healthy engine cycle"):
+        sr._read_observer_liveness(
+            root, _account_context(), now=current, grace_seconds=300,
+        )
+
+    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    receipt = sr._read_observer_liveness(
+        root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
+        expected_source_commit="a" * 40,
+    )
+    assert receipt["state"] == "CYCLE_COMPLETED"
+    with pytest.raises(sj.JournalError, match="stale or divergent"):
+        sr._read_observer_liveness(
+            root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
+            expected_source_commit="b" * 40,
+        )
+
+    path = root / sj.LIVENESS_FILENAME
+    stale = dict(receipt)
+    stale["observed_at"] = (current - dt.timedelta(minutes=10)).isoformat()
+    path.write_text(json.dumps(stale), encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="may have restarted without shadow capture"):
+        sr._read_observer_liveness(
+            root, _account_context(), now=current, grace_seconds=300,
+        )
+
+    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    refreshed = sr._read_observer_liveness(
+        root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
+    )
+    assert refreshed["state"] == "CYCLE_COMPLETED"
+
+
+def test_observer_liveness_rejects_unknown_source_on_both_sides(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(
+        root,
+        sj.LedgerContext(
+            **{**_context().__dict__, "source_commit": "UNKNOWN"},
+        ),
+    )
+    observer.record_heartbeat(state="CYCLE_COMPLETED")
+
+    with pytest.raises(sj.JournalError, match="invalid source receipt"):
+        sr._read_observer_liveness(
+            root, _account_context(), expected_source_commit="UNKNOWN",
+        )
+
+
+def test_reconciler_lock_rejects_an_overlapping_run(tmp_path):
+    with sr._ledger_run_lock(tmp_path):
+        with pytest.raises(sj.JournalError, match="already running"):
+            with sr._ledger_run_lock(tmp_path):
+                pytest.fail("overlapping reconciler unexpectedly acquired the lock")
+
+
+def test_reconciler_lock_does_not_poison_virgin_observer_activation(tmp_path):
+    ledger = tmp_path / "container" / "ledger"
+    assert not ledger.exists()
+
+    with sr._ledger_run_lock(ledger) as lock_path:
+        assert not ledger.exists()
+        assert lock_path.parent == ledger.parent
+        assert lock_path.name != sj.ACTIVATION_FILENAME
+
+    # A later observer start must see a genuinely virgin ledger and publish its
+    # normal activation boundary; the reconciler lock is not ledger evidence.
+    sj.ShadowLedgerObserver(ledger, _context())
+    assert (ledger / sj.ACTIVATION_FILENAME).is_file()
+
+
+@pytest.mark.parametrize("status, expected", [
+    ("NO_DETERMINISTIC_FINDINGS", 0),
+    ("FINDINGS", 2),
+    ("COVERAGE_INCOMPLETE", 3),
+    ("FINDINGS_AND_COVERAGE_INCOMPLETE", 3),
+    ("", 3),
+])
+def test_cli_exit_code_is_zero_only_for_a_complete_clean_report(status, expected):
+    assert sr._exit_code_for_report({"status": status}) == expected
+
+
+def test_cli_exit_code_treats_operational_or_delivery_failure_as_coverage():
+    clean = {"status": "NO_DETERMINISTIC_FINDINGS"}
+    finding = {"status": "FINDINGS"}
+    assert sr._exit_code_for_report(clean, operational_failure=True) == 3
+    assert sr._exit_code_for_report(clean, telegram_failed=True) == 3
+    assert sr._exit_code_for_report(finding, telegram_failed=True) == 3
+
+
+class _FakeClient:
+    def __init__(self, *, deals=(), positions=(), tick_now=False,
+                 tick_offset_seconds=0, on_history=None):
+        self.account = SimpleNamespace(
+            login=912225, server="BlackBull-Demo", currency="USD", trade_mode=0,
+        )
+        self.deals = tuple(deals)
+        self.positions = tuple(positions)
+        self.tick_now = tick_now
+        self.tick_offset_seconds = tick_offset_seconds
+        self.on_history = on_history
+        self.history_calls = []
+        self.shutdown_called = False
+        self.mt5 = SimpleNamespace(
+            ACCOUNT_TRADE_MODE_DEMO=0,
+            account_info=lambda: self.account,
+            history_deals_get=self._history_deals_get,
+            symbol_info_tick=self._symbol_info_tick,
+            last_error=lambda: (0, "ok"),
+        )
+
+    def _history_deals_get(self, start, end):
+        self.history_calls.append((start, end))
+        if self.on_history is not None:
+            self.on_history(self)
+        return self.deals
+
+    def _symbol_info_tick(self, _symbol):
+        if not self.tick_now:
+            return None
+        now = dt.datetime.now(UTC) + dt.timedelta(seconds=self.tick_offset_seconds)
+        return SimpleNamespace(time_msc=int(now.timestamp() * 1000), time=int(now.timestamp()))
+
+    def connect(self):
+        return self.account
+
+    def _positions_or_error(self):
+        return self.positions
+
+    @staticmethod
+    def order_risk_usd(*_args):
+        return None
+
+    def shutdown(self):
+        self.shutdown_called = True
+
+
+def _args(ledger, reports, *, telegram=False):
+    # Tool tests represent a running engine after at least one healthy cycle. Use
+    # the real observer path so a CLI-clean expectation never rests on INIT alone.
+    context_payload = json.loads(
+        (ledger / "current_context.json").read_text(encoding="utf-8")
+    )
+    sj.ShadowLedgerObserver(
+        ledger, sj.LedgerContext(**context_payload),
+    ).record_heartbeat(state="CYCLE_COMPLETED")
+    return SimpleNamespace(
+        ledger_dir=str(ledger),
+        report_dir=str(reports),
+        grace_seconds=300,
+        open_snapshot_grace_seconds=300,
+        telegram=telegram,
+    )
+
+
+def _install_client(monkeypatch, client):
+    monkeypatch.setattr(sr, "MT5Client", lambda _logger: client)
+    monkeypatch.setattr(
+        sr, "setup_logging", lambda _name: (logging.getLogger("shadow-tool-test"), None)
+    )
+    monkeypatch.setattr(sr, "source_commit", lambda _root: "a" * 40)
+
+
+@pytest.mark.parametrize(
+    "field", [
+        "grace_seconds", "open_snapshot_grace_seconds",
+        "observer_heartbeat_grace_seconds",
+    ],
+)
+def test_negative_grace_fails_before_any_broker_query(
+    tmp_path, monkeypatch, field
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient(tick_now=True)
+    _install_client(monkeypatch, client)
+    args = _args(ledger, reports)
+    setattr(args, field, -1)
+
+    assert sr.run(args) == 3
+    assert client.history_calls == []
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert "finite non-negative" in report["coverage"][0]["message"]
+
+
+def test_no_signal_run_uses_activation_for_history_and_reports_query_receipt(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient()
+    _install_client(monkeypatch, client)
+    args = _args(ledger, reports)
+
+    # The broker clock watermark is unavailable, so absence/completeness cannot
+    # be certified and the CLI must fail closed with the coverage code.
+    assert sr.run(args) == 3
+
+    expected_activation = dt.datetime(2026, 8, 1, tzinfo=UTC)
+    assert client.history_calls
+    history_from, history_to = client.history_calls[0]
+    assert history_from == expected_activation - dt.timedelta(minutes=5)
+    assert history_to > expected_activation
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    markdown = (reports / "shadow_ledger_report.md").read_text(encoding="utf-8")
+    receipt = report["source_receipt"]
+    assert dt.datetime.fromisoformat(receipt["activation_ts"]) == expected_activation
+    assert dt.datetime.fromisoformat(receipt["history_from"]) == history_from
+    assert dt.datetime.fromisoformat(receipt["history_to"]) == history_to
+    assert receipt["connected_context"] == {
+        "server": "BlackBull-Demo",
+        "account_login": "912225",
+        "engine_mode": "demo",
+        "account_currency": "USD",
+    }
+    assert receipt["deals_api_succeeded"] is True
+    assert receipt["positions_api_succeeded"] is True
+    assert receipt["deals_query_complete"] is False
+    assert receipt["positions_query_complete"] is False
+    assert receipt["raw_deals_returned"] == 0
+    assert receipt["raw_open_positions_returned"] == 0
+    assert receipt["source_coverage"]["deals"] is False
+    assert receipt["source_coverage"]["positions"] is False
+    assert receipt["broker_clock_watermark_ok"] is False
+    assert "## Source receipt" in markdown
+    assert "BlackBull-Demo/912225" in markdown
+    assert receipt["history_from"] in markdown
+    assert client.shutdown_called is True
+
+
+def test_engine_change_during_query_retries_to_a_stable_source_cut(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    observer = sj.ShadowLedgerObserver(ledger, _context())
+    changed = {"done": False}
+
+    def mutate_once(_client):
+        if not changed["done"]:
+            changed["done"] = True
+            observer.record_coverage_error("TEST", "race", "changed during query")
+
+    client = _FakeClient(on_history=mutate_once)
+    _install_client(monkeypatch, client)
+
+    assert sr.run(_args(ledger, reports)) == 3
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert len(client.history_calls) == 2
+    assert report["source_receipt"]["stable_snapshot_attempt"] == 2
+    assert "FILL_WITHOUT_INTENT" not in {
+        item["code"] for item in report["findings"]
+    }
+
+
+def test_account_switch_during_query_writes_fresh_failure_and_sends_alert(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+
+    def switch_account(client):
+        client.account = SimpleNamespace(
+            login=999999, server="Other-Demo", currency="USD", trade_mode=0,
+        )
+
+    client = _FakeClient(on_history=switch_account)
+    _install_client(monkeypatch, client)
+    sent = []
+    monkeypatch.setattr(sr, "_send_telegram", lambda chunks: sent.append(chunks) or True)
+
+    assert sr.run(_args(ledger, reports, telegram=True)) == 3
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["coverage"][0]["code"] == "RECONCILER_FATAL"
+    assert "account context changed" in report["coverage"][0]["message"]
+    assert sent
+    assert not (ledger / "broker_deals.csv").exists()
+    assert client.shutdown_called is True
+
+
+def test_account_switch_during_comparison_cannot_publish_clean_report(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient(tick_now=True)
+    _install_client(monkeypatch, client)
+    real_reconcile = sr.reconcile
+
+    def switch_after_risk_reads(*args, **kwargs):
+        report = real_reconcile(*args, **kwargs)
+        client.account = SimpleNamespace(
+            login=999999, server="Other-Demo", currency="USD", trade_mode=0,
+        )
+        return report
+
+    monkeypatch.setattr(sr, "reconcile", switch_after_risk_reads)
+
+    assert sr.run(_args(ledger, reports)) == 3
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["coverage"][0]["code"] == "RECONCILER_FATAL"
+    assert "account context changed" in report["coverage"][0]["message"]
+    assert client.shutdown_called is True
+
+
+def test_corrupt_broker_store_is_quarantined_and_replaces_stale_report(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    (ledger / "broker_deals.csv").write_text("bad,header\n1,2\n", encoding="utf-8")
+    reports.mkdir()
+    (reports / "shadow_ledger_report.json").write_text(
+        json.dumps({"status": "STALE_HEALTHY"}), encoding="utf-8",
+    )
+    client = _FakeClient()
+    _install_client(monkeypatch, client)
+
+    assert sr.run(_args(ledger, reports)) == 3
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["source_receipt"]["quarantines"]
+    assert list((ledger / "quarantine").glob("*/broker_deals.csv"))
+    assert sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS) == []
+
+
+def _deal(price):
+    now = dt.datetime.now(UTC)
+    return SimpleNamespace(
+        ticket=77, order=66, position_id=55,
+        time=int(now.timestamp()), time_msc=int(now.timestamp() * 1000),
+        entry=0, type=0, reason=3, symbol="EURUSD.a",
+        magic=next(iter(sr.OUR_MAGICS)), comment="SL:token:module",
+        volume=0.1, price=price, profit=0.0, commission=-1.0, swap=0.0, fee=0.0,
+    )
+
+
+def _position(*, position_id=55, swap=-3.25, magic=None):
+    opened = dt.datetime(2026, 7, 31, 12, 0, tzinfo=UTC)
+    return SimpleNamespace(
+        ticket=position_id,
+        identifier=position_id,
+        type=0,
+        symbol="EURUSD.a",
+        magic=next(iter(sr.OUR_MAGICS)) if magic is None else magic,
+        volume=0.1,
+        price_open=1.1,
+        sl=1.09,
+        tp=1.12,
+        swap=swap,
+        time=int(opened.timestamp()),
+        time_msc=int(opened.timestamp() * 1000),
+        time_update_msc=int(opened.timestamp() * 1000),
+        comment="SL:token:module",
+    )
+
+
+def _broker_position_rows(ledger):
+    return sj.read_csv_records(
+        ledger / "position_snapshots.csv", sr.POSITION_SNAPSHOT_FIELDS,
+    )
+
+
+def test_current_positions_are_observed_each_run_then_tombstoned_once(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    position = _position()
+
+    first = _FakeClient(positions=(position,), tick_now=True)
+    _install_client(monkeypatch, first)
+    assert sr.run(_args(ledger, reports)) == 0
+
+    second = _FakeClient(positions=(position,), tick_now=True)
+    _install_client(monkeypatch, second)
+    assert sr.run(_args(ledger, reports)) == 0
+    rows = _broker_position_rows(ledger)
+    assert len(rows) == 2
+    assert all(sr._record_says_present(row) for row in rows)
+    assert all(float(row["swap"]) == pytest.approx(-3.25) for row in rows)
+    assert len({row["observed_at"] for row in rows}) == 2
+    assert len({row["snapshot_key"] for row in rows}) == 2
+
+    # There are no current positions, but the collector can still query the
+    # previous symbol's broker clock and prove that the empty response is current.
+    absent = _FakeClient(positions=(), tick_now=True)
+    _install_client(monkeypatch, absent)
+    assert sr.run(_args(ledger, reports)) == 0
+    rows = _broker_position_rows(ledger)
+    assert len(rows) == 3
+    tombstones = [row for row in rows if not sr._record_says_present(row)]
+    assert len(tombstones) == 1
+    assert tombstones[0]["position_id"] == "55"
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["positions_query_complete"] is True
+    assert report["source_receipt"]["position_absence_tombstones_written"] == 1
+
+    # The latest durable state is already absent; repeated empty snapshots must
+    # not grow an endless chain of equivalent tombstones.
+    absent_again = _FakeClient(positions=(), tick_now=True)
+    _install_client(monkeypatch, absent_again)
+    assert sr.run(_args(ledger, reports)) == 0
+    assert len(_broker_position_rows(ledger)) == 3
+
+
+def test_incomplete_positions_query_never_writes_absence_tombstone(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+
+    present = _FakeClient(positions=(_position(),), tick_now=True)
+    _install_client(monkeypatch, present)
+    assert sr.run(_args(ledger, reports)) == 0
+
+    # The API returned an empty tuple, but without a usable broker watermark its
+    # current-state completeness is unproven.  Persisting absence would be a lie.
+    unproven = _FakeClient(positions=(), tick_now=False)
+    _install_client(monkeypatch, unproven)
+    assert sr.run(_args(ledger, reports)) == 3
+    rows = _broker_position_rows(ledger)
+    assert len(rows) == 1
+    assert sr._record_says_present(rows[0])
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["positions_query_complete"] is False
+    assert report["source_receipt"]["position_absence_tombstones_written"] == 0
+
+
+def test_position_still_returned_under_changed_magic_is_not_tombstoned(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+
+    owned = _FakeClient(positions=(_position(),), tick_now=True)
+    _install_client(monkeypatch, owned)
+    assert sr.run(_args(ledger, reports)) == 0
+
+    changed_magic = _FakeClient(positions=(_position(magic=123),), tick_now=True)
+    _install_client(monkeypatch, changed_magic)
+    assert sr.run(_args(ledger, reports)) == 3
+    rows = _broker_position_rows(ledger)
+    assert len(rows) == 2
+    assert all(sr._record_says_present(row) for row in rows)
+    # Immutable event segments are read in event-id order, not chronology.
+    assert {row["magic"] for row in rows} == {"990001", "123"}
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert any(
+        row["code"] == "POSITION_SNAPSHOT_IDENTITY_MISMATCH"
+        for row in report["coverage"]
+    )
+
+
+def test_first_collection_can_tombstone_an_engine_captured_position(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    observer = sj.ShadowLedgerObserver(ledger, _context())
+    attempt = sj.Attempt("signal-1", "attempt-1", "token-1", "SL:token-1", True)
+    opened = dt.datetime(2026, 7, 31, 12, 0, tzinfo=UTC)
+    observer.record_open_position(attempt, {
+        "is_present": True,
+        "position_id": 88,
+        "position_ticket": 88,
+        "broker_open_time_msc": int(opened.timestamp() * 1000),
+        "broker_update_time_msc": int(opened.timestamp() * 1000),
+        "broker_symbol": "EURUSD.a",
+        "canonical_symbol": "EURUSD.a",
+        "magic": next(iter(sr.OUR_MAGICS)),
+        "side": "long",
+        "volume": 0.1,
+        "price_open": 1.1,
+        "sl": 1.09,
+        "tp": 1.12,
+        "swap": -0.5,
+        "risk_usd_at_snapshot": 10.0,
+        "risk_method": "test",
+        "comment": "SL:token-1:module",
+        "join_method": "test",
+    })
+
+    # No broker position journal exists yet.  The durable engine snapshot is
+    # still sufficient prior evidence when a complete current query says empty.
+    client = _FakeClient(positions=(), tick_now=True)
+    _install_client(monkeypatch, client)
+    assert sr.run(_args(ledger, reports)) == 0
+    rows = _broker_position_rows(ledger)
+    assert len(rows) == 1
+    assert rows[0]["position_id"] == "88"
+    assert not sr._record_says_present(rows[0])
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["positions_query_complete"] is True
+    assert report["source_receipt"]["position_absence_tombstones_written"] == 1
+
+
+def test_signed_broker_clock_skew_is_passed_to_comparator(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient(
+        positions=(_position(),), tick_now=True, tick_offset_seconds=120,
+    )
+    _install_client(monkeypatch, client)
+
+    seen = []
+    real_reconcile = sr.reconcile
+
+    def capture(*args, **kwargs):
+        seen.append(kwargs.get("broker_host_skew_seconds"))
+        return real_reconcile(*args, **kwargs)
+
+    monkeypatch.setattr(sr, "reconcile", capture)
+    assert sr.run(_args(ledger, reports)) == 0
+    assert len(seen) == 1
+    assert seen[0] == pytest.approx(120.0, abs=2.0)
+    assert len(client.history_calls) == 2
+    assert (
+        client.history_calls[1][1] - client.history_calls[0][1]
+    ).total_seconds() >= 119.0
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    receipt = report["source_receipt"]
+    assert dt.datetime.fromisoformat(receipt["history_to"]) == client.history_calls[1][1]
+    assert receipt["broker_clock_host_query_started"]
+    assert receipt["broker_clock_host_query_completed"]
+    assert receipt["broker_clock_host_midpoint"]
+    assert receipt["broker_clock_uncertainty_seconds"] >= 0
+
+
+def test_reconciler_report_output_cannot_invalidate_its_own_source_identity(
+    tmp_path, monkeypatch
+):
+    repo = tmp_path / "source"
+    repo.mkdir()
+    (repo / "seed.txt").write_text("code\n", encoding="utf-8")
+    subprocess.run(["git", "init", "-q"], cwd=repo, check=True)
+    subprocess.run(["git", "add", "seed.txt"], cwd=repo, check=True)
+    subprocess.run(
+        [
+            "git", "-c", "user.name=Shadow Test",
+            "-c", "user.email=shadow@example.invalid",
+            "commit", "-qm", "seed",
+        ],
+        cwd=repo,
+        check=True,
+    )
+    clean_source = sj.source_commit(repo)
+    assert sj.valid_source_receipt(clean_source)
+    assert "+shadow." in clean_source
+
+    ledger = tmp_path / "ledger"
+    reports = repo / "reports" / "shadow_ledger"
+    sj.ShadowLedgerObserver(
+        ledger,
+        sj.LedgerContext(
+            **{
+                **_context().__dict__,
+                "source_commit": clean_source,
+            }
+        ),
+    )
+    client = _FakeClient(positions=(_position(),), tick_now=True)
+    monkeypatch.setattr(sr, "ROOT", repo)
+    monkeypatch.setattr(sr, "MT5Client", lambda _logger: client)
+    monkeypatch.setattr(
+        sr, "setup_logging", lambda _name: (logging.getLogger("shadow-source-test"), None)
+    )
+
+    args = _args(ledger, reports)
+    assert sr.run(args) == 0
+    assert (reports / "shadow_ledger_report.json").is_file()
+
+    # The reconciler's own report files are runtime evidence, not source code.
+    # A second run against the unchanged checkout must still match the running
+    # observer's frozen source identity and remain clean.
+    assert sr.run(args) == 0
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["observer_liveness_ok"] is True
+
+
+def test_same_ticket_restatement_is_quarantined_rebuilt_and_reported(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+
+    first = _FakeClient(deals=(_deal(1.1),), tick_now=True)
+    _install_client(monkeypatch, first)
+    # The synthetic broker deal has no frozen engine intent, so the complete
+    # comparison is a deterministic finding rather than a clean run.
+    assert sr.run(_args(ledger, reports)) == 2
+    first_report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    assert first_report["source_receipt"]["deals_api_succeeded"] is True
+    assert first_report["source_receipt"]["broker_clock_watermark_ok"] is True
+    assert first_report["source_receipt"]["deals_query_complete"] is True
+
+    second = _FakeClient(deals=(_deal(1.2),), tick_now=True)
+    _install_client(monkeypatch, second)
+    assert sr.run(_args(ledger, reports)) == 3
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["quarantines"]
+    assert any("conflicting broker fact" in item["message"] for item in report["coverage"])
+    rows = sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS)
+    assert len(rows) == 1
+    assert rows[0]["price"] == "1.2"
+    assert list((ledger / "quarantine").glob("*/broker_deals.csv.events"))

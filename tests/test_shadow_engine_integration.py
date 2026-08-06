@@ -1,0 +1,973 @@
+"""Integration contracts for the optional execution shadow ledger.
+
+These tests deliberately exercise the real ``LivePortfolioEngine.try_order`` path.
+The ledger is an observer: enabling it may add a durable join token, but a ledger
+failure must never change whether or how the trading request is sent.
+"""
+
+import logging
+import threading
+import time
+import types
+
+import pandas as pd
+import pytest
+
+import config
+from src.execution import alerts
+from src.execution import portfolio_engine as portfolio_engine_module
+from src.execution.portfolio_engine import LivePortfolioEngine
+from src.execution.mt5_client import MT5Client
+from src.execution.shadow_ledger import (
+    Attempt,
+    CloseAttempt,
+    INTENT_FIELDS,
+    LedgerContext,
+    RESULT_FIELDS,
+    ShadowLedgerObserver,
+    read_csv_records,
+)
+from src.strategy import market_gates, portfolio_live
+from src.strategy.module_meta import MODULE_MAGIC
+from tests.test_engine_loop import FakeClient, _pos, _res, _sig_real
+
+
+_MISSING = object()
+_MODULE = "GBPJPY_BOS_Long"
+_SYMBOL = "GBPJPY.a"
+_TOKEN = "0123456789abcdef"
+_TOKEN_COMMENT = f"SL:{_TOKEN}:GBP"
+
+
+def test_broker_native_risk_adapter_returns_only_proven_cash_loss():
+    client = MT5Client.__new__(MT5Client)
+    calls = []
+    client.mt5 = types.SimpleNamespace(
+        ORDER_TYPE_BUY=0,
+        ORDER_TYPE_SELL=1,
+        order_calc_profit=lambda *args: calls.append(args) or -37.5,
+    )
+    client.symbol_info = lambda _symbol: types.SimpleNamespace()
+
+    assert client.order_risk_usd("long", "TEST", 0.5, 100.0, 92.5) == pytest.approx(37.5)
+    assert calls == [(0, "TEST", 0.5, 100.0, 92.5)]
+
+    client.mt5.order_calc_profit = lambda *_args: 10.0
+    assert client.order_risk_usd("long", "TEST", 0.5, 100.0, 102.0) is None
+    client.mt5.order_calc_profit = lambda *_args: None
+    assert client.order_risk_usd("short", "TEST", 0.5, 100.0, 102.0) is None
+
+
+def _engine(tmp_path, monkeypatch, client, shadow=_MISSING):
+    """Build the normal engine while allowing the default-off path to omit shadow."""
+    (tmp_path / "logs").mkdir(exist_ok=True)
+    monkeypatch.setattr(config, "PROJECT_ROOT", tmp_path)
+    kwargs = {} if shadow is _MISSING else {"shadow": shadow}
+    return LivePortfolioEngine(
+        client,
+        logging.getLogger("shadow-engine-integration"),
+        "demo",
+        {},
+        **kwargs,
+    )
+
+
+def _expected_legacy_request():
+    return {
+        "action": "DEAL",
+        "symbol": _SYMBOL,
+        "volume": 0.04,
+        "type": 0,
+        "price": 1.0,
+        "sl": 0.99,
+        "tp": 1.05,
+        "deviation": 20,
+        "magic": 990031,
+        "comment": _MODULE,
+        "type_time": "GTC",
+        "type_filling": "IOC",
+    }
+
+
+class RecordingObserver:
+    """Small observer spy with the same boundary methods as the real ledger."""
+
+    def __init__(self, *, persisted=True, persistence_error=""):
+        self.persisted = persisted
+        self.persistence_error = persistence_error
+        self.begin_calls = []
+        self.result_calls = []
+        self.coverage_calls = []
+        self.decision_calls = []
+        self.open_calls = []
+        self.heartbeat_calls = []
+
+    def begin_order(self, signal, economics, *, module_comment=""):
+        self.begin_calls.append((signal, economics, module_comment))
+        return Attempt(
+            signal_id="signal-id",
+            attempt_id="attempt-id",
+            token=_TOKEN,
+            comment=_TOKEN_COMMENT,
+            intent_persisted=self.persisted,
+            persistence_error=self.persistence_error,
+        )
+
+    def record_order_result(
+        self,
+        attempt,
+        response,
+        disposition,
+        *,
+        result_phase="RAW",
+        error_detail="",
+        position_id="",
+    ):
+        self.result_calls.append(
+            {
+                "attempt": attempt,
+                "response": response,
+                "disposition": disposition,
+                "result_phase": result_phase,
+                "error_detail": error_detail,
+                "position_id": position_id,
+            }
+        )
+
+    def record_coverage_error(self, stage, record_key, error_detail):
+        self.coverage_calls.append((stage, record_key, error_detail))
+
+    def record_decision(self, signal, disposition, **kwargs):
+        self.decision_calls.append((dict(signal), disposition, dict(kwargs)))
+
+    def record_open_position(self, attempt, payload):
+        self.open_calls.append((attempt, dict(payload)))
+
+    def record_heartbeat(self, *, state):
+        self.heartbeat_calls.append(state)
+
+
+class ResultFailingObserver(RecordingObserver):
+    def record_order_result(self, *args, **kwargs):
+        raise OSError("result disk full")
+
+
+class CloseRecordingObserver(RecordingObserver):
+    def __init__(self, events):
+        super().__init__()
+        self.events = events
+        self.close_begin_calls = []
+        self.close_result_calls = []
+
+    def begin_close(self, payload):
+        self.events.append("intent")
+        self.close_begin_calls.append(dict(payload))
+        return CloseAttempt(
+            close_attempt_id="close-attempt-id",
+            token=_TOKEN,
+            comment=f"SLC:{_TOKEN}:timeout",
+            intent_persisted=True,
+        )
+    def record_close_result(
+        self,
+        attempt,
+        position_id,
+        response,
+        disposition,
+        *,
+        result_phase="RAW",
+        error_detail="",
+    ):
+        self.events.append("result")
+        self.close_result_calls.append(
+            {
+                "attempt": attempt,
+                "position_id": position_id,
+                "response": response,
+                "disposition": disposition,
+                "result_phase": result_phase,
+                "error_detail": error_detail,
+            }
+        )
+
+
+def test_run_once_refreshes_observer_liveness_only_after_successful_cycle(
+    tmp_path, monkeypatch
+):
+    observer = RecordingObserver()
+    engine = _engine(tmp_path, monkeypatch, FakeClient(), observer)
+    engine.reconcile = lambda: None
+    engine._startup_ping = lambda: None
+    engine._check_algo_trading = lambda: None
+    engine._detect_closes = lambda: None
+    engine._gate_bars = lambda: {}
+    engine.refresh = lambda: None
+    engine.manage_timeouts = lambda: None
+    engine.evaluate_and_act = lambda: None
+    engine.sleeves = types.SimpleNamespace(run=lambda: None)
+    engine._save_gate_bars = lambda: None
+    engine._beat = lambda: None
+
+    engine.run_once()
+
+    assert observer.heartbeat_calls == ["CYCLE_COMPLETED"]
+
+
+class CloseClient(FakeClient):
+    def __init__(self, response, events):
+        super().__init__(responses=[response])
+        self.events = events
+        self.mt5.POSITION_TYPE_BUY = 0
+
+    def closed_bars(self, symbol, tf, n):
+        self.events.append("model_ref")
+        return pd.DataFrame({"close": [0.9995]})
+
+    def build_close_request(self, position, comment="close"):
+        self.events.append("quote")
+        tick = types.SimpleNamespace(bid=1.0, ask=1.0002)
+        request = {
+            "action": "DEAL",
+            "symbol": position.symbol,
+            "volume": position.volume,
+            "type": self.mt5.ORDER_TYPE_SELL,
+            "position": position.ticket,
+            "price": tick.bid,
+            "deviation": 20,
+            "magic": position.magic,
+            "comment": comment[:31],
+            "type_time": "GTC",
+            "type_filling": "IOC",
+        }
+        return request, tick
+
+    def send(self, request):
+        self.events.append("send")
+        return super().send(request)
+
+
+def test_shadow_default_off_preserves_exact_request_and_comment(tmp_path, monkeypatch):
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert client.sent == [_expected_legacy_request()]
+    assert not (tmp_path / "logs" / "shadow_ledger").exists()
+
+
+def test_shadow_intent_is_durable_before_send_and_result_is_after(
+    tmp_path, monkeypatch
+):
+    root = tmp_path / "shadow"
+    observer = ShadowLedgerObserver(
+        root,
+        LedgerContext(
+            account_login="912225",
+            server="BlackBull-Demo",
+            account_currency="USD",
+            engine_mode="demo",
+            engine_instance_id="integration-test-engine",
+            source_commit="test-commit",
+        ),
+    )
+    client = FakeClient()
+    def broker_risk_forbidden_before_send(*_args, **_kwargs):
+        raise AssertionError("observer must not add broker risk IPC before DEAL")
+
+    client.order_risk_usd = broker_risk_forbidden_before_send
+
+    def send_after_intent(request):
+        intents = read_csv_records(root / "order_intents.csv", INTENT_FIELDS)
+        assert len(intents) == 1
+        assert not read_csv_records(root / "order_results.csv", RESULT_FIELDS)
+        assert request["comment"].startswith("SL:")
+        assert intents[0]["attempt_token"] in request["comment"]
+        return _res(price=1.0, volume=0.04)
+
+    client.responses = [send_after_intent]
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    results = read_csv_records(root / "order_results.csv", RESULT_FIELDS)
+    intents = read_csv_records(root / "order_intents.csv", INTENT_FIELDS)
+    assert len(results) == 1
+    assert results[0]["disposition"] == "DONE"
+    assert results[0]["result_phase"] == "RAW"
+    assert results[0]["attempt_token"] == intents[0]["attempt_token"]
+    assert float(intents[0]["planned_risk_usd"]) == pytest.approx(40.0)
+    assert intents[0]["planned_risk_method"] == "frozen_engine_tick_economics"
+
+
+def test_shadow_begin_writer_failure_is_observational_only(tmp_path, monkeypatch):
+    observer = RecordingObserver(persisted=False, persistence_error="intent disk full")
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert len(client.sent) == 1
+    assert client.sent[0] == _expected_legacy_request()
+    assert observer.begin_calls
+    assert any(stage == "ORDER_INTENT" for stage, _key, _error in observer.coverage_calls)
+
+
+def test_failed_intent_coverage_waits_for_fill_reanchor(tmp_path, monkeypatch):
+    events = []
+
+    class OrderedObserver(RecordingObserver):
+        def begin_order(self, signal, economics, *, module_comment=""):
+            events.append("intent")
+            return super().begin_order(
+                signal, economics, module_comment=module_comment,
+            )
+
+        def record_coverage_error(self, stage, record_key, error_detail):
+            events.append("coverage")
+            return super().record_coverage_error(stage, record_key, error_detail)
+
+        def record_order_result(self, *args, **kwargs):
+            events.append("result")
+            return super().record_order_result(*args, **kwargs)
+
+    class OrderedClient(FakeClient):
+        def send(self, request):
+            events.append(f"send:{request['action']}")
+            return super().send(request)
+
+    observer = OrderedObserver(persisted=False, persistence_error="intent disk full")
+    client = OrderedClient(responses=[
+        _res(price=1.01, volume=0.04),
+        _res(retcode=10009),
+    ])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    monkeypatch.setattr(alerts, "trade", lambda *args, **kwargs: None)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert client.sent[0] == _expected_legacy_request()
+    assert [request["action"] for request in client.sent] == ["DEAL", "SLTP"]
+    assert events == ["intent", "send:DEAL", "send:SLTP", "result", "coverage"]
+
+
+def test_nonintent_observer_io_waits_for_all_peer_fill_handlers(tmp_path, monkeypatch):
+    """Would-block sentinels prove receipts cannot delay the second peer fill."""
+    events = []
+    premature = []
+
+    class PeerFillClient(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.live = {}
+            self.next_ticket = 1800
+            self.sltp_count = 0
+
+        def positions(self, symbol, magic):
+            position = self.live.get(magic)
+            return [] if position is None else [position]
+
+        def order_risk_usd(self, side, symbol, volume, entry, sl):
+            return abs(float(entry) - float(sl)) * float(volume) * 1000.0
+
+        def send(self, request):
+            action = request["action"]
+            events.append(f"send:{action}:{request.get('magic')}")
+            self.sent.append(request)
+            if action == self.mt5.TRADE_ACTION_DEAL:
+                self.next_ticket += 1
+                ticket = self.next_ticket
+                self.live[request["magic"]] = types.SimpleNamespace(
+                    ticket=ticket,
+                    identifier=ticket,
+                    symbol=request["symbol"],
+                    magic=request["magic"],
+                    type=request["type"],
+                    volume=request["volume"],
+                    price_open=1.01,
+                    sl=request["sl"],
+                    tp=request["tp"],
+                    time=1,
+                    time_msc=1000,
+                    time_update_msc=1000,
+                    comment=request["comment"],
+                )
+                return _res(
+                    retcode=10009, price=1.01, volume=request["volume"],
+                    order=ticket, deal=ticket,
+                )
+            position = self.live[request["magic"]]
+            position.sl = request["sl"]
+            position.tp = request["tp"]
+            position.time_update_msc += 1
+            self.sltp_count += 1
+            return _res(retcode=10009)
+
+    client = PeerFillClient()
+
+    class WouldBlockObserver(RecordingObserver):
+        def _post_send(self, label):
+            # No sleep: this flag deterministically models where a slow/hung
+            # callback would have entered the broker-critical path.
+            if client.sltp_count != 2:
+                premature.append(label)
+            events.append(f"observer:{label}")
+
+        def begin_order(self, signal, economics, *, module_comment=""):
+            events.append(f"intent:{module_comment}")
+            return super().begin_order(
+                signal, economics, module_comment=module_comment,
+            )
+
+        def record_decision(self, signal, disposition, **kwargs):
+            self._post_send(f"decision:{disposition}")
+            return super().record_decision(signal, disposition, **kwargs)
+
+        def record_order_result(self, *args, **kwargs):
+            self._post_send("result:would_block")
+            return super().record_order_result(*args, **kwargs)
+
+        def record_open_position(self, attempt, payload):
+            self._post_send("snapshot:would_block")
+            return super().record_open_position(attempt, payload)
+
+        def record_coverage_error(self, stage, record_key, error_detail):
+            self._post_send("coverage:would_block")
+            return super().record_coverage_error(stage, record_key, error_detail)
+
+    observer = WouldBlockObserver()
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    bar = pd.Timestamp("2026-07-06 08:00:00")
+    signals = [
+        _sig_real("XAUUSD_InsideBreakout", "XAUUSD.a", bar_dt=bar),
+        _sig_real("XAUUSD_EMA20_Reclaim", "XAUUSD.a", bar_dt=bar),
+    ]
+    monkeypatch.setattr(portfolio_live, "evaluate", lambda _path: list(signals))
+    monkeypatch.setattr(market_gates, "gate_summary", lambda _path: "")
+    monkeypatch.setattr(alerts, "trade", lambda *args, **kwargs: None)
+
+    engine.evaluate_and_act()
+
+    assert client.sltp_count == 2
+    assert premature == []
+    observer_indexes = [i for i, event in enumerate(events) if event.startswith("observer:")]
+    assert observer_indexes
+    assert min(observer_indexes) > max(
+        i for i, event in enumerate(events) if event.startswith("send:SLTP:")
+    )
+    assert [event.split(":", 2)[:2] for event in events if event.startswith("send:")] == [
+        ["send", "DEAL"], ["send", "SLTP"],
+        ["send", "DEAL"], ["send", "SLTP"],
+    ]
+
+
+def test_continuous_mode_post_broker_writer_cannot_block_next_cycle(
+    tmp_path, monkeypatch
+):
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowWriterObserver(RecordingObserver):
+        def record_decision(self, signal, disposition, **kwargs):
+            started.set()
+            release.wait(2.0)
+            return super().record_decision(signal, disposition, **kwargs)
+
+    observer = SlowWriterObserver()
+    client = FakeClient()
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    owner = engine._shadow_batch_start()
+    engine._shadow_decision(
+        _sig_real(_MODULE, _SYMBOL), "EMITTED", terminal=False,
+    )
+
+    before = time.monotonic()
+    engine._shadow_batch_finish(owner, background=True)
+    elapsed = time.monotonic() - before
+
+    try:
+        assert elapsed < 0.25
+        assert started.wait(1.0)
+    finally:
+        release.set()
+        engine.shutdown_shadow_writer(timeout=2.0)
+    assert observer.decision_calls
+
+
+def test_background_writer_start_failure_is_observational_only(tmp_path, monkeypatch):
+    observer = RecordingObserver()
+    engine = _engine(tmp_path, monkeypatch, FakeClient(), observer)
+    owner = engine._shadow_batch_start()
+    engine._shadow_decision(
+        _sig_real(_MODULE, _SYMBOL), "EMITTED", terminal=False,
+    )
+
+    def cannot_start(_thread):
+        raise RuntimeError("thread resources unavailable")
+
+    real_start = threading.Thread.start
+    monkeypatch.setattr(threading.Thread, "start", cannot_start)
+
+    engine._shadow_batch_finish(owner, background=True)
+
+    assert observer.decision_calls == []
+    assert engine._shadow_writer_queue is None
+    assert len(engine._shadow_pending_drops) == 1
+
+    # A transient writer failure cannot be erased: the next successful handoff
+    # durably emits a coverage receipt before later decision records.
+    monkeypatch.setattr(threading.Thread, "start", real_start)
+    owner = engine._shadow_batch_start()
+    engine._shadow_decision(
+        _sig_real(_MODULE, _SYMBOL), "SKIP_EXISTING", terminal=True,
+    )
+    engine._shadow_batch_finish(owner, background=True)
+    engine.shutdown_shadow_writer(timeout=2.0)
+
+    assert engine._shadow_pending_drops == []
+    assert observer.coverage_calls[0][0] == "DEFERRED_WRITE_QUEUE"
+    assert observer.decision_calls[0][1] == "SKIP_EXISTING"
+
+
+def test_full_background_queue_latches_loss_and_orderly_shutdown_persists_it(
+    tmp_path, monkeypatch
+):
+    started = threading.Event()
+    release = threading.Event()
+
+    class SlowWriterObserver(RecordingObserver):
+        def record_decision(self, signal, disposition, **kwargs):
+            started.set()
+            release.wait(2.0)
+            return super().record_decision(signal, disposition, **kwargs)
+
+    monkeypatch.setattr(portfolio_engine_module, "SHADOW_WRITER_QUEUE_MAX", 1)
+    observer = SlowWriterObserver()
+    engine = _engine(tmp_path, monkeypatch, FakeClient(), observer)
+
+    # One batch is blocked inside the writer and one occupies its sole queue
+    # slot.  The third handoff must be rejected without blocking trading.
+    for disposition in ("EMITTED", "SKIP_EXISTING"):
+        owner = engine._shadow_batch_start()
+        engine._shadow_decision(
+            _sig_real(_MODULE, _SYMBOL), disposition, terminal=False,
+        )
+        engine._shadow_batch_finish(owner, background=True)
+        if disposition == "EMITTED":
+            assert started.wait(1.0)
+
+    for _ in range(25):
+        owner = engine._shadow_batch_start()
+        engine._shadow_decision(
+            _sig_real(_MODULE, _SYMBOL), "SKIP_DAILY", terminal=True,
+        )
+        engine._shadow_batch_finish(owner, background=True)
+    assert len(engine._shadow_pending_drops) == 1
+    assert engine._shadow_pending_drops[0]["lost_batches"] == 25
+    assert engine._shadow_pending_drops[0]["lost_receipts"] == 25
+
+    # A normal shutdown must wait (within its bound), persist the loss marker,
+    # drain both accepted batches, and then stop the daemon cleanly.
+    shutdown = threading.Thread(
+        target=engine.shutdown_shadow_writer, kwargs={"timeout": 2.0}
+    )
+    shutdown.start()
+    time.sleep(0.05)
+    assert shutdown.is_alive()
+    release.set()
+    shutdown.join(2.0)
+
+    assert not shutdown.is_alive()
+    assert not engine._shadow_writer_thread.is_alive()
+    assert engine._shadow_pending_drops == []
+    assert [row[1] for row in observer.decision_calls] == [
+        "EMITTED", "SKIP_EXISTING",
+    ]
+    assert observer.coverage_calls[0][0] == "DEFERRED_WRITE_QUEUE"
+
+
+def test_failed_loss_receipt_stays_latched_and_withholds_clean_heartbeat(
+    tmp_path, monkeypatch
+):
+    class ToggleCoverageObserver(RecordingObserver):
+        def __init__(self):
+            super().__init__()
+            self.fail_coverage = True
+
+        def record_coverage_error(self, stage, record_key, error_detail):
+            if self.fail_coverage:
+                raise OSError("coverage disk full")
+            return super().record_coverage_error(stage, record_key, error_detail)
+
+    observer = ToggleCoverageObserver()
+    engine = _engine(tmp_path, monkeypatch, FakeClient(), observer)
+    engine._shadow_note_dropped_batch(3)
+
+    loss_entry, snapshot = engine._shadow_claim_pending_drop()
+    # A second rejection arrives while generation 1 is already in flight.
+    engine._shadow_note_dropped_batch(2)
+    heartbeat_entry = engine._shadow_callback_entry(
+        engine._shadow_heartbeat_now, (), {},
+    )
+    observer.fail_coverage = False
+    engine._shadow_flush_write_callbacks([loss_entry, heartbeat_entry])
+
+    assert snapshot is not None
+    assert len(engine._shadow_pending_drops) == 1
+    assert observer.heartbeat_calls == []
+
+    loss_entry, _snapshot = engine._shadow_claim_pending_drop()
+    engine._shadow_flush_write_callbacks([loss_entry, heartbeat_entry])
+
+    assert engine._shadow_pending_drops == []
+    assert observer.coverage_calls[0][0] == "DEFERRED_WRITE_QUEUE"
+    assert observer.heartbeat_calls == ["CYCLE_COMPLETED"]
+
+
+def test_shutdown_replays_loss_that_arrives_while_older_loss_is_inflight(
+    tmp_path, monkeypatch
+):
+    first_started = threading.Event()
+    release_first = threading.Event()
+
+    class BlockingCoverageObserver(RecordingObserver):
+        def record_coverage_error(self, stage, record_key, error_detail):
+            if not first_started.is_set():
+                first_started.set()
+                release_first.wait(2.0)
+            return super().record_coverage_error(stage, record_key, error_detail)
+
+    observer = BlockingCoverageObserver()
+    engine = _engine(tmp_path, monkeypatch, FakeClient(), observer)
+    engine._shadow_note_dropped_batch(1)
+    engine._shadow_submit_write_callbacks([])
+    assert first_started.wait(1.0)
+
+    # This mutates the latched generation after the writer claimed generation 1.
+    engine._shadow_note_dropped_batch(2)
+    shutdown = threading.Thread(
+        target=engine.shutdown_shadow_writer, kwargs={"timeout": 2.0},
+    )
+    shutdown.start()
+    release_first.set()
+    shutdown.join(2.5)
+
+    assert not shutdown.is_alive()
+    assert not engine._shadow_writer_thread.is_alive()
+    assert engine._shadow_pending_drops == []
+    assert len(observer.coverage_calls) == 2
+    assert "lost 1 post-broker receipt" in observer.coverage_calls[0][2]
+    assert "lost 2 post-broker receipt" in observer.coverage_calls[1][2]
+
+
+def test_shadow_result_writer_failure_is_observational_only(tmp_path, monkeypatch):
+    observer = ResultFailingObserver()
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert len(client.sent) == 1
+    assert client.sent[0]["comment"] == _TOKEN_COMMENT
+    assert any(stage == "ORDER_RESULT" for stage, _key, _error in observer.coverage_calls)
+
+
+def test_shadow_economics_failure_sends_exact_legacy_request(tmp_path, monkeypatch):
+    """Observer-side serialization/calculation can never consume a real signal."""
+    observer = RecordingObserver()
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    # A future cost-loader may supply a non-JSON-native scalar. This fault is
+    # observer-only; it must degrade to coverage-incomplete, not suppress send.
+    monkeypatch.setitem(portfolio_live.pbf.SPREAD_PRICE, _SYMBOL, object())
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert client.sent == [_expected_legacy_request()]
+    assert observer.begin_calls == []
+    assert any(
+        stage == "ORDER_INTENT_ECONOMICS"
+        for stage, _key, _error in observer.coverage_calls
+    )
+
+
+def test_request_build_failure_occurs_before_durable_intent(tmp_path, monkeypatch):
+    """A pre-send broker metadata failure must not leave an orphan ORDER_INTENT."""
+    observer = RecordingObserver()
+    client = FakeClient()
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    def filling_mode_failed(_symbol):
+        raise RuntimeError("symbol metadata unavailable")
+
+    monkeypatch.setattr(client, "filling_mode_for", filling_mode_failed)
+
+    with pytest.raises(RuntimeError, match="symbol metadata unavailable"):
+        engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert observer.begin_calls == []
+    assert client.sent == []
+
+
+def test_ambiguous_proven_fill_preserves_fill_disposition_on_handler_error(
+    tmp_path, monkeypatch
+):
+    observer = RecordingObserver()
+    position = _pos(808, _SYMBOL, 990031, volume=0.04)
+    client = FakeClient(pos_by_symbol={_SYMBOL: [position]})
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    attempt = Attempt(
+        signal_id="signal-id",
+        attempt_id="attempt-id",
+        token=_TOKEN,
+        comment=_TOKEN_COMMENT,
+        intent_persisted=True,
+    )
+
+    def fill_handler_failed(*_args, **_kwargs):
+        raise RuntimeError("post-fill handler failed")
+
+    monkeypatch.setattr(engine, "_book_fill", fill_handler_failed)
+    signal = _sig_real(_MODULE, _SYMBOL)
+
+    with pytest.raises(RuntimeError, match="post-fill handler failed") as caught:
+        engine._resolve_ambiguous(
+            signal,
+            _res(retcode=10012, comment="timeout"),
+            _MODULE,
+            990031,
+            _SYMBOL,
+            client.symbol_info(_SYMBOL),
+            1.0,
+            0.99,
+            1.05,
+            0.04,
+            1.0,
+            [],
+            "timeout reply was ambiguous",
+            attempt=attempt,
+        )
+
+    assert caught.value.shadow_disposition == "FILLED_HANDLER_EXCEPTION"
+    assert caught.value.shadow_outcome == "done"
+    assert caught.value.shadow_outcome.attempt is attempt
+    assert observer.result_calls[-1]["disposition"] == "AMBIGUOUS_RESOLVED_FILLED"
+    assert observer.result_calls[-1]["position_id"] == 808
+
+
+def test_ambiguous_fill_adds_no_observer_mt5_read_after_reanchor(
+    tmp_path, monkeypatch
+):
+    events = []
+    magic = MODULE_MAGIC["XAUUSD_InsideBreakout"]
+
+    class AmbiguousReanchorClient(FakeClient):
+        def __init__(self):
+            super().__init__()
+            self.positions_calls = 0
+            self.stale = types.SimpleNamespace(
+                ticket=1808,
+                identifier=1808,
+                symbol="XAUUSD.a",
+                magic=magic,
+                type=0,
+                volume=0.03,
+                price_open=1.01,
+                sl=0.99,
+                tp=1.05,
+                time=1,
+                time_msc=1000,
+                time_update_msc=1000,
+                comment=_TOKEN_COMMENT,
+            )
+            self.fresh = None
+
+        def positions(self, symbol, wanted_magic):
+            self.positions_calls += 1
+            events.append(f"positions:{self.positions_calls}")
+            if self.positions_calls == 1:
+                return []
+            if self.positions_calls == 2:
+                return [self.stale]
+            raise AssertionError("observer must not perform a third MT5 position read")
+
+        def order_risk_usd(self, side, symbol, volume, entry, sl):
+            return abs(float(entry) - float(sl)) * float(volume) * 1000.0
+
+        def send(self, request):
+            events.append(f"send:{request['action']}")
+            self.sent.append(request)
+            if request["action"] == self.mt5.TRADE_ACTION_DEAL:
+                return _res(
+                    retcode=10012, price=None, volume=None,
+                    order=0, deal=0, comment="timeout",
+                )
+            self.fresh = types.SimpleNamespace(**vars(self.stale))
+            self.fresh.sl = request["sl"]
+            self.fresh.tp = request["tp"]
+            self.fresh.time_update_msc += 1
+            return _res(retcode=10009)
+
+    client = AmbiguousReanchorClient()
+
+    class SnapshotTracingObserver(RecordingObserver):
+        def record_order_result(self, *args, **kwargs):
+            events.append(f"result:{args[2]}")
+            return super().record_order_result(*args, **kwargs)
+
+    observer = SnapshotTracingObserver()
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    monkeypatch.setattr(alerts, "trade", lambda *args, **kwargs: None)
+
+    outcome = engine.try_order(
+        _sig_real("XAUUSD_InsideBreakout", "XAUUSD.a")
+    )
+
+    assert outcome == "done"
+    assert events == [
+        "positions:1", "send:DEAL", "positions:2", "send:SLTP",
+        "result:AMBIGUOUS_RAW", "result:AMBIGUOUS_RESOLVED_FILLED",
+    ]
+    assert client.sent[1]["sl"] == pytest.approx(1.0)
+    assert observer.open_calls == []
+
+
+@pytest.mark.parametrize(
+    ("response", "expected"),
+    [
+        (_res(retcode=10009), "DONE"),
+        (_res(retcode=10010), "DONE_PARTIAL"),
+        (_res(retcode=10004, comment="requote"), "REJECTED"),
+        (None, "AMBIGUOUS_RAW_NONE"),
+        (_res(retcode=10008, comment="placed"), "AMBIGUOUS_RAW"),
+    ],
+    ids=("done", "partial", "definite-reject", "none", "ambiguous"),
+)
+def test_timeout_close_uses_precomputed_model_ref_and_classifies_result(
+    tmp_path, monkeypatch, response, expected
+):
+    events = []
+    observer = CloseRecordingObserver(events)
+    client = CloseClient(response, events)
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    position = _pos(909, "AUDJPY.a", 990021, volume=0.2)
+
+    actual = engine._close_timeout_observed(
+        position, "AUDJPY_Long", "H1", model_ref=0.9995,
+    )
+
+    assert actual is response
+    assert events == ["quote", "intent", "send", "result"]
+    assert observer.close_begin_calls[0]["model_exit_reference"] == pytest.approx(0.9995)
+    assert observer.close_begin_calls[0]["requested_price"] == 1.0
+    assert observer.close_result_calls[0]["disposition"] == expected
+    if response is None:
+        assert "may still have executed" in observer.close_result_calls[0]["error_detail"]
+
+
+def test_missing_precomputed_timeout_reference_never_queries_before_close_send(
+    tmp_path, monkeypatch
+):
+    """A would-block coverage writer can never sit in front of the close mutation."""
+    events = []
+
+    class ModelQueryForbiddenClient(CloseClient):
+        def closed_bars(self, symbol, tf, n):
+            raise AssertionError("observer-only model query must not run before close")
+
+    class CoverageTracingObserver(CloseRecordingObserver):
+        def record_coverage_error(self, stage, record_key, error_detail):
+            events.append("coverage:would_block")
+            return super().record_coverage_error(stage, record_key, error_detail)
+
+    observer = CoverageTracingObserver(events)
+    client = ModelQueryForbiddenClient(_res(retcode=10009), events)
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    position = _pos(910, "AUDJPY.a", 990021, volume=0.2)
+
+    actual = engine._close_timeout_observed(position, "AUDJPY_Long", "H1")
+
+    assert actual.retcode == 10009
+    assert events == [
+        "quote", "intent", "send", "result", "coverage:would_block",
+    ]
+    assert observer.close_begin_calls[0]["model_exit_reference"] == ""
+    assert observer.coverage_calls[0][0] == "CLOSE_MODEL_REFERENCE"
+
+
+def test_timeout_reuses_decision_frame_and_freezes_exact_max_hold_close(
+    tmp_path, monkeypatch
+):
+    """An overdue restart still compares to pbf's 48th bar, without a second read."""
+    events = []
+    observer = CloseRecordingObserver(events)
+    client = CloseClient(_res(retcode=10009), events)
+    entry = pd.Timestamp("2026-07-01 00:00:00")
+    dts = [entry + pd.Timedelta(hours=i) for i in range(51)]
+    closes = [100.0 + i / 10.0 for i in range(51)]
+    reads = []
+
+    def one_required_decision_read(symbol, tf, n):
+        reads.append((symbol, tf, n))
+        return pd.DataFrame({"dt": dts, "close": closes})
+
+    client.closed_bars = one_required_decision_read
+    client._all = [
+        _pos(
+            911, "AUDJPY.a", MODULE_MAGIC["AUDJPY_Long"], volume=0.2,
+            time_=int(entry.timestamp()),
+        )
+    ]
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    monkeypatch.setattr(alerts, "closed", lambda *args, **kwargs: None)
+
+    engine.manage_timeouts()
+
+    assert len(reads) == 1
+    assert observer.close_begin_calls[0]["model_exit_reference"] == pytest.approx(
+        closes[48]
+    )
+    assert events == ["quote", "intent", "send", "result"]
+
+
+@pytest.mark.parametrize(
+    ("response", "expected_outcome", "expected_dispositions"),
+    [
+        (_res(retcode=10009, price=1.0, volume=0.04), "done", {"DONE"}),
+        (_res(retcode=10010, price=1.0, volume=0.02), "done", {"DONE_PARTIAL"}),
+        (_res(retcode=10004, comment="Requote"), "retryable", {"REJECTED"}),
+        (None, "unknown", {"AMBIGUOUS_RAW_NONE", "AMBIGUOUS_UNRESOLVED"}),
+    ],
+    ids=("done", "partial", "reject", "none-ambiguous"),
+)
+def test_shadow_lifecycle_and_token_comment(
+    tmp_path,
+    monkeypatch,
+    response,
+    expected_outcome,
+    expected_dispositions,
+):
+    observer = RecordingObserver()
+    client = FakeClient(responses=[response])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == expected_outcome
+    assert len(client.sent) == 1
+    assert client.sent[0]["action"] == "DEAL"
+    assert client.sent[0]["comment"] == _TOKEN_COMMENT
+    assert client.sent[0]["comment"].startswith("SL:")
+    assert {call["disposition"] for call in observer.result_calls} == expected_dispositions
+    assert all(call["attempt"].token == _TOKEN for call in observer.result_calls)
+    if response is None:
+        assert {call["result_phase"] for call in observer.result_calls} == {
+            "RAW",
+            "RECONCILED",
+        }

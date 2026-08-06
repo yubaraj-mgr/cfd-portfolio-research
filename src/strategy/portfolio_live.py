@@ -72,7 +72,8 @@ def _report_builder_failure(exc):
 def evaluate(data_dir, as_of=None):
     """
     Return a list of fresh-signal dicts for the latest closed bar in data_dir:
-      {symbol, module, side, stop_dist, sl_offset, tp_offset, tf, bar_dt}
+      {symbol, module, side, stop_dist, sl_offset, tp_offset, tf, bar_dt,
+       signal_ref_price}
     sl_offset/tp_offset are price offsets from the entry reference, so live code
     applies them to the real fill price. tf is the module's own bar timeframe
     ("H1"/"M15"); bar_dt is the last CLOSED bar the signal was computed from —
@@ -168,6 +169,11 @@ def evaluate(data_dir, as_of=None):
                     fresh.append(dict(
                         symbol=t["symbol"], module=t["module"], side=t["side"],
                         stop_dist=float(t["stop_dist"]),
+                        # The synthetic next-bar entry is model metadata, not a live
+                        # order price.  Preserve it for the shadow ledger so model
+                        # timing/reference drift can be measured without re-running
+                        # or re-deriving the strategy after the decision.
+                        signal_ref_price=entry,
                         sl_offset=float(t["sl"]) - entry,
                         tp_offset=float(t["tp"]) - entry,
                         tf="M15" if is_m15 else "H1",
