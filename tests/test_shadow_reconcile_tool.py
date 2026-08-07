@@ -303,6 +303,7 @@ class _FakeClient:
         self.tick_offset_seconds = tick_offset_seconds
         self.on_history = on_history
         self.history_calls = []
+        self.tick_symbols = []
         self.shutdown_called = False
         self.mt5 = SimpleNamespace(
             ACCOUNT_TRADE_MODE_DEMO=0,
@@ -318,7 +319,8 @@ class _FakeClient:
             self.on_history(self)
         return self.deals
 
-    def _symbol_info_tick(self, _symbol):
+    def _symbol_info_tick(self, symbol):
+        self.tick_symbols.append(symbol)
         if not self.tick_now:
             return None
         now = dt.datetime.now(UTC) + dt.timedelta(seconds=self.tick_offset_seconds)
@@ -432,10 +434,40 @@ def test_no_signal_run_uses_activation_for_history_and_reports_query_receipt(
     assert receipt["source_coverage"]["deals"] is False
     assert receipt["source_coverage"]["positions"] is False
     assert receipt["broker_clock_watermark_ok"] is False
+    assert set(receipt["broker_source_fingerprints"]) == {"deals", "positions"}
     assert "## Source receipt" in markdown
     assert "BlackBull-Demo/912225" in markdown
     assert receipt["history_from"] in markdown
     assert client.shutdown_called is True
+
+
+def test_legitimate_pre_intent_skip_supplies_broker_clock_symbol(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    observer = sj.ShadowLedgerObserver(ledger, _context())
+    observer.record_decision(
+        {
+            "module": "GBPJPY_BOS_Long",
+            "magic": 990031,
+            "symbol": "GBPJPY.a",
+            "broker_symbol": "GBPJPY.a",
+            "side": "long",
+            "tf": "H1",
+            "bar_dt": "2026-08-06T09:00:00",
+        },
+        "SKIP_MIN_LOT",
+        reason_detail="below broker minimum",
+        terminal=True,
+        fill_expected=False,
+    )
+    client = _FakeClient(tick_now=True)
+    _install_client(monkeypatch, client)
+
+    sr.run(_args(ledger, reports))
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["broker_clock_watermark_ok"] is True
+    assert "GBPJPY.a" in client.tick_symbols
 
 
 def test_engine_change_during_query_retries_to_a_stable_source_cut(tmp_path, monkeypatch):

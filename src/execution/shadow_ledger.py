@@ -198,6 +198,7 @@ def source_commit(project_root: Path) -> str:
             root / "notify.py",
             root / "portfolio_backtest_full.py",
             root / "run_portfolio_live.py",
+            root / "tools" / "shadow_parity_alert.py",
             root / "tools" / "shadow_reconcile.py",
         }
         source_root = root / "src"

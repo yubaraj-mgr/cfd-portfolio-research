@@ -751,6 +751,13 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             clock_symbols = {
                 row.get("broker_symbol", "") for row in loaded.get("intents", ())
             }
+            # A legitimate pre-intent disposition (for example below-minimum
+            # lot or market closed) can leave only a signal-decision row. Its
+            # frozen broker symbol is still sufficient for the read-only clock
+            # watermark needed to certify that explained skip.
+            clock_symbols.update(
+                row.get("broker_symbol", "") for row in loaded.get("signals", ())
+            )
             # A complete empty positions response still needs a live broker clock
             # receipt.  Once the position disappears, its previous snapshot may be
             # the only remaining source of a symbol to query.
@@ -1051,6 +1058,15 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             source_coverage.get("engine_positions", False)
         )
         _validate_exact_context(loaded, activation_context, actual_context)
+        # Bind downstream products to the exact broker-fact bytes produced by
+        # this collection cut. Engine journals already have an equivalent
+        # fingerprint receipt; without this second receipt, another standalone
+        # collector could append a later deal between collection and a focused
+        # report and silently move that report's as-of boundary.
+        source_receipt["broker_source_fingerprints"] = {
+            source: _source_family_fingerprint(ledger_dir / name)
+            for source, (name, _fields) in broker_specs.items()
+        }
         source_receipt["query_completed_at"] = utc_now_iso()
         source_receipt["source_coverage"] = dict(source_coverage)
         for error in read_errors:

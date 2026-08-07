@@ -86,6 +86,14 @@ def test_source_receipt_ignores_outputs_but_changes_with_runtime_source(
     runtime.write_text("VERSION = 2\n", encoding="utf-8")
     assert sj.source_commit(root) != before
 
+    parity_tool = root / "tools" / "shadow_parity_alert.py"
+    parity_tool.parent.mkdir(parents=True)
+    parity_tool.write_text("VERSION = 1\n", encoding="utf-8")
+    with_parity_tool = sj.source_commit(root)
+    assert with_parity_tool != before
+    parity_tool.write_text("VERSION = 2\n", encoding="utf-8")
+    assert sj.source_commit(root) != with_parity_tool
+
 
 def test_from_client_rejects_unknown_source_provenance(tmp_path, monkeypatch):
     client = SimpleNamespace(mt5=SimpleNamespace(account_info=lambda: SimpleNamespace(
