@@ -25,8 +25,11 @@ demo dedupe state (its own mode-scoped file) and never consumes a signal bar.
 """
 
 import datetime as dtm
+import hashlib
 import json
 import os
+import queue
+import threading
 import time
 import traceback
 import types
@@ -35,14 +38,17 @@ import pandas as pd
 
 import config
 from src.strategy import portfolio_live
+
+
+SHADOW_WRITER_QUEUE_MAX = 1024
 from src.strategy import market_gates
 from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
                                        OUR_MAGICS, MODULE_RISK_PCT,
-                                       M15_MODULES, ONE_PER_DAY)
+                                       M15_MODULES, ONE_PER_DAY, CUT_MODULES)
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.execution import alerts
-from src.execution.mt5_client import MT5Error
+from src.execution.mt5_client import MT5Error, to_broker
 from src.data.feed import write_mt5_window, rates_to_df
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
@@ -142,9 +148,27 @@ def definitive_reject_codes(mt5):
     return codes
 
 
+class OrderOutcome(str):
+    """String-compatible order result carrying observer-only lifecycle detail.
+
+    Existing engine logic and tests compare the four historical string values
+    (``done/skipped/retryable/unknown``).  Subclassing ``str`` preserves that
+    contract while the optional shadow ledger receives the precise disposition
+    and attempt identity.  None of these fields can influence trading behavior.
+    """
+
+    def __new__(cls, value, disposition, *, reason="", attempt=None):
+        obj = str.__new__(cls, value)
+        obj.disposition = disposition
+        obj.reason = reason
+        obj.attempt = attempt
+        return obj
+
+
 class LivePortfolioEngine:
     def __init__(self, client, logger, mode, risk_map, poll=30,
-                 h1_bars=800, d1_bars=1200, h4_bars=400):   # d1_bars 400->1200: EMA200 warmup (F9)
+                 h1_bars=800, d1_bars=1200, h4_bars=400,
+                 shadow=None):   # d1_bars 400->1200: EMA200 warmup (F9)
         self.c = client
         self.log = logger
         self.mode = mode
@@ -152,6 +176,24 @@ class LivePortfolioEngine:
         self.poll = poll
         self.h1_bars, self.d1_bars, self.h4_bars = h1_bars, d1_bars, h4_bars
         self.send_orders = (mode == "demo")
+        # Optional, report-only execution observer. Disabled by default. Every
+        # call is isolated behind best-effort wrappers below so observability can
+        # never decide whether an order is sent, retried, modified, or closed.
+        self.shadow = shadow
+        # Post-send receipts are buffered while a broker-critical batch is active.
+        # This keeps a slow/full observer disk out of the path between peer fills,
+        # SL/TP re-anchors, timeout closes, retry-state commits, and the heartbeat.
+        # Pre-send intent is frozen in memory and handed to the same bounded writer;
+        # queue acceptance is never misrepresented as disk durability.
+        self._shadow_post_send_queue = None
+        # Live modes hand every file-only receipt to one daemon writer. This keeps
+        # all shadow-ledger fsync calls off the sole engine thread.
+        self._shadow_writer_queue = None
+        self._shadow_writer_thread = None
+        self._shadow_pending_drops = []
+        self._shadow_drop_lock = threading.Lock()
+        self._shadow_drop_inflight = False
+        self._shadow_drop_sequence = 0
         self.last_bar = None
         self._algo_ok = True        # terminal 'Algo Trading' state (demo only); False => HOLD signals
         self._algo_alert_t = 0.0    # last Algo-Trading-OFF alert time (throttle to 30 min)
@@ -161,6 +203,10 @@ class LivePortfolioEngine:
         self._feed_fail = {}        # window key -> consecutive refresh failures (feed outage alert)
         self._swap_neg = {}         # watch symbol -> True once alerted its long swap went negative
         self._swap_check_t = 0.0    # last swap poll (throttle: swaps update <= 1x/day)
+        # Timeout accounting reuses the SAME candle read that decides whether a
+        # close is due.  The optional observer must never add a history/terminal
+        # query between that decision and the protective market close.
+        self._timeout_model_refs = {}
         # MODE-SCOPED heartbeat AND equity peak (fix 2026-08-01, findings F8 + Round 2): only
         # demo owns the canonical files. A concurrent dry-run must not refresh the demo
         # heartbeat (masking a DEAD demo engine to the watchdog) nor write the demo equity
@@ -220,6 +266,17 @@ class LivePortfolioEngine:
         # flattened at the next market open.
         self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode,
                                      wind_down=True)
+        if self.shadow is not None:
+            try:
+                # Startup is outside every quote -> send window. Prestarting means
+                # an order path performs only a bounded put_nowait() handoff.
+                self._shadow_start_writer()
+            except Exception:
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_STARTUP: "
+                    "observer writer could not start; trading remains enabled",
+                    exc_info=True,
+                )
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
@@ -232,6 +289,692 @@ class LivePortfolioEngine:
         if module in self.risk_map:
             return float(self.risk_map[module])
         return 0.25 if module in BASE_RISK_025 else 1.0
+
+    # -- optional shadow-ledger observer -----------------------------------------
+    def _shadow_batch_start(self):
+        """Start an observer batch; return True only for the outermost owner."""
+        if getattr(self, "shadow", None) is None:
+            return False
+        if getattr(self, "_shadow_post_send_queue", None) is not None:
+            return False
+        self._shadow_post_send_queue = []
+        return True
+
+    @staticmethod
+    def _shadow_callback_entry(callback, args, kwargs):
+        return callback, args, kwargs
+
+    def _shadow_flush_write_callbacks(self, queued):
+        """Run file-only callbacks and publish liveness only for an honest batch."""
+        healthy = True
+        heartbeats = []
+        lost_callbacks = 0
+        for callback, args, kwargs in queued:
+            if getattr(callback, "__name__", "") == "_shadow_heartbeat_now":
+                heartbeats.append((callback, args, kwargs))
+                continue
+            try:
+                if callback(*args, **kwargs) is False:
+                    healthy = False
+                    if getattr(callback, "__name__", "") != "_shadow_replay_pending_drop":
+                        lost_callbacks += 1
+            except Exception:
+                healthy = False
+                if getattr(callback, "__name__", "") != "_shadow_replay_pending_drop":
+                    lost_callbacks += 1
+                # All current callbacks are already defensive.  Keep this final
+                # belt so a future observer callback can never break trading.
+                self.log.error("deferred shadow observer callback failed", exc_info=True)
+        if lost_callbacks:
+            # A later healthy cycle must not erase a callback whose evidence and
+            # coverage receipt both failed. The bounded latch is replayed first
+            # when the writer recovers.
+            self._shadow_note_dropped_batch(lost_callbacks)
+        if healthy:
+            for callback, args, kwargs in heartbeats[-1:]:
+                try:
+                    if callback(*args, **kwargs) is False:
+                        with self._shadow_drop_lock:
+                            already_latched = bool(
+                                self._shadow_pending_drops or self._shadow_drop_inflight
+                            )
+                        if not already_latched:
+                            self._shadow_note_dropped_batch(1)
+                except Exception:
+                    self._shadow_note_dropped_batch(1)
+                    self.log.error("deferred shadow heartbeat failed", exc_info=True)
+        elif heartbeats:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=OBSERVER_LIVENESS: "
+                "withholding completed-cycle heartbeat because an evidence callback failed"
+            )
+
+    def _shadow_start_writer(self):
+        if self._shadow_writer_queue is not None:
+            if self._shadow_writer_thread is not None and self._shadow_writer_thread.is_alive():
+                return
+            raise RuntimeError("shadow writer queue exists but its worker is not alive")
+        # Bounded, nonblocking handoff: a wedged disk must neither stall trading
+        # nor grow memory until the engine is killed. A full queue drops the new
+        # batch and the in-memory coverage latch below reports that loss as soon
+        # as the writer recovers.
+        work = queue.Queue(maxsize=SHADOW_WRITER_QUEUE_MAX)
+
+        def writer():
+            while True:
+                batch = work.get()
+                try:
+                    if batch is None:
+                        return
+                    self._shadow_flush_write_callbacks(batch)
+                finally:
+                    work.task_done()
+
+        thread = threading.Thread(
+            target=writer, name="shadow-ledger-writer", daemon=True,
+        )
+        thread.start()
+        self._shadow_writer_queue = work
+        self._shadow_writer_thread = thread
+
+    @staticmethod
+    def _shadow_drop_detail(marker):
+        return (
+            f"lost {marker['lost_receipts']} observer callback(s) across "
+            f"{marker['lost_batches']} failed/rejected writer batch(es); engine log is the "
+            "only hard-exit receipt"
+        )
+
+    def _shadow_note_dropped_batch(self, lost_receipts):
+        with self._shadow_drop_lock:
+            if self._shadow_pending_drops:
+                marker = self._shadow_pending_drops[0]
+                marker["lost_batches"] += 1
+                marker["lost_receipts"] += int(lost_receipts)
+                marker["generation"] += 1
+            else:
+                self._shadow_drop_sequence += 1
+                marker = {
+                    "key": f"writer-submit-{time.time_ns()}-{self._shadow_drop_sequence}",
+                    "lost_batches": 1,
+                    "lost_receipts": int(lost_receipts),
+                    "generation": 1,
+                }
+                self._shadow_pending_drops.append(marker)
+            marker["detail"] = self._shadow_drop_detail(marker)
+
+    def _shadow_claim_pending_drop(self):
+        with self._shadow_drop_lock:
+            if not self._shadow_pending_drops or self._shadow_drop_inflight:
+                return None, None
+            snapshot = dict(self._shadow_pending_drops[0])
+            self._shadow_drop_inflight = True
+        entry = self._shadow_callback_entry(
+            self._shadow_replay_pending_drop, (snapshot,), {},
+        )
+        return entry, snapshot
+
+    def _shadow_unclaim_pending_drop(self, snapshot):
+        if snapshot is None:
+            return
+        with self._shadow_drop_lock:
+            current = self._shadow_pending_drops[0] if self._shadow_pending_drops else None
+            if current is not None and current.get("key") == snapshot.get("key"):
+                self._shadow_drop_inflight = False
+
+    def _shadow_replay_pending_drop(self, snapshot):
+        receipt_key = f"{snapshot['key']}-g{snapshot['generation']}"
+        persisted = self._shadow_coverage(
+            "DEFERRED_WRITE_QUEUE", receipt_key, snapshot["detail"],
+        )
+        fully_acknowledged = False
+        with self._shadow_drop_lock:
+            self._shadow_drop_inflight = False
+            current = self._shadow_pending_drops[0] if self._shadow_pending_drops else None
+            if persisted and current is not None and current.get("key") == snapshot.get("key"):
+                if current.get("generation") == snapshot.get("generation"):
+                    self._shadow_pending_drops.clear()
+                    fully_acknowledged = True
+                else:
+                    current["lost_batches"] = max(
+                        0, current["lost_batches"] - snapshot["lost_batches"],
+                    )
+                    current["lost_receipts"] = max(
+                        0, current["lost_receipts"] - snapshot["lost_receipts"],
+                    )
+                    current["detail"] = self._shadow_drop_detail(current)
+        # A newer drop can arrive while this snapshot is in flight.  The older
+        # receipt is durable, but the batch is not healthy yet: returning False
+        # withholds its CYCLE_COMPLETED heartbeat until the residual generation
+        # is also persisted.
+        return bool(persisted and fully_acknowledged)
+
+    def _shadow_submit_write_callbacks(self, queued, *, start_if_needed=True,
+                                       log_failure=True):
+        pending_entry, pending_snapshot = self._shadow_claim_pending_drop()
+        if not queued and pending_entry is None:
+            return True
+        batch = ([pending_entry] if pending_entry is not None else []) + list(queued)
+        try:
+            if start_if_needed:
+                self._shadow_start_writer()
+            elif (self._shadow_writer_queue is None or
+                  self._shadow_writer_thread is None or
+                  not self._shadow_writer_thread.is_alive()):
+                raise RuntimeError("shadow writer is unavailable")
+            self._shadow_writer_queue.put_nowait(tuple(batch))
+            return True
+        except Exception:
+            self._shadow_unclaim_pending_drop(pending_snapshot)
+            if queued:
+                self._shadow_note_dropped_batch(len(queued))
+            if log_failure:
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=DEFERRED_WRITE_QUEUE: "
+                    "could not start/submit to observer writer; dropping %d callback(s)",
+                    len(queued), exc_info=True,
+                )
+            return False
+
+    def _shadow_clean_stop_now(self, status):
+        callback = getattr(getattr(self, "shadow", None), "record_clean_shutdown", None)
+        if callback is None:
+            status["ok"] = True
+            return True
+        try:
+            callback()
+            status["ok"] = True
+            return True
+        except Exception as exc:
+            status["ok"] = False
+            return self._shadow_coverage("OBSERVER_CLEAN_SHUTDOWN", "current-engine", exc)
+
+    def shutdown_shadow_writer(self, timeout=5.0):
+        """Best-effort bounded drain for process shutdown; never blocks forever."""
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        work = getattr(self, "_shadow_writer_queue", None)
+        thread = getattr(self, "_shadow_writer_thread", None)
+        if work is None or thread is None:
+            # A transient thread-start failure may have left an in-memory coverage
+            # latch. Give it one final nonblocking submission attempt at shutdown.
+            if getattr(self, "_shadow_pending_drops", None):
+                self._shadow_submit_write_callbacks([])
+                work = getattr(self, "_shadow_writer_queue", None)
+                thread = getattr(self, "_shadow_writer_thread", None)
+            if work is None or thread is None:
+                return False
+
+        def put_before_deadline(item):
+            remaining = max(0.0, deadline - time.monotonic())
+            if remaining:
+                work.put(item, timeout=remaining)
+            else:
+                work.put_nowait(item)
+
+        def drain_before_deadline():
+            # Queue.join() has no timeout. Poll its documented unfinished-task
+            # counter so observer shutdown remains bounded even on a wedged disk.
+            while work.unfinished_tasks:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    return False
+                time.sleep(min(0.01, remaining))
+            return True
+
+        # Drain accepted work before the sentinel. A loss generation can grow
+        # while its older snapshot is already in flight; after each drain, claim
+        # and persist the residual generation. Without this loop, the sentinel
+        # could retire the writer with an unreported loss still only in memory.
+        replay_attempts = 0
+        while True:
+            if not drain_before_deadline():
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                    "writer did not drain before the shutdown deadline"
+                )
+                return False
+            pending_entry, pending_snapshot = self._shadow_claim_pending_drop()
+            if pending_entry is None:
+                break
+            replay_attempts += 1
+            if replay_attempts > 3:
+                self._shadow_unclaim_pending_drop(pending_snapshot)
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                    "writer-loss receipt remained unpersisted after bounded retries"
+                )
+                return False
+            try:
+                put_before_deadline((pending_entry,))
+            except queue.Full:
+                self._shadow_unclaim_pending_drop(pending_snapshot)
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                    "queue stayed full; shutdown-loss receipt could not be persisted"
+                )
+                return False
+        clean_status = {"ok": False}
+        try:
+            put_before_deadline((self._shadow_callback_entry(
+                self._shadow_clean_stop_now, (clean_status,), {},
+            ),))
+        except queue.Full:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "queue stayed full; clean observer epoch was not sealed"
+            )
+            return False
+        if not drain_before_deadline():
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "clean observer epoch did not persist before the shutdown deadline"
+            )
+            return False
+        try:
+            put_before_deadline(None)
+        except queue.Full:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "queue stayed full; pending receipts may be lost at process exit"
+            )
+            return False
+        thread.join(max(0.0, deadline - time.monotonic()))
+        if thread.is_alive():
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "writer did not drain within %.1fs", float(timeout),
+            )
+            return False
+        elif self._shadow_pending_drops:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "shutdown completed but a writer-loss receipt remains unpersisted"
+            )
+            return False
+        if not clean_status["ok"]:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "writer stopped without a durable clean observer epoch"
+            )
+            return False
+        return True
+
+    def _shadow_batch_finish(self, owner, *, background=False):
+        """Flush buffered write-only receipts after broker work has completed.
+
+        No callback in this queue may call MT5. Broker truth is collected by the
+        separate read-only reconciler, so observer work cannot stall or race the
+        terminal thread between trading cycles.
+        """
+        if not owner:
+            return
+        writes = self._shadow_post_send_queue or []
+        self._shadow_post_send_queue = None
+        # Every path uses the same FIFO.  In particular, ``--once`` and direct
+        # helper calls must not let a synchronous result overtake an intent that
+        # is already waiting on the writer, or re-introduce disk I/O on the
+        # engine thread.  ``background`` remains as a compatibility-only keyword
+        # for older callers/tests; observer persistence is always asynchronous.
+        self._shadow_submit_write_callbacks(writes)
+
+    def _shadow_after_broker(self, callback, *args, **kwargs):
+        """Buffer behind an active batch or submit to the one FIFO writer."""
+        if getattr(self, "shadow", None) is None:
+            return
+        queued = getattr(self, "_shadow_post_send_queue", None)
+        entry = self._shadow_callback_entry(callback, args, kwargs)
+        if queued is None:
+            self._shadow_submit_write_callbacks([entry])
+        else:
+            queued.append(entry)
+
+    def _shadow_coverage(self, stage, record_key, error):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None:
+            return False
+        self.log.error("SHADOW_COVERAGE_INCOMPLETE stage=%s key=%s: %s",
+                       stage, record_key, error)
+        try:
+            shadow.record_coverage_error(stage, str(record_key), str(error))
+            return True
+        except Exception:
+            # The coverage journal may share the same failed disk. Logging is the
+            # last honest channel; the observer must never alter trading behavior.
+            self.log.error("shadow coverage record also failed", exc_info=True)
+            return False
+
+    def _shadow_heartbeat(self):
+        shadow = getattr(self, "shadow", None)
+        callback = getattr(shadow, "record_heartbeat", None) if shadow is not None else None
+        if callback is None:
+            return
+        # Freeze cycle completion on the engine thread.  If the writer is stalled,
+        # recovery must not timestamp an old cycle as newly completed and make a
+        # dead engine look fresh.
+        observed_at = dtm.datetime.now(dtm.timezone.utc).isoformat()
+        self._shadow_after_broker(self._shadow_heartbeat_now, observed_at)
+
+    def _shadow_heartbeat_now(self, observed_at):
+        with self._shadow_drop_lock:
+            loss_pending = bool(self._shadow_pending_drops or self._shadow_drop_inflight)
+        if loss_pending:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=OBSERVER_LIVENESS: "
+                "withholding heartbeat while a writer-loss receipt is pending"
+            )
+            return False
+        try:
+            self.shadow.record_heartbeat(
+                state="CYCLE_COMPLETED", observed_at=observed_at,
+            )
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("OBSERVER_LIVENESS", "current-engine", exc)
+
+    def _shadow_decision(self, signal, disposition, *, reason="", terminal=True,
+                         fill_expected=False, outcome=None):
+        # Decisions are forensic receipts, not a precondition for trading. During
+        # an engine batch they wait behind every timeout close, order fill/re-anchor,
+        # retry-state commit, and heartbeat. ORDER/CLOSE_INTENT is also persisted
+        # by the writer, after a nonblocking pre-send handoff.
+        self._shadow_after_broker(
+            self._shadow_decision_now, signal, disposition, reason=reason,
+            terminal=terminal, fill_expected=fill_expected, outcome=outcome,
+        )
+
+    def _shadow_decision_now(self, signal, disposition, *, reason="", terminal=True,
+                             fill_expected=False, outcome=None):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None:
+            return True
+        attempt = getattr(outcome, "attempt", None) if outcome is not None else None
+        try:
+            enriched = dict(signal)
+            module = enriched.get("module")
+            enriched.setdefault("magic", MODULE_MAGIC.get(module, ""))
+            enriched.setdefault("broker_symbol", to_broker(enriched.get("symbol", "")))
+            shadow.record_decision(
+                enriched, disposition, reason_detail=reason,
+                terminal=terminal, fill_expected=fill_expected,
+                attempt_id=getattr(attempt, "attempt_id", ""),
+                attempt_token=getattr(attempt, "token", ""),
+            )
+            return True
+        except Exception as exc:
+            return self._shadow_coverage(
+                "SIGNAL_DECISION", signal.get("module", "?"), exc,
+            )
+
+    @staticmethod
+    def _shadow_flags(disposition):
+        nonterminal = {
+            "EMITTED", "HOLD_STALE_FEED", "HOLD_ALGO_OFF", "HOLD_CLOSED",
+            "HOLD_DEDUPE_RESEED_PERSIST_FAILED", "HOLD_DEDUPE_PERSIST_FAILED",
+            "REJECTED_RETRY_SCHEDULED", "RETRY_RELEASE_PERSIST_FAILED",
+        }
+        fill_expected = disposition in {
+            "FILLED", "FILLED_PARTIAL", "AMBIGUOUS_RESOLVED_FILLED",
+            "FILLED_HANDLER_EXCEPTION", "AMBIGUOUS_UNRESOLVED_NO_RETRY",
+            "SEND_EXCEPTION_AMBIGUOUS",
+        }
+        return disposition not in nonterminal, fill_expected
+
+    def _shadow_outcome(self, signal, outcome, *, disposition=None, reason=None):
+        code = disposition or getattr(outcome, "disposition", "UNKNOWN")
+        detail = reason if reason is not None else getattr(outcome, "reason", "")
+        terminal, fill_expected = self._shadow_flags(code)
+        self._shadow_decision(signal, code, reason=detail, terminal=terminal,
+                              fill_expected=fill_expected, outcome=outcome)
+
+    def _shadow_intent_economics(self, signal, symbol, magic, si, tick, price,
+                                 sl, tp, equity, risk_pct, lot):
+        """Freeze facts already used by the engine; never re-run strategy logic."""
+        # P is the risk the ENGINE planned from the exact rounded request and
+        # the same tick economics that lot_by_risk consumed.  Do not call
+        # order_calc_profit (or any other MT5 IPC) after sampling the executable
+        # quote: an observer-side query would stale or even block the real DEAL.
+        # The reconciler uses these frozen economics for P. Broker-native
+        # order_calc_profit is reserved for A-current off the trading path;
+        # this build leaves A-open unknown without an attempt-linked snapshot.
+        tick_size = float(getattr(si, "trade_tick_size", 0) or 0)
+        tick_value = float(getattr(si, "trade_tick_value", 0) or 0)
+        planned = (
+            float(lot) * (abs(float(price) - float(sl)) / tick_size) * tick_value
+            if tick_size > 0 and tick_value > 0 else ""
+        )
+        method = ("frozen_engine_tick_economics" if planned != ""
+                  else "frozen_engine_tick_economics_unavailable")
+
+        pbf = portfolio_live.pbf
+        cost_values = {
+            "symbol": symbol,
+            "spread_price": pbf.SPREAD_PRICE.get(symbol),
+            "commission_per_lot": pbf.COMMISSION_PER_LOT.get(symbol),
+            "swap_frac_night": pbf.SWAP_FRAC_NIGHT.get(symbol),
+        }
+        cost_blob = json.dumps(cost_values, sort_keys=True, separators=(",", ":"))
+        swap = pbf.SWAP_FRAC_NIGHT.get(symbol)
+        swap_side = (swap[0] if swap and signal["side"] == "long"
+                     else swap[1] if swap else "")
+        return {
+            "magic": magic,
+            "module_cut_at_decision": signal.get("module") in CUT_MODULES,
+            "broker_symbol": getattr(si, "name", "") or symbol,
+            "equity_at_decision": equity,
+            "risk_pct_at_booking": risk_pct,
+            "requested_lot": lot,
+            "budget_usd": equity * risk_pct / 100.0,
+            "planned_risk_usd": planned,
+            "planned_risk_method": method,
+            "signal_ref_price": signal.get("signal_ref_price", ""),
+            "presend_bid": getattr(tick, "bid", ""),
+            "presend_ask": getattr(tick, "ask", ""),
+            "requested_price": price,
+            "model_sl": sl,
+            "model_tp": tp,
+            "stop_dist": signal.get("stop_dist", ""),
+            "sl_offset": signal.get("sl_offset", ""),
+            "tp_offset": signal.get("tp_offset", ""),
+            "digits": getattr(si, "digits", ""),
+            "trade_tick_size": getattr(si, "trade_tick_size", ""),
+            "trade_tick_value": getattr(si, "trade_tick_value", ""),
+            "profit_currency": getattr(si, "currency_profit", ""),
+            "volume_step": getattr(si, "volume_step", ""),
+            "modeled_spread_price": cost_values["spread_price"],
+            "modeled_commission_per_lot": cost_values["commission_per_lot"],
+            "modeled_swap_frac_night": swap_side,
+            "cost_model_hash": hashlib.sha256(cost_blob.encode("utf-8")).hexdigest(),
+        }
+
+    def _shadow_begin_order(self, signal, economics, module):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None:
+            return None, None, False
+        try:
+            attempt, record = shadow.prepare_order(
+                signal, economics, module_comment=module,
+            )
+        except Exception as exc:
+            return None, ("ORDER_INTENT", module, exc), False
+        if record is None:
+            return attempt, (
+                "ORDER_INTENT", attempt.attempt_id,
+                attempt.persistence_error or "intent could not be prepared",
+            ), False
+        entry = self._shadow_callback_entry(
+            self._shadow_persist_order_intent_now, (attempt, record), {},
+        )
+        accepted = self._shadow_submit_write_callbacks(
+            [entry], start_if_needed=False, log_failure=False,
+        )
+        if not accepted:
+            # If a surrounding broker-critical batch exists, retain the frozen
+            # row for one post-send retry. The request keeps its legacy comment
+            # because the pre-send handoff itself was not accepted.
+            queued = getattr(self, "_shadow_post_send_queue", None)
+            if queued is not None:
+                queued.append(entry)
+            return attempt, (
+                "ORDER_INTENT", attempt.attempt_id,
+                "intent writer queue unavailable before send",
+            ), False
+        return attempt, None, True
+
+    def _shadow_persist_order_intent_now(self, attempt, record):
+        try:
+            self.shadow.persist_order_intent(record)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("ORDER_INTENT", attempt.attempt_id, exc)
+
+    def _shadow_order_result(self, attempt, response, disposition, *, phase="RAW", error="",
+                             position_id=""):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None or attempt is None:
+            return True
+        try:
+            shadow.record_order_result(attempt, response, disposition,
+                                       result_phase=phase, error_detail=error,
+                                       position_id=position_id)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("ORDER_RESULT", attempt.attempt_id, exc)
+
+    def _shadow_begin_close(self, payload):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None:
+            return None, None, False
+        try:
+            attempt, record = shadow.prepare_close(payload)
+        except Exception as exc:
+            return None, (
+                "CLOSE_INTENT", payload.get("position_id", "?"), exc,
+            ), False
+        if record is None:
+            return attempt, (
+                "CLOSE_INTENT", attempt.close_attempt_id,
+                attempt.persistence_error or "close intent could not be prepared",
+            ), False
+        entry = self._shadow_callback_entry(
+            self._shadow_persist_close_intent_now, (attempt, record), {},
+        )
+        accepted = self._shadow_submit_write_callbacks(
+            [entry], start_if_needed=False, log_failure=False,
+        )
+        if not accepted:
+            queued = getattr(self, "_shadow_post_send_queue", None)
+            if queued is not None:
+                queued.append(entry)
+            return attempt, (
+                "CLOSE_INTENT", attempt.close_attempt_id,
+                "close-intent writer queue unavailable before send",
+            ), False
+        return attempt, None, True
+
+    def _shadow_persist_close_intent_now(self, attempt, record):
+        try:
+            self.shadow.persist_close_intent(record)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("CLOSE_INTENT", attempt.close_attempt_id, exc)
+
+    def _shadow_close_result(self, attempt, position_id, response, disposition, *, error=""):
+        shadow = getattr(self, "shadow", None)
+        if shadow is None or attempt is None:
+            return True
+        try:
+            shadow.record_close_result(attempt, position_id, response, disposition,
+                                       error_detail=error)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("CLOSE_RESULT", attempt.close_attempt_id, exc)
+
+    def _close_timeout_observed(self, position, module, tf, model_ref=""):
+        """Close exactly as before, optionally freezing the request-side quote."""
+        shadow = getattr(self, "shadow", None)
+        if shadow is None or not hasattr(self.c, "build_close_request"):
+            return self.c.close_position(position, comment=f"timeout_{module}")
+
+        legacy_comment = f"timeout_{module}"
+        req, tick = self.c.build_close_request(position, comment=legacy_comment)
+        logical_position_id = (getattr(position, "identifier", "") or position.ticket)
+        attempt = None
+        deferred_coverage = None
+        model_ref_coverage = None
+        token_ready = False
+        try:
+            # `model_ref` comes from the same candle frame that made the timeout
+            # decision. Everything below is observer-only and must fall back to
+            # the already-built legacy close request on any exception.
+            if model_ref in (None, ""):
+                model_ref = ""
+                model_ref_coverage = (
+                    "CLOSE_MODEL_REFERENCE", position.ticket,
+                    "timeout decision had no cached max-hold bar close",
+                )
+            canonical_symbol = next(
+                (meta[0] for meta in MODULE_META.values()
+                 if to_broker(meta[0]) == position.symbol), position.symbol,
+            )
+            requested_side = (
+                "SELL" if position.type == self.c.mt5.POSITION_TYPE_BUY else "BUY"
+            )
+            payload = {
+                "position_id": logical_position_id,
+                "module": module,
+                "magic": position.magic,
+                "canonical_symbol": canonical_symbol,
+                "broker_symbol": position.symbol,
+                "reason": "timeout",
+                "model_exit_reference": model_ref,
+                "requested_side": requested_side,
+                "requested_volume": req.get("volume", ""),
+                "presend_bid": getattr(tick, "bid", ""),
+                "presend_ask": getattr(tick, "ask", ""),
+                "requested_price": req.get("price", ""),
+            }
+            attempt, deferred_coverage, token_ready = self._shadow_begin_close(payload)
+        except Exception as exc:
+            deferred_coverage = ("CLOSE_INTENT_PREPARE", logical_position_id, exc)
+        if attempt is not None and token_ready:
+            req = {**req, "comment": attempt.comment}
+        try:
+            result = self.c.send(req)
+        except Exception as exc:
+            disposition = ("SEND_EXCEPTION_DEFINITE" if isinstance(exc, MT5Error)
+                           else "SEND_EXCEPTION_AMBIGUOUS")
+            self._shadow_after_broker(
+                self._shadow_close_result, attempt, logical_position_id, None,
+                disposition, error=str(exc),
+            )
+            if deferred_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+            if model_ref_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *model_ref_coverage)
+            raise
+        done = getattr(self.c.mt5, "TRADE_RETCODE_DONE", 10009)
+        partial = getattr(self.c.mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)
+        rc = getattr(result, "retcode", None)
+        if result is None:
+            disposition = "AMBIGUOUS_RAW_NONE"
+            error = "order_send returned None; close may still have executed"
+        elif rc == done:
+            disposition, error = "DONE", ""
+        elif rc == partial:
+            disposition, error = "DONE_PARTIAL", ""
+        elif rc in definitive_reject_codes(self.c.mt5):
+            disposition, error = "REJECTED", ""
+        else:
+            disposition, error = "AMBIGUOUS_RAW", ""
+        self._shadow_after_broker(
+            self._shadow_close_result, attempt, logical_position_id, result,
+            disposition, error=error,
+        )
+        if deferred_coverage is not None:
+            self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+        if model_ref_coverage is not None:
+            self._shadow_after_broker(self._shadow_coverage, *model_ref_coverage)
+        return result
 
     def latest_closed_h1(self, symbol="EURUSD.a"):
         return self.c.closed_bars(symbol, self.c.tf_h1(), 1)["dt"].iloc[-1]
@@ -421,6 +1164,10 @@ class LivePortfolioEngine:
 
         Returns None when it CANNOT be determined; the caller must then NOT close
         (never fall back to wall clock — that is the bug being fixed)."""
+        if not hasattr(self, "_timeout_model_refs"):
+            self._timeout_model_refs = {}
+        key = self._timeout_ref_key(symbol, tf, entry_dt)
+        self._timeout_model_refs.pop(key, None)
         handle = self._tf_handle(tf)
         n = M15_BARS if tf == "M15" else self.h1_bars
         try:
@@ -429,7 +1176,9 @@ class LivePortfolioEngine:
             self.log.warning("bars_held: closed_bars(%s, %s) failed", symbol, tf, exc_info=True)
             df = None
         if df is not None and len(df) and pd.Timestamp(df["dt"].iloc[0]) <= entry_dt:
-            return int((pd.to_datetime(df["dt"]) > entry_dt).sum())
+            after_entry = pd.to_datetime(df["dt"]) > entry_dt
+            self._cache_timeout_model_refs(key, df, after_entry)
+            return int(after_entry.sum())
         # The bounded window does not reach back to the entry (restart / very long
         # hold), or closed_bars() failed. EXTEND from the entry bar with copy_rates_range.
         return self._bars_held_range(symbol, handle, tf, entry_dt)
@@ -471,13 +1220,40 @@ class LivePortfolioEngine:
             # an .astype("int64") would silently mean SECONDS on one and NANOSECONDS on the other).
             open_epoch = (dt - pd.Timestamp("1970-01-01")) // pd.Timedelta(seconds=1)
             closed = (open_epoch + secs) <= now_srv          # exclude the forming bar, exactly
-            return int(((dt > entry_dt) & closed).sum())
+            after_entry = (dt > entry_dt) & closed
+            self._cache_timeout_model_refs(
+                self._timeout_ref_key(symbol, tf, entry_dt), df, after_entry,
+            )
+            return int(after_entry.sum())
         except Exception:
             self.log.warning("bars_held: rates_range(%s) from %s failed",
                              symbol, entry_dt, exc_info=True)
             return None
 
+    @staticmethod
+    def _timeout_ref_key(symbol, tf, entry_dt):
+        return str(symbol), str(tf), pd.Timestamp(entry_dt).isoformat()
+
+    def _cache_timeout_model_refs(self, key, frame, mask):
+        """Remember max-hold candidate closes without another broker/data read."""
+        try:
+            values = pd.to_numeric(frame.loc[mask, "close"], errors="coerce")
+            self._timeout_model_refs[key] = [
+                float(value) for value in values if pd.notna(value)
+            ]
+        except Exception:
+            # Missing model metadata must never change the close decision.  The
+            # post-send coverage receipt will say the timing-gap reference is unknown.
+            self._timeout_model_refs[key] = []
+
     def manage_timeouts(self):
+        owner = self._shadow_batch_start()
+        try:
+            return self._manage_timeouts_core()
+        finally:
+            self._shadow_batch_finish(owner)
+
+    def _manage_timeouts_core(self):
         """Close positions that have held for their module's max_hold — counted in
         DATA BARS, exactly like pbf.sim().
 
@@ -521,7 +1297,14 @@ class LivePortfolioEngine:
                               "- close INTENDED, nothing sent", module, p.symbol, p.ticket, bars,
                               max_hold, tf, entry_dt)
                 continue
-            r = self.c.close_position(p, comment=f"timeout_{module}")
+            refs = getattr(self, "_timeout_model_refs", {}).get(
+                self._timeout_ref_key(p.symbol, tf, entry_dt), (),
+            )
+            # pbf exits at the close of entry_i + max_hold, even if a restart
+            # discovers the position several bars late.  Use that exact bar, not
+            # merely the latest closed candle.
+            model_ref = refs[max_hold - 1] if len(refs) >= max_hold else ""
+            r = self._close_timeout_observed(p, module, tf, model_ref=model_ref)
             self.log.info("TIMEOUT_CLOSE %s %s bars_held=%d>=%d %s entry_bar=%s magic=%s retcode=%s",
                           module, p.symbol, bars, max_hold, tf, entry_dt, p.magic,
                           getattr(r, "retcode", None))
@@ -580,8 +1363,20 @@ class LivePortfolioEngine:
 
     # ── signals -> orders ────────────────────────────────────────────────────────────
     def evaluate_and_act(self):
+        owner = self._shadow_batch_start()
+        try:
+            return self._evaluate_and_act_core()
+        finally:
+            self._shadow_batch_finish(owner)
+
+    def _evaluate_and_act_core(self):
         signals = portfolio_live.evaluate(LIVE_DIR)
         self.log.info("evaluated all modules: %d fresh signal(s)", len(signals))
+        # First logical receipt. It is buffered with other noncritical observer
+        # writes until the cycle's broker work is safe; a durable ORDER_INTENT is
+        # still the crash-time evidence for any signal that reached a send.
+        for s in signals:
+            self._shadow_decision(s, "EMITTED", terminal=False, fill_expected=False)
         gates = market_gates.gate_summary(LIVE_DIR)
         if gates:
             self.log.info(gates)
@@ -613,6 +1408,9 @@ class LivePortfolioEngine:
             # truncated CSV) slip through and re-trade at today's price on overlap modules.
             if prev is not None and prev >= cur:
                 self.log.info("SKIP_STALE %s %s: bar %s <= last acted %s", sym, tf, cur, prev)
+                for s in sigs:
+                    self._shadow_decision(s, "SKIP_STALE", reason=f"bar {cur} <= {prev}",
+                                          terminal=True, fill_expected=False)
                 continue
             if sym in self._stale_symbols:
                 # F6 Round 2: this symbol's feed window failed to refresh -> it's on a FROZEN
@@ -621,6 +1419,10 @@ class LivePortfolioEngine:
                     reseed_deferred = True   # F3 R3: held stale => NOT reseeded => stay unhealthy
                 self.log.warning("HOLD_STALE_FEED %s %s: bar %s held - feed window failed to "
                                  "refresh (frozen CSV); not trading stale data", sym, tf, cur)
+                for s in sigs:
+                    self._shadow_decision(s, "HOLD_STALE_FEED",
+                                          reason="feed window refresh failed",
+                                          terminal=False, fill_expected=False)
                 continue
             if self._dedupe_unhealthy:
                 # F3 Round 2: dedupe state was corrupt at startup. Re-STAMP the current bar
@@ -635,17 +1437,36 @@ class LivePortfolioEngine:
                     # book was never written to disk = post-restart duplicate on an overlap module.
                     self._last_acted.pop(key, None)
                     reseed_deferred = True
+                    for s in sigs:
+                        self._shadow_decision(
+                            s, "HOLD_DEDUPE_RESEED_PERSIST_FAILED",
+                            reason="corrupt-startup reseed could not persist",
+                            terminal=False, fill_expected=False,
+                        )
+                else:
+                    for s in sigs:
+                        self._shadow_decision(
+                            s, "DROP_DEDUPE_RESEED",
+                            reason="current bar consumed to rebuild corrupt dedupe state",
+                            terminal=True, fill_expected=False,
+                        )
                 self.log.warning("DEDUPE_RESEED %s %s: bar %s stamped, NO send (rebuilding "
                                  "dedupe state after corrupt startup)", sym, tf, cur)
                 continue
             if not self._algo_ok:               # Algo Trading OFF: HOLD, do NOT consume the signal
                 self.log.warning("HOLD_ALGO_OFF %s %s: fresh signal on bar %s held (Algo Trading "
                                  "off) - not dropped, will act when re-enabled", sym, tf, cur)
+                for s in sigs:
+                    self._shadow_decision(s, "HOLD_ALGO_OFF", reason="Algo Trading off",
+                                          terminal=False, fill_expected=False)
                 continue                         # no try_order, no last_acted -> recovers on re-enable
             if not self.c.can_open(sym):        # symbol CLOSE-ONLY / DISABLED (e.g. an index CFD
                 self.log.warning("HOLD_CLOSED %s %s: fresh signal on bar %s held (symbol not open "
                                  "for new positions - retcode 10044 settlement window) - not "
                                  "dropped, retries when it reopens", sym, tf, cur)
+                for s in sigs:
+                    self._shadow_decision(s, "HOLD_CLOSED", reason="symbol not open for entries",
+                                          terminal=False, fill_expected=False)
                 continue                         # no try_order, no last_acted -> recovers on reopen
             if not self.send_orders:
                 # DRY-RUN (fix 2026-07-14): log the INTENT (try_order sizes + logs, sends
@@ -655,7 +1476,8 @@ class LivePortfolioEngine:
                 self.log.info("HOLD_DRY_RUN %s %s: bar %s - intent logged, nothing sent, "
                               "bar NOT consumed", sym, tf, cur)
                 for s in sigs:
-                    self.try_order(s)
+                    outcome = self.try_order(s)
+                    self._shadow_outcome(s, outcome)
                 continue
 
             # a released bar that never came back leaves a counter behind — drop this
@@ -682,8 +1504,37 @@ class LivePortfolioEngine:
                                 f"(disk?) - order NOT sent, to avoid a duplicate on restart.")
                 except Exception:
                     pass
+                for s in sigs:
+                    self._shadow_decision(s, "HOLD_DEDUPE_PERSIST_FAILED",
+                                          reason="pre-send dedupe watermark was not durable",
+                                          terminal=False, fill_expected=False)
                 continue
-            results = [self.try_order(s) for s in sigs]
+            results = []
+            for idx, s in enumerate(sigs):
+                try:
+                    results.append(self.try_order(s))
+                except Exception as exc:
+                    exc_disposition = getattr(exc, "shadow_disposition", "TRY_ORDER_EXCEPTION")
+                    terminal, fill_expected = self._shadow_flags(exc_disposition)
+                    self._shadow_decision(
+                        s, exc_disposition, reason=str(exc), terminal=terminal,
+                        fill_expected=fill_expected,
+                        outcome=getattr(exc, "shadow_outcome", None),
+                    )
+                    for prior_s, prior in zip(sigs[:idx], results):
+                        if str(prior) == "retryable":
+                            self._shadow_outcome(
+                                prior_s, prior, disposition="REJECTED_DROPPED_BATCH_ABORT",
+                                reason="later order attempt raised; bar remains consumed",
+                            )
+                        else:
+                            self._shadow_outcome(prior_s, prior)
+                    for pending in sigs[idx + 1:]:
+                        self._shadow_decision(
+                            pending, "BATCH_ABORTED_NOT_ATTEMPTED", reason=str(exc),
+                            terminal=True, fill_expected=False,
+                        )
+                    raise
 
             if "unknown" in results:
                 # AMBIGUOUS SEND (fix 2026-07-15, BLOCKING): order_send returned None, or the
@@ -705,10 +1556,20 @@ class LivePortfolioEngine:
                             f"engine will NOT retry this bar - a re-send would duplicate the "
                             f"position if it did fill. CHECK MT5 NOW: if no position exists for "
                             f"{sym}, place it manually or accept the missed signal.")
+                for s, outcome in zip(sigs, results):
+                    if str(outcome) == "retryable":
+                        self._shadow_outcome(
+                            s, outcome, disposition="REJECTED_DROPPED_AMBIGUOUS_PEER",
+                            reason="same batch contained an ambiguous send; bar kept consumed",
+                        )
+                    else:
+                        self._shadow_outcome(s, outcome)
                 continue
 
             if "retryable" not in results:
                 self._retry.pop((sym, tf, str(cur)), None)      # clean batch -> forget attempts
+                for s, outcome in zip(sigs, results):
+                    self._shadow_outcome(s, outcome)
                 continue
             if "done" in results:
                 # MIXED (some filled, some rejected): KEEP the bar stamped. Releasing it
@@ -724,6 +1585,14 @@ class LivePortfolioEngine:
                             f"rejected signal(s) are DROPPED on purpose - re-sending the batch "
                             f"would duplicate the filled position. Check the log and decide "
                             f"manually whether to place the missing leg.")
+                for s, outcome in zip(sigs, results):
+                    if str(outcome) == "retryable":
+                        self._shadow_outcome(
+                            s, outcome, disposition="REJECTED_DROPPED_FILLED_PEER",
+                            reason="same batch contained a fill; bar kept consumed",
+                        )
+                    else:
+                        self._shadow_outcome(s, outcome)
                 continue
 
             if "skipped" in results:
@@ -746,6 +1615,14 @@ class LivePortfolioEngine:
                             f"The rejected signal(s) are DROPPED on purpose - releasing the bar "
                             f"could re-fire an already-consumed signal. Decide manually whether to "
                             f"place the missing leg.")
+                for s, outcome in zip(sigs, results):
+                    if str(outcome) == "retryable":
+                        self._shadow_outcome(
+                            s, outcome, disposition="REJECTED_DROPPED_SKIPPED_PEER",
+                            reason="same batch contained an already-consumed skipped leg",
+                        )
+                    else:
+                        self._shadow_outcome(s, outcome)
                 continue
 
             # NOTHING was actually sent -> safe to RELEASE the bar and retry next gate tick.
@@ -754,9 +1631,18 @@ class LivePortfolioEngine:
             self._retry[rkey] = attempts
             if attempts < MAX_SEND_ATTEMPTS:
                 self._last_acted.pop(key, None)
-                self._save_last_acted()
+                released = self._save_last_acted()
                 self.log.warning("HOLD_REJECTED %s %s: bar %s released (attempt %d/%d), will retry",
                                  sym, tf, cur, attempts, MAX_SEND_ATTEMPTS)
+                for s, outcome in zip(sigs, results):
+                    self._shadow_outcome(
+                        s, outcome,
+                        disposition=("REJECTED_RETRY_SCHEDULED" if released
+                                     else "RETRY_RELEASE_PERSIST_FAILED"),
+                        reason=(f"definitive rejection; retry {attempts}/{MAX_SEND_ATTEMPTS}"
+                                if released else
+                                "rejection was definitive but released watermark did not persist"),
+                    )
             else:
                 # A hard reject (10016 INVALID_STOPS / 10019 NO_MONEY) never heals — stop
                 # spinning on every gate tick. The bar stays stamped (it was stamped before
@@ -768,6 +1654,11 @@ class LivePortfolioEngine:
                             f"{attempts} times in a row (hard reject - invalid stops / no money / "
                             f"unsupported filling?). The signal is now DROPPED. Fix the cause in "
                             f"MT5; the engine will not retry this bar.")
+                for s, outcome in zip(sigs, results):
+                    self._shadow_outcome(
+                        s, outcome, disposition="REJECTED_DROPPED_RETRY_CAP",
+                        reason=f"definitive rejection reached retry cap {MAX_SEND_ATTEMPTS}",
+                    )
 
         # F3 Round 2/3: a corrupt-startup RESEED cycle held all entries above and re-stamped the
         # current bars; resume normal entries only once EVERY signal-bearing book was durably
@@ -853,17 +1744,19 @@ class LivePortfolioEngine:
                             f"- not sending, to avoid a possible duplicate.")
             except Exception:
                 pass
-            return "skipped"
+            return OrderOutcome("skipped", "SKIP_POSITIONS_UNKNOWN_CURRENT_BAR", reason=str(e))
         if existing and not overlap:
             self.log.info("SKIP %s reason=existing_position(no_overlap) count=%d", module, len(existing))
-            return "skipped"
+            return OrderOutcome("skipped", "SKIP_EXISTING",
+                                reason=f"existing no-overlap positions={len(existing)}")
 
         # ONE-PER-DAY guard (Phase 2): the backtest's sim() takes at most one entry per
         # server-time day for these modules — even after an intraday SL exit. Enforce it
         # live via today's broker deal history (restart-safe, unlike an in-process flag).
         if module in ONE_PER_DAY and self._entered_today(symbol, magic):
             self.log.info("SKIP %s reason=one_per_day(already entered today)", module)
-            return "skipped"
+            return OrderOutcome("skipped", "SKIP_ONE_PER_DAY",
+                                reason="broker history shows an entry today")
 
         si = self.c.symbol_info(symbol)
         tick = self.c.tick(symbol)
@@ -879,11 +1772,17 @@ class LivePortfolioEngine:
                       module, symbol, s["side"], price, sl, tp, rk, lot, magic,
                       "" if lot > 0 else f"(REJECT {why})")
         if lot <= 0:
-            return "skipped"
+            disposition = ("SKIP_MIN_LOT" if "below broker min" in why
+                           else "SKIP_INVALID_SIZE")
+            return OrderOutcome("skipped", disposition, reason=why)
         if not self.send_orders:
             self.log.info("DRY_RUN_NO_SEND %s (order not sent)", module)
-            return "skipped"
+            return OrderOutcome("skipped", "DRY_RUN_NO_SEND",
+                                reason="dry-run never sends")
 
+        # Fully build the legacy request BEFORE an observer intent is prepared.
+        # If symbol/filling-mode discovery raises, there was no send attempt and no
+        # orphan ORDER_INTENT for the reconciler to mistake for a lost broker reply.
         req = {
             "action":       self.c.mt5.TRADE_ACTION_DEAL,
             "symbol":       symbol,
@@ -898,8 +1797,49 @@ class LivePortfolioEngine:
             "type_time":    self.c.mt5.ORDER_TIME_GTC,
             "type_filling": self.c.filling_mode_for(symbol),
         }
-        r = self.c.send(req)
 
+        attempt = None
+        deferred_coverage = None
+        token_ready = False
+        if getattr(self, "shadow", None) is not None:
+            try:
+                economics = self._shadow_intent_economics(
+                    s, symbol, magic, si, tick, price, sl, tp, equity, rk, float(lot),
+                )
+                attempt, deferred_coverage, token_ready = self._shadow_begin_order(
+                    s, economics, module,
+                )
+            except Exception as exc:
+                # Even observer-side computation/validation is best-effort.  A bad
+                # cost value or unexpected observer object must not consume the
+                # already-stamped signal without handing the legacy request to MT5.
+                deferred_coverage = ("ORDER_INTENT_ECONOMICS", module, exc)
+                attempt = None
+        # Queue acceptance is not disk durability. The token rides only when the
+        # immutable intent callback was accepted by the prestarted writer; any
+        # failed handoff retains the byte-for-byte legacy request/comment.
+        if attempt is not None and token_ready:
+            req = {**req, "comment": attempt.comment}
+        try:
+            r = self.c.send(req)
+        except Exception as exc:
+            disposition = ("SEND_EXCEPTION_DEFINITE" if isinstance(exc, MT5Error)
+                           else "SEND_EXCEPTION_AMBIGUOUS")
+            self._shadow_after_broker(
+                self._shadow_order_result, attempt, None, disposition, error=str(exc),
+            )
+            if deferred_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+            outcome = OrderOutcome(
+                "unknown" if disposition.endswith("AMBIGUOUS") else "skipped",
+                disposition, reason=str(exc), attempt=attempt,
+            )
+            try:
+                exc.shadow_disposition = disposition
+                exc.shadow_outcome = outcome
+            except Exception:
+                pass
+            raise
         # order_send() returns None on an IPC/transport error (e.g. -10005 IPC timeout). That is
         # NOT a rejection: the terminal may have forwarded the order, the server may have FILLED
         # it, and only the REPLY was lost. AMBIGUOUS -> reconcile, then "unknown". (It also must
@@ -912,9 +1852,15 @@ class LivePortfolioEngine:
                 pass
             self.log.error("ORDER_SEND_NONE %s: order_send returned None (last_error=%s) - the "
                            "order MAY still have executed", module, err)
-            return self._resolve_ambiguous(s, None, module, magic, symbol, si, price, sl, tp,
-                                           lot, rk, existing,
-                                           why=f"order_send returned None (last_error={err})")
+            try:
+                return self._resolve_ambiguous(
+                    s, None, module, magic, symbol, si, price, sl, tp, lot, rk, existing,
+                    attempt=attempt,
+                    why=f"order_send returned None (last_error={err})",
+                )
+            finally:
+                if deferred_coverage is not None:
+                    self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
 
         retcode = getattr(r, "retcode", None)
         self.log.info("ORDER_RESPONSE %s retcode=%s comment=%s order=%s price=%s volume=%s",
@@ -924,10 +1870,35 @@ class LivePortfolioEngine:
         DONE = getattr(self.c.mt5, "TRADE_RETCODE_DONE", 10009)
         DONE_PARTIAL = getattr(self.c.mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)
         if retcode == DONE or retcode == DONE_PARTIAL:
+            raw_disposition = "DONE_PARTIAL" if retcode == DONE_PARTIAL else "DONE"
             # 10010 DONE_PARTIAL: a position IS live (just smaller than asked). Booking it
             # as a failure was the old bug — the engine would have re-fired it as a dupe.
-            self._book_fill(s, r, module, magic, symbol, si, price, sl, tp, lot, rk)
-            return "done"
+            try:
+                self._book_fill(s, r, module, magic, symbol, si, price, sl, tp, lot, rk)
+            except Exception as exc:
+                self._shadow_after_broker(
+                    self._shadow_order_result, attempt, r, raw_disposition,
+                )
+                if deferred_coverage is not None:
+                    self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+                outcome = OrderOutcome(
+                    "done", "FILLED_HANDLER_EXCEPTION", reason=str(exc), attempt=attempt,
+                )
+                try:
+                    exc.shadow_disposition = "FILLED_HANDLER_EXCEPTION"
+                    exc.shadow_outcome = outcome
+                except Exception:
+                    pass
+                raise
+            self._shadow_after_broker(
+                self._shadow_order_result, attempt, r, raw_disposition,
+            )
+            if deferred_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+            return OrderOutcome(
+                "done", "FILLED_PARTIAL" if retcode == DONE_PARTIAL else "FILLED",
+                attempt=attempt,
+            )
 
         if retcode in definitive_reject_codes(self.c.mt5):
             # WHITELIST ONLY: the server refused the request outright. Nothing is live, so a
@@ -936,18 +1907,30 @@ class LivePortfolioEngine:
                            "execute; nothing is live, the bar may be retried",
                            module, retcode, getattr(r, "comment", None))
             alerts.failed(self.mode, module, retcode, getattr(r, "comment", "") or "")
-            return "retryable"
+            self._shadow_after_broker(
+                self._shadow_order_result, attempt, r, "REJECTED",
+            )
+            if deferred_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
+            return OrderOutcome("retryable", "REJECTED", reason=f"retcode={retcode}",
+                                attempt=attempt)
 
         # DEFAULT = UNKNOWN. 10008 PLACED (accepted, execution pending), 10012 TIMEOUT,
         # 10031 NO_CONNECTION, or any retcode this engine has never seen. A position MIGHT
         # be live -> reconcile once, then hand "unknown" up; NEVER "retryable".
-        return self._resolve_ambiguous(s, r, module, magic, symbol, si, price, sl, tp, lot, rk,
-                                       existing,
-                                       why=f"retcode {retcode} ({getattr(r, 'comment', None)}) "
-                                           f"is not a definitive rejection")
+        try:
+            return self._resolve_ambiguous(
+                s, r, module, magic, symbol, si, price, sl, tp, lot, rk, existing,
+                attempt=attempt,
+                why=f"retcode {retcode} ({getattr(r, 'comment', None)}) "
+                    f"is not a definitive rejection",
+            )
+        finally:
+            if deferred_coverage is not None:
+                self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
 
     def _resolve_ambiguous(self, s, r, module, magic, symbol, si, price, sl, tp, lot, rk,
-                           existing, why):
+                           existing, why, attempt=None):
         """An AMBIGUOUS send result: we cannot know whether a position was opened.
 
         Make ONE cheap reconciliation attempt — re-poll positions(symbol, magic), which
@@ -958,6 +1941,8 @@ class LivePortfolioEngine:
         If the count did NOT grow we still return "unknown", never "retryable" — the fill may
         simply not have landed yet, and a re-send is the one mistake that cannot be undone."""
         before = list(existing or [])
+        raw_disposition = "AMBIGUOUS_RAW_NONE" if r is None else "AMBIGUOUS_RAW"
+        raw_error = why if r is None else ""
         after = None
         try:
             after = self.c.positions(symbol, magic)
@@ -979,8 +1964,42 @@ class LivePortfolioEngine:
                 order=getattr(p, "ticket", None),
                 deal=None,
                 comment="reconciled_after_ambiguous_send")
-            self._book_fill(s, proxy, module, magic, symbol, si, price, sl, tp, lot, rk)
-            return "done"
+            try:
+                self._book_fill(s, proxy, module, magic, symbol, si, price, sl, tp, lot, rk)
+            except Exception as exc:
+                # The broker position count already PROVED this ambiguous send
+                # filled. Preserve that truth even if downstream alert/SL handling
+                # raises, exactly as the direct DONE path does above.
+                self._shadow_after_broker(
+                    self._shadow_order_result, attempt, r, raw_disposition,
+                    error=raw_error,
+                )
+                self._shadow_after_broker(
+                    self._shadow_order_result, attempt, proxy,
+                    "AMBIGUOUS_RESOLVED_FILLED", phase="RECONCILED",
+                    position_id=(getattr(p, "identifier", "") or
+                                 getattr(p, "ticket", "")),
+                )
+                outcome = OrderOutcome(
+                    "done", "FILLED_HANDLER_EXCEPTION", reason=str(exc), attempt=attempt,
+                )
+                try:
+                    exc.shadow_disposition = "FILLED_HANDLER_EXCEPTION"
+                    exc.shadow_outcome = outcome
+                except Exception:
+                    pass
+                raise
+            self._shadow_after_broker(
+                self._shadow_order_result, attempt, r, raw_disposition,
+                error=raw_error,
+            )
+            self._shadow_after_broker(
+                self._shadow_order_result, attempt, proxy,
+                "AMBIGUOUS_RESOLVED_FILLED", phase="RECONCILED",
+                position_id=(getattr(p, "identifier", "") or getattr(p, "ticket", "")),
+            )
+            return OrderOutcome("done", "AMBIGUOUS_RESOLVED_FILLED",
+                                reason=why, attempt=attempt)
 
         self.log.error("ORDER_UNKNOWN %s %s: %s. The position count did NOT grow (%d) - but a "
                        "fill may not have landed yet, so this is NOT a rejection. NOT retrying "
@@ -988,7 +2007,15 @@ class LivePortfolioEngine:
                        module, symbol, why, len(before), symbol, magic)
         alerts.failed(self.mode, module, getattr(r, "retcode", "None"),
                       f"AMBIGUOUS ({why}) - could not confirm whether it filled; NOT retried")
-        return "unknown"
+        self._shadow_after_broker(
+            self._shadow_order_result, attempt, r, raw_disposition, error=raw_error,
+        )
+        self._shadow_after_broker(
+            self._shadow_order_result, attempt, r, "AMBIGUOUS_UNRESOLVED",
+            phase="RECONCILED", error=why,
+        )
+        return OrderOutcome("unknown", "AMBIGUOUS_UNRESOLVED_NO_RETRY",
+                            reason=why, attempt=attempt)
 
     # ── fill handling ─────────────────────────────────────────────────────────────
     def _book_fill(self, s, r, module, magic, symbol, si, req_price, req_sl, req_tp, lot, rk):
@@ -1163,19 +2190,26 @@ class LivePortfolioEngine:
 
     # ── run modes ────────────────────────────────────────────────────────────────────
     def run_once(self):
-        self.reconcile()
-        self._startup_ping()
-        self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
-        self._detect_closes()       # seed tracked positions (no alert on first pass)
-        self.last_bar = self._gate_bars()
-        self.log.info("evaluating current bars %s", self.last_bar)
-        self.refresh()
-        self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
-        self.evaluate_and_act()
-        self.sleeves.run()
-        self._save_gate_bars()      # F10 R3: persist the processed watermark AFTER the cycle, so a
-                                    # mid-cycle crash leaves the OLD bars -> restart reports the miss
-        self._beat()                # stamp liveness only after the cycle completed (F6)
+        owner = self._shadow_batch_start()
+        try:
+            self.reconcile()
+            self._startup_ping()
+            self._check_algo_trading()  # surface an off Algo Trading button on startup/once-cycle
+            self._detect_closes()       # seed tracked positions (no alert on first pass)
+            self.last_bar = self._gate_bars()
+            self.log.info("evaluating current bars %s", self.last_bar)
+            self.refresh()
+            self.manage_timeouts()      # bar-count exits BEFORE entries (pbf order: manage, then enter)
+            self.evaluate_and_act()
+            self.sleeves.run()
+            self._save_gate_bars()      # F10 R3: persist the processed watermark AFTER the cycle, so a
+                                        # mid-cycle crash leaves the OLD bars -> restart reports the miss
+            self._beat()                # stamp liveness only after the cycle completed (F6)
+            self._shadow_heartbeat()     # separately prove the optional observer survived
+        finally:
+            # --once uses the same FIFO writer/fence as continuous mode. The
+            # launcher immediately performs a bounded drain during shutdown.
+            self._shadow_batch_finish(owner, background=True)
 
     def run(self):
         self.reconcile()
@@ -1183,6 +2217,7 @@ class LivePortfolioEngine:
         self.log.info("entering loop (poll=%ss, mode=%s). Ctrl+C stops safely; "
                       "open positions are left intact.", self.poll, self.mode)
         while True:
+            owner = self._shadow_batch_start()
             try:
                 self._detect_closes()       # broker SL/TP -> win/loss alert (before we mutate positions)
                 self._check_rogue()         # zombie-EA / manual-position alarm
@@ -1221,8 +2256,13 @@ class LivePortfolioEngine:
                 # _gate_bars/refresh/evaluate now leaves the beat stale so the watchdog
                 # catches a dark book, instead of a top-of-loop beat masking it healthy.
                 self._beat()
+                self._shadow_heartbeat()
+                self._shadow_batch_finish(owner, background=True)
+                owner = False
             except KeyboardInterrupt:
+                self._shadow_batch_finish(owner, background=True)
                 raise
             except Exception:
+                self._shadow_batch_finish(owner, background=True)
                 self.log.error("CYCLE_ERROR (continuing)\n%s", traceback.format_exc())
             time.sleep(self.poll)

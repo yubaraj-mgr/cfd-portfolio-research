@@ -219,9 +219,35 @@ class MT5Client:
             request = {**request, "symbol": to_broker(request["symbol"])}
         return self.mt5.order_send(request)
 
-    def close_position(self, position, comment="close"):
-        """Market-close an open position (opposite DEAL, IOC)."""
-        self.assert_send_safe()     # F4: re-verify demo + account identity before every close
+    def order_risk_usd(self, side, symbol, volume, entry, sl):
+        """Broker-native cash loss at ``sl`` for a proposed/open position.
+
+        This is intentionally separate from the sizing formula.  The shadow
+        reconciler may use it for the latest A-current snapshot when no cash-risk
+        receipt is stored. It is deliberately not called in the pre-send or
+        post-fill engine path. ``None`` means the broker could not prove the loss;
+        callers must report UNKNOWN rather than substitute zero.
+        """
+        symbol = to_broker(symbol)
+        self.symbol_info(symbol)  # select/validate before order_calc_profit
+        order_type = (self.mt5.ORDER_TYPE_BUY if side == "long"
+                      else self.mt5.ORDER_TYPE_SELL)
+        loss = self.mt5.order_calc_profit(
+            order_type, symbol, float(volume), float(entry), float(sl),
+        )
+        if loss is None:
+            return None
+        loss = float(loss)
+        return -loss if loss < 0 else None
+
+    def build_close_request(self, position, comment="close"):
+        """Build the exact market-close request and return it with its quote.
+
+        Exposing the pre-send quote lets the optional shadow ledger measure
+        request-to-fill close slippage.  The method is read-only; :meth:`send`
+        remains the only mutating boundary and still performs the demo/account
+        safety check.
+        """
         is_buy = position.type == self.mt5.POSITION_TYPE_BUY
         tick = self.tick(position.symbol)
         req = {
@@ -237,4 +263,9 @@ class MT5Client:
             "type_time":    self.mt5.ORDER_TIME_GTC,
             "type_filling": self.filling_mode_for(position.symbol),
         }
+        return req, tick
+
+    def close_position(self, position, comment="close"):
+        """Market-close an open position (opposite DEAL, IOC)."""
+        req, _tick = self.build_close_request(position, comment=comment)
         return self.send(req)
