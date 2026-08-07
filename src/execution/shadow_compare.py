@@ -638,6 +638,12 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
         "CLOSE_RESULT": "close_results",
         "OPEN_POSITION_SNAPSHOT": "positions",
     }
+    globally_tainted_engine_stages = {
+        "DEFERRED_WRITE_QUEUE", "UNCLEAN_PREVIOUS_INSTANCE",
+    }
+    engine_written_sources = {
+        "signals", "intents", "results", "close_intents", "close_results",
+    }
     for row in coverage_rows:
         coverage.append(_finding(
             "JOURNAL_COVERAGE_ERROR", "COVERAGE",
@@ -645,6 +651,9 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             attempt_id=row.get("record_key", ""),
         ))
         stage = str(row.get("stage", "")).upper()
+        if stage in globally_tainted_engine_stages:
+            for source_name in engine_written_sources:
+                coverage_taints[source_name].add("*")
         source = stage_sources.get(stage)
         if source:
             coverage_taints[source].add(str(row.get("record_key", "")) or "*")
@@ -1018,6 +1027,7 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             continue
 
         candidates = set()
+        broker_tokens = set()
         for deal in entry_deals:
             did, oid = str(deal.get("deal_ticket", "")), str(deal.get("order_ticket", ""))
             candidates.update(deal_ticket_map.get((context, did), ()))
@@ -1025,6 +1035,7 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             candidates.update(position_ticket_map.get((context, pid), ()))
             token = extract_attempt_token(deal.get("comment", ""))
             if token:
+                broker_tokens.add(token)
                 candidates.update(token_map.get((context, token), ()))
 
         if not candidates:
@@ -1059,6 +1070,22 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                 notes.append(_finding(
                     "PRE_LEDGER_UNVERIFIED", "NOTE",
                     f"position {pid} predates the shadow-ledger coverage boundary",
+                    position_id=pid,
+                ))
+            elif (first_fill_host is not None and
+                  (now - first_fill_host).total_seconds() < grace_seconds):
+                coverage.append(_finding(
+                    "FILL_INTENT_PENDING", "COVERAGE",
+                    f"broker position {pid} is within the {grace_seconds:.0f}s "
+                    "asynchronous intent-persistence grace window",
+                    position_id=pid,
+                ))
+            elif (broker_tokens and source_ok["intents"] and source_ok["results"] and
+                  source_ok["deals"] and source_ok["coverage"]):
+                coverage.append(_finding(
+                    "BROKER_TOKEN_WITHOUT_DURABLE_INTENT", "COVERAGE",
+                    f"broker position {pid} carries shadow token(s) "
+                    f"{sorted(broker_tokens)} but no durable local intent",
                     position_id=pid,
                 ))
             elif (source_ok["intents"] and source_ok["results"] and source_ok["deals"]

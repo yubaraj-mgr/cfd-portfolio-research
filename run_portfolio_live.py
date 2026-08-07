@@ -38,6 +38,11 @@ from src.risk.allocator import BASE_RISK_025
 REPORTS = config.PROJECT_ROOT / "reports"
 
 
+def shadow_shutdown_incomplete(requested, observer, shutdown_ok):
+    """Never label an explicitly requested but absent/unclean observer as clean."""
+    return bool(requested and (observer is None or not shutdown_ok))
+
+
 def load_risk_map():
     # Primary source of truth is module_meta.MODULE_RISK_PCT (the risk-tuned map the
     # backtest + sleeves use); this CSV is only a legacy fallback for modules not in it.
@@ -139,6 +144,7 @@ def main():
                 "OK" if args.mode != "demo" else "DEMO", client.is_demo(), client.equity())
 
     from src.execution.portfolio_engine import LivePortfolioEngine
+    shadow_requested = bool(args.shadow_ledger_dir)
     shadow = None
     if args.shadow_ledger_dir:
         try:
@@ -168,9 +174,17 @@ def main():
     except KeyboardInterrupt:
         logger.info("SHUTDOWN requested (Ctrl+C). Open positions left intact with SL/TP.")
     finally:
-        engine.shutdown_shadow_writer()
+        shadow_shutdown_ok = engine.shutdown_shadow_writer()
+        exception_active = sys.exc_info()[0] is not None
         client.shutdown()
-        logger.info("MT5 connection closed. Exited cleanly.")
+        if shadow_shutdown_incomplete(
+                shadow_requested, shadow, shadow_shutdown_ok):
+            logger.error("MT5 connection closed. SHADOW COVERAGE INCOMPLETE: writer did "
+                         "not initialize or drain/seal cleanly before exit.")
+            if not exception_active:
+                sys.exit(7)
+        else:
+            logger.info("MT5 connection closed. Exited cleanly.")
 
 
 if __name__ == "__main__":

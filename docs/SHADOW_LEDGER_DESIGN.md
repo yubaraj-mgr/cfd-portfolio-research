@@ -1,8 +1,8 @@
 # Shadow Ledger — Live-vs-Intended Execution Reconciliation (Design v1)
 
-**Status:** DESIGN (no code written) — **GO for implementation on demo** (Codex final review 2026-08-05,
-4 corrections folded in: §3.2b send-result record, reordered phases §10, unmeasurable spread §5.1, drift
-threshold §8). Report-only tooling. DEMO engine.
+**Status:** APPROVED DESIGN, now implemented as an isolated review candidate on
+`codex/shadow-ledger-prototype`. Current behavior and residual limits are authoritative in
+`docs/CODEX_SHADOW_LEDGER_PRODUCT.md` and source. Report-only tooling. DEMO engine.
 **Author:** Claude (desk manager). **Adversarial review:** Codex (2 passes: strawman → GO-with-changes;
 written design → GO).
 **Date:** 2026-08-05. **Reviewed against:** repo HEAD `36722f0`.
@@ -99,8 +99,10 @@ Disposition ∈ §6. Written at each disposition branch in `evaluate_and_act` / 
  B_budget_usd, P_planned_risk_usd,
  signal_ref_price, presend_bid, presend_ask, requested_price,
  model_sl, model_tp, stop_dist, sl_offset, tp_offset, modeled_spread`
-Persisted **between `portfolio_engine.py:885` and `c.send(req)` at :901** — all fields are in-scope
-locals there (verified). This record is *also* the fix for §7.
+Frozen from the final request-side locals and handed to a bounded FIFO writer **before
+`c.send(req)`**. The writer fsyncs and atomically commits it off the trading thread. Queue acceptance
+is not called durability: a failed handoff keeps the legacy comment, and an unclean process epoch
+permanently marks coverage incomplete. This record is *also* the fix for §7.
 
 ### 3.2b `ORDER_RESULT` — the send outcome (the missing lifecycle link) *(engine-written)*
 `ts, signal_id, attempt_id, retcode, order_ticket, deal_ticket, request_id, result_comment, disposition`
@@ -277,7 +279,7 @@ All CONFIRMED (none refuted):
   path `:926-929` (no deal-history lookup); ambiguous re-poll `:962-982`.
 - `desk_auditor` closed-only + recomputed intended risk — `tools/desk_auditor.py:118,129,131-138,158-159,
   181,207` (docstring `:40-44`).
-- Intent capturable pre-send — `portfolio_engine.py:870-901`; durable state stores only `sym|tf→bar_dt`
+- Intent capturable pre-send; existing durable trading state stores only `sym|tf→bar_dt`
   `:780-797`; signal identity `portfolio_live.py:167-175`.
 - pbf next-bar-open entry `:334` / timeout-close `:292-294` / END `:366-368`; live close
   `mt5_client.py:222-240`.

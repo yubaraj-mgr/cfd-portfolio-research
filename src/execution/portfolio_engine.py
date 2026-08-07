@@ -183,12 +183,11 @@ class LivePortfolioEngine:
         # Post-send receipts are buffered while a broker-critical batch is active.
         # This keeps a slow/full observer disk out of the path between peer fills,
         # SL/TP re-anchors, timeout closes, retry-state commits, and the heartbeat.
-        # The durable pre-send intent remains synchronous by design.
+        # Pre-send intent is frozen in memory and handed to the same bounded writer;
+        # queue acceptance is never misrepresented as disk durability.
         self._shadow_post_send_queue = None
-        # Continuous mode hands write-only, post-broker receipts to one daemon
-        # writer.  This keeps a slow result/decision fsync from stalling the sole
-        # engine thread before its next timeout/order cycle.  Durable pre-send
-        # intents remain synchronous and are never routed here.
+        # Live modes hand every file-only receipt to one daemon writer. This keeps
+        # all shadow-ledger fsync calls off the sole engine thread.
         self._shadow_writer_queue = None
         self._shadow_writer_thread = None
         self._shadow_pending_drops = []
@@ -267,6 +266,17 @@ class LivePortfolioEngine:
         # flattened at the next market open.
         self.sleeves = SleeveManager(client, logger, self.send_orders, mode=mode,
                                      wind_down=True)
+        if self.shadow is not None:
+            try:
+                # Startup is outside every quote -> send window. Prestarting means
+                # an order path performs only a bounded put_nowait() handoff.
+                self._shadow_start_writer()
+            except Exception:
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_STARTUP: "
+                    "observer writer could not start; trading remains enabled",
+                    exc_info=True,
+                )
 
     # ── helpers ───────────────────────────────────────────────────────────────────
     def risk_for(self, module):
@@ -298,6 +308,7 @@ class LivePortfolioEngine:
         """Run file-only callbacks and publish liveness only for an honest batch."""
         healthy = True
         heartbeats = []
+        lost_callbacks = 0
         for callback, args, kwargs in queued:
             if getattr(callback, "__name__", "") == "_shadow_heartbeat_now":
                 heartbeats.append((callback, args, kwargs))
@@ -305,16 +316,32 @@ class LivePortfolioEngine:
             try:
                 if callback(*args, **kwargs) is False:
                     healthy = False
+                    if getattr(callback, "__name__", "") != "_shadow_replay_pending_drop":
+                        lost_callbacks += 1
             except Exception:
                 healthy = False
+                if getattr(callback, "__name__", "") != "_shadow_replay_pending_drop":
+                    lost_callbacks += 1
                 # All current callbacks are already defensive.  Keep this final
                 # belt so a future observer callback can never break trading.
                 self.log.error("deferred shadow observer callback failed", exc_info=True)
+        if lost_callbacks:
+            # A later healthy cycle must not erase a callback whose evidence and
+            # coverage receipt both failed. The bounded latch is replayed first
+            # when the writer recovers.
+            self._shadow_note_dropped_batch(lost_callbacks)
         if healthy:
             for callback, args, kwargs in heartbeats[-1:]:
                 try:
-                    callback(*args, **kwargs)
+                    if callback(*args, **kwargs) is False:
+                        with self._shadow_drop_lock:
+                            already_latched = bool(
+                                self._shadow_pending_drops or self._shadow_drop_inflight
+                            )
+                        if not already_latched:
+                            self._shadow_note_dropped_batch(1)
                 except Exception:
+                    self._shadow_note_dropped_batch(1)
                     self.log.error("deferred shadow heartbeat failed", exc_info=True)
         elif heartbeats:
             self.log.error(
@@ -324,7 +351,9 @@ class LivePortfolioEngine:
 
     def _shadow_start_writer(self):
         if self._shadow_writer_queue is not None:
-            return
+            if self._shadow_writer_thread is not None and self._shadow_writer_thread.is_alive():
+                return
+            raise RuntimeError("shadow writer queue exists but its worker is not alive")
         # Bounded, nonblocking handoff: a wedged disk must neither stall trading
         # nor grow memory until the engine is killed. A full queue drops the new
         # batch and the in-memory coverage latch below reports that loss as soon
@@ -351,8 +380,8 @@ class LivePortfolioEngine:
     @staticmethod
     def _shadow_drop_detail(marker):
         return (
-            f"lost {marker['lost_receipts']} post-broker receipt(s) across "
-            f"{marker['lost_batches']} rejected writer batch(es); engine log is the "
+            f"lost {marker['lost_receipts']} observer callback(s) across "
+            f"{marker['lost_batches']} failed/rejected writer batch(es); engine log is the "
             "only hard-exit receipt"
         )
 
@@ -420,23 +449,45 @@ class LivePortfolioEngine:
         # is also persisted.
         return bool(persisted and fully_acknowledged)
 
-    def _shadow_submit_write_callbacks(self, queued):
+    def _shadow_submit_write_callbacks(self, queued, *, start_if_needed=True,
+                                       log_failure=True):
         pending_entry, pending_snapshot = self._shadow_claim_pending_drop()
         if not queued and pending_entry is None:
-            return
+            return True
         batch = ([pending_entry] if pending_entry is not None else []) + list(queued)
         try:
-            self._shadow_start_writer()
+            if start_if_needed:
+                self._shadow_start_writer()
+            elif (self._shadow_writer_queue is None or
+                  self._shadow_writer_thread is None or
+                  not self._shadow_writer_thread.is_alive()):
+                raise RuntimeError("shadow writer is unavailable")
             self._shadow_writer_queue.put_nowait(tuple(batch))
+            return True
         except Exception:
             self._shadow_unclaim_pending_drop(pending_snapshot)
             if queued:
                 self._shadow_note_dropped_batch(len(queued))
-            self.log.error(
-                "SHADOW_COVERAGE_INCOMPLETE stage=DEFERRED_WRITE_QUEUE: "
-                "could not start/submit to observer writer; dropping %d post-broker receipt(s)",
-                len(queued), exc_info=True,
-            )
+            if log_failure:
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=DEFERRED_WRITE_QUEUE: "
+                    "could not start/submit to observer writer; dropping %d callback(s)",
+                    len(queued), exc_info=True,
+                )
+            return False
+
+    def _shadow_clean_stop_now(self, status):
+        callback = getattr(getattr(self, "shadow", None), "record_clean_shutdown", None)
+        if callback is None:
+            status["ok"] = True
+            return True
+        try:
+            callback()
+            status["ok"] = True
+            return True
+        except Exception as exc:
+            status["ok"] = False
+            return self._shadow_coverage("OBSERVER_CLEAN_SHUTDOWN", "current-engine", exc)
 
     def shutdown_shadow_writer(self, timeout=5.0):
         """Best-effort bounded drain for process shutdown; never blocks forever."""
@@ -451,7 +502,7 @@ class LivePortfolioEngine:
                 work = getattr(self, "_shadow_writer_queue", None)
                 thread = getattr(self, "_shadow_writer_thread", None)
             if work is None or thread is None:
-                return
+                return False
 
         def put_before_deadline(item):
             remaining = max(0.0, deadline - time.monotonic())
@@ -481,7 +532,7 @@ class LivePortfolioEngine:
                     "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                     "writer did not drain before the shutdown deadline"
                 )
-                return
+                return False
             pending_entry, pending_snapshot = self._shadow_claim_pending_drop()
             if pending_entry is None:
                 break
@@ -492,7 +543,7 @@ class LivePortfolioEngine:
                     "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                     "writer-loss receipt remained unpersisted after bounded retries"
                 )
-                return
+                return False
             try:
                 put_before_deadline((pending_entry,))
             except queue.Full:
@@ -501,7 +552,24 @@ class LivePortfolioEngine:
                     "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                     "queue stayed full; shutdown-loss receipt could not be persisted"
                 )
-                return
+                return False
+        clean_status = {"ok": False}
+        try:
+            put_before_deadline((self._shadow_callback_entry(
+                self._shadow_clean_stop_now, (clean_status,), {},
+            ),))
+        except queue.Full:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "queue stayed full; clean observer epoch was not sealed"
+            )
+            return False
+        if not drain_before_deadline():
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "clean observer epoch did not persist before the shutdown deadline"
+            )
+            return False
         try:
             put_before_deadline(None)
         except queue.Full:
@@ -509,18 +577,27 @@ class LivePortfolioEngine:
                 "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                 "queue stayed full; pending receipts may be lost at process exit"
             )
-            return
+            return False
         thread.join(max(0.0, deadline - time.monotonic()))
         if thread.is_alive():
             self.log.error(
                 "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                 "writer did not drain within %.1fs", float(timeout),
             )
+            return False
         elif self._shadow_pending_drops:
             self.log.error(
                 "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
                 "shutdown completed but a writer-loss receipt remains unpersisted"
             )
+            return False
+        if not clean_status["ok"]:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=WRITER_SHUTDOWN: "
+                "writer stopped without a durable clean observer epoch"
+            )
+            return False
+        return True
 
     def _shadow_batch_finish(self, owner, *, background=False):
         """Flush buffered write-only receipts after broker work has completed.
@@ -533,17 +610,21 @@ class LivePortfolioEngine:
             return
         writes = self._shadow_post_send_queue or []
         self._shadow_post_send_queue = None
-        if background:
-            self._shadow_submit_write_callbacks(writes)
-        else:
-            self._shadow_flush_write_callbacks(writes)
+        # Every path uses the same FIFO.  In particular, ``--once`` and direct
+        # helper calls must not let a synchronous result overtake an intent that
+        # is already waiting on the writer, or re-introduce disk I/O on the
+        # engine thread.  ``background`` remains as a compatibility-only keyword
+        # for older callers/tests; observer persistence is always asynchronous.
+        self._shadow_submit_write_callbacks(writes)
 
     def _shadow_after_broker(self, callback, *args, **kwargs):
-        """Run an observer callback now, or buffer it behind the active batch."""
+        """Buffer behind an active batch or submit to the one FIFO writer."""
+        if getattr(self, "shadow", None) is None:
+            return
         queued = getattr(self, "_shadow_post_send_queue", None)
         entry = self._shadow_callback_entry(callback, args, kwargs)
         if queued is None:
-            callback(*args, **kwargs)
+            self._shadow_submit_write_callbacks([entry])
         else:
             queued.append(entry)
 
@@ -567,21 +648,35 @@ class LivePortfolioEngine:
         callback = getattr(shadow, "record_heartbeat", None) if shadow is not None else None
         if callback is None:
             return
-        self._shadow_after_broker(self._shadow_heartbeat_now)
+        # Freeze cycle completion on the engine thread.  If the writer is stalled,
+        # recovery must not timestamp an old cycle as newly completed and make a
+        # dead engine look fresh.
+        observed_at = dtm.datetime.now(dtm.timezone.utc).isoformat()
+        self._shadow_after_broker(self._shadow_heartbeat_now, observed_at)
 
-    def _shadow_heartbeat_now(self):
+    def _shadow_heartbeat_now(self, observed_at):
+        with self._shadow_drop_lock:
+            loss_pending = bool(self._shadow_pending_drops or self._shadow_drop_inflight)
+        if loss_pending:
+            self.log.error(
+                "SHADOW_COVERAGE_INCOMPLETE stage=OBSERVER_LIVENESS: "
+                "withholding heartbeat while a writer-loss receipt is pending"
+            )
+            return False
         try:
-            self.shadow.record_heartbeat(state="CYCLE_COMPLETED")
+            self.shadow.record_heartbeat(
+                state="CYCLE_COMPLETED", observed_at=observed_at,
+            )
             return True
         except Exception as exc:
-            self._shadow_coverage("OBSERVER_LIVENESS", "current-engine", exc)
-            return False
+            return self._shadow_coverage("OBSERVER_LIVENESS", "current-engine", exc)
 
     def _shadow_decision(self, signal, disposition, *, reason="", terminal=True,
                          fill_expected=False, outcome=None):
         # Decisions are forensic receipts, not a precondition for trading. During
         # an engine batch they wait behind every timeout close, order fill/re-anchor,
-        # retry-state commit, and heartbeat. Only ORDER/CLOSE_INTENT is synchronous.
+        # retry-state commit, and heartbeat. ORDER/CLOSE_INTENT is also persisted
+        # by the writer, after a nonblocking pre-send handoff.
         self._shadow_after_broker(
             self._shadow_decision_now, signal, disposition, reason=reason,
             terminal=terminal, fill_expected=fill_expected, outcome=outcome,
@@ -694,19 +789,43 @@ class LivePortfolioEngine:
     def _shadow_begin_order(self, signal, economics, module):
         shadow = getattr(self, "shadow", None)
         if shadow is None:
-            return None, None
+            return None, None, False
         try:
-            attempt = shadow.begin_order(signal, economics, module_comment=module)
+            attempt, record = shadow.prepare_order(
+                signal, economics, module_comment=module,
+            )
         except Exception as exc:
-            # Return the receipt for POST-send reporting. A failed observer must
-            # not put a second journal write in front of the broker request.
-            return None, ("ORDER_INTENT", module, exc)
-        if not attempt.intent_persisted:
+            return None, ("ORDER_INTENT", module, exc), False
+        if record is None:
             return attempt, (
                 "ORDER_INTENT", attempt.attempt_id,
-                attempt.persistence_error or "intent not persisted",
-            )
-        return attempt, None
+                attempt.persistence_error or "intent could not be prepared",
+            ), False
+        entry = self._shadow_callback_entry(
+            self._shadow_persist_order_intent_now, (attempt, record), {},
+        )
+        accepted = self._shadow_submit_write_callbacks(
+            [entry], start_if_needed=False, log_failure=False,
+        )
+        if not accepted:
+            # If a surrounding broker-critical batch exists, retain the frozen
+            # row for one post-send retry. The request keeps its legacy comment
+            # because the pre-send handoff itself was not accepted.
+            queued = getattr(self, "_shadow_post_send_queue", None)
+            if queued is not None:
+                queued.append(entry)
+            return attempt, (
+                "ORDER_INTENT", attempt.attempt_id,
+                "intent writer queue unavailable before send",
+            ), False
+        return attempt, None, True
+
+    def _shadow_persist_order_intent_now(self, attempt, record):
+        try:
+            self.shadow.persist_order_intent(record)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("ORDER_INTENT", attempt.attempt_id, exc)
 
     def _shadow_order_result(self, attempt, response, disposition, *, phase="RAW", error="",
                              position_id=""):
@@ -724,17 +843,40 @@ class LivePortfolioEngine:
     def _shadow_begin_close(self, payload):
         shadow = getattr(self, "shadow", None)
         if shadow is None:
-            return None, None
+            return None, None, False
         try:
-            attempt = shadow.begin_close(payload)
+            attempt, record = shadow.prepare_close(payload)
         except Exception as exc:
-            return None, ("CLOSE_INTENT", payload.get("position_id", "?"), exc)
-        if not attempt.intent_persisted:
+            return None, (
+                "CLOSE_INTENT", payload.get("position_id", "?"), exc,
+            ), False
+        if record is None:
             return attempt, (
                 "CLOSE_INTENT", attempt.close_attempt_id,
-                attempt.persistence_error or "close intent not persisted",
-            )
-        return attempt, None
+                attempt.persistence_error or "close intent could not be prepared",
+            ), False
+        entry = self._shadow_callback_entry(
+            self._shadow_persist_close_intent_now, (attempt, record), {},
+        )
+        accepted = self._shadow_submit_write_callbacks(
+            [entry], start_if_needed=False, log_failure=False,
+        )
+        if not accepted:
+            queued = getattr(self, "_shadow_post_send_queue", None)
+            if queued is not None:
+                queued.append(entry)
+            return attempt, (
+                "CLOSE_INTENT", attempt.close_attempt_id,
+                "close-intent writer queue unavailable before send",
+            ), False
+        return attempt, None, True
+
+    def _shadow_persist_close_intent_now(self, attempt, record):
+        try:
+            self.shadow.persist_close_intent(record)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage("CLOSE_INTENT", attempt.close_attempt_id, exc)
 
     def _shadow_close_result(self, attempt, position_id, response, disposition, *, error=""):
         shadow = getattr(self, "shadow", None)
@@ -754,41 +896,47 @@ class LivePortfolioEngine:
             return self.c.close_position(position, comment=f"timeout_{module}")
 
         legacy_comment = f"timeout_{module}"
-        # `model_ref` is supplied from the candle frame that `_bars_held` already
-        # had to read to make the timeout decision.  Never perform observer-only
-        # history I/O here: after a timeout is known to be due, the next broker
-        # operations must be quote -> durable CLOSE_INTENT -> send.
-        model_ref_coverage = None
-        if model_ref in (None, ""):
-            model_ref = ""
-            model_ref_coverage = (
-                "CLOSE_MODEL_REFERENCE", position.ticket,
-                "timeout decision had no cached max-hold bar close",
-            )
-        canonical_symbol = next(
-            (meta[0] for meta in MODULE_META.values()
-             if to_broker(meta[0]) == position.symbol), position.symbol,
-        )
-        requested_side = ("SELL" if position.type == self.c.mt5.POSITION_TYPE_BUY
-                          else "BUY")
-        logical_position_id = (getattr(position, "identifier", "") or position.ticket)
         req, tick = self.c.build_close_request(position, comment=legacy_comment)
-        payload = {
-            "position_id": logical_position_id,
-            "module": module,
-            "magic": position.magic,
-            "canonical_symbol": canonical_symbol,
-            "broker_symbol": position.symbol,
-            "reason": "timeout",
-            "model_exit_reference": model_ref,
-            "requested_side": requested_side,
-            "requested_volume": req.get("volume", ""),
-            "presend_bid": getattr(tick, "bid", ""),
-            "presend_ask": getattr(tick, "ask", ""),
-            "requested_price": req.get("price", ""),
-        }
-        attempt, deferred_coverage = self._shadow_begin_close(payload)
-        if attempt is not None and attempt.intent_persisted:
+        logical_position_id = (getattr(position, "identifier", "") or position.ticket)
+        attempt = None
+        deferred_coverage = None
+        model_ref_coverage = None
+        token_ready = False
+        try:
+            # `model_ref` comes from the same candle frame that made the timeout
+            # decision. Everything below is observer-only and must fall back to
+            # the already-built legacy close request on any exception.
+            if model_ref in (None, ""):
+                model_ref = ""
+                model_ref_coverage = (
+                    "CLOSE_MODEL_REFERENCE", position.ticket,
+                    "timeout decision had no cached max-hold bar close",
+                )
+            canonical_symbol = next(
+                (meta[0] for meta in MODULE_META.values()
+                 if to_broker(meta[0]) == position.symbol), position.symbol,
+            )
+            requested_side = (
+                "SELL" if position.type == self.c.mt5.POSITION_TYPE_BUY else "BUY"
+            )
+            payload = {
+                "position_id": logical_position_id,
+                "module": module,
+                "magic": position.magic,
+                "canonical_symbol": canonical_symbol,
+                "broker_symbol": position.symbol,
+                "reason": "timeout",
+                "model_exit_reference": model_ref,
+                "requested_side": requested_side,
+                "requested_volume": req.get("volume", ""),
+                "presend_bid": getattr(tick, "bid", ""),
+                "presend_ask": getattr(tick, "ask", ""),
+                "requested_price": req.get("price", ""),
+            }
+            attempt, deferred_coverage, token_ready = self._shadow_begin_close(payload)
+        except Exception as exc:
+            deferred_coverage = ("CLOSE_INTENT_PREPARE", logical_position_id, exc)
+        if attempt is not None and token_ready:
             req = {**req, "comment": attempt.comment}
         try:
             result = self.c.send(req)
@@ -1632,7 +1780,7 @@ class LivePortfolioEngine:
             return OrderOutcome("skipped", "DRY_RUN_NO_SEND",
                                 reason="dry-run never sends")
 
-        # Fully build the legacy request BEFORE a durable observer intent exists.
+        # Fully build the legacy request BEFORE an observer intent is prepared.
         # If symbol/filling-mode discovery raises, there was no send attempt and no
         # orphan ORDER_INTENT for the reconciler to mistake for a lost broker reply.
         req = {
@@ -1652,21 +1800,25 @@ class LivePortfolioEngine:
 
         attempt = None
         deferred_coverage = None
+        token_ready = False
         if getattr(self, "shadow", None) is not None:
             try:
                 economics = self._shadow_intent_economics(
                     s, symbol, magic, si, tick, price, sl, tp, equity, rk, float(lot),
                 )
-                attempt, deferred_coverage = self._shadow_begin_order(s, economics, module)
+                attempt, deferred_coverage, token_ready = self._shadow_begin_order(
+                    s, economics, module,
+                )
             except Exception as exc:
                 # Even observer-side computation/validation is best-effort.  A bad
                 # cost value or unexpected observer object must not consume the
                 # already-stamped signal without handing the legacy request to MT5.
                 deferred_coverage = ("ORDER_INTENT_ECONOMICS", module, exc)
                 attempt = None
-        # The token rides only when its local intent is durable.  On any observer
-        # failure retain the byte-for-byte legacy request body/comment.
-        if attempt is not None and attempt.intent_persisted:
+        # Queue acceptance is not disk durability. The token rides only when the
+        # immutable intent callback was accepted by the prestarted writer; any
+        # failed handoff retains the byte-for-byte legacy request/comment.
+        if attempt is not None and token_ready:
             req = {**req, "comment": attempt.comment}
         try:
             r = self.c.send(req)
@@ -2055,7 +2207,9 @@ class LivePortfolioEngine:
             self._beat()                # stamp liveness only after the cycle completed (F6)
             self._shadow_heartbeat()     # separately prove the optional observer survived
         finally:
-            self._shadow_batch_finish(owner)
+            # --once uses the same FIFO writer/fence as continuous mode. The
+            # launcher immediately performs a bounded drain during shutdown.
+            self._shadow_batch_finish(owner, background=True)
 
     def run(self):
         self.reconcile()

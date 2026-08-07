@@ -466,6 +466,58 @@ def test_pre_ledger_fill_is_note_not_immediate_finding():
     assert "PRE_LEDGER_UNVERIFIED" in _codes(report, "notes")
 
 
+def test_recent_fill_waits_for_async_intent_then_missing_token_is_coverage():
+    fill = _deal(710, position="async-pos", order=710, token="queued", seconds=5)
+    complete = {
+        "signals": True, "intents": True, "results": True, "deals": True,
+        "positions": True, "close_intents": True, "close_results": True,
+        "coverage": True,
+    }
+
+    recent = reconcile(
+        [], [], [fill], [], source_coverage=complete,
+        activation_ts=_iso(0), risk_calculator=_risk,
+        now=T0 + dt.timedelta(seconds=60), grace_seconds=300,
+    )
+    assert "FILL_INTENT_PENDING" in _codes(recent, "coverage")
+    assert "FILL_WITHOUT_INTENT" not in _codes(recent)
+
+    expired = reconcile(
+        [], [], [fill], [], source_coverage=complete,
+        activation_ts=_iso(0), risk_calculator=_risk,
+        now=T0 + dt.timedelta(seconds=600), grace_seconds=300,
+    )
+    assert "BROKER_TOKEN_WITHOUT_DURABLE_INTENT" in _codes(expired, "coverage")
+    assert "FILL_WITHOUT_INTENT" not in _codes(expired)
+
+
+def test_generic_writer_loss_taints_missing_intent_accusation():
+    fill = _deal(
+        711, position="lost-pos", order=711, token="", seconds=5,
+    )
+    fill["comment"] = ""
+    loss = {
+        **_common("coverage-loss", 10),
+        "stage": "DEFERRED_WRITE_QUEUE",
+        "record_key": "writer-submit-1",
+        "error_detail": "lost one observer callback",
+    }
+    complete = {
+        "signals": True, "intents": True, "results": True, "deals": True,
+        "positions": True, "close_intents": True, "close_results": True,
+        "coverage": True,
+    }
+
+    report = reconcile(
+        [], [], [fill], [], coverage_rows=[loss], source_coverage=complete,
+        activation_ts=_iso(0), risk_calculator=_risk,
+        now=T0 + dt.timedelta(seconds=600), grace_seconds=300,
+    )
+
+    assert "FILL_WITHOUT_INTENT" not in _codes(report)
+    assert "FILL_JOIN_UNVERIFIED" in _codes(report, "coverage")
+
+
 def test_wrong_side_magic_and_symbol_are_three_deterministic_findings():
     deal = _deal(
         601, side="SELL", magic=777, symbol="WRONG.a",

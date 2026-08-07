@@ -10,7 +10,7 @@ then accept, change, or reject it.
 - Branch: `codex/shadow-ledger-prototype`
 - Activation: explicit `--shadow-ledger-dir`; disabled by default
 - Authoritative Claude/live checkout: unchanged by this product (its pre-existing dirt was kept)
-- Commit/push/deploy: none
+- Delivery: branch-only on GitHub; master/merge/deploy untouched
 - Real capital: NO-GO
 
 ## What it adds
@@ -22,14 +22,17 @@ current SL/current risk, swap, liveness, and source coverage. It never trades.
 
 Key implementation choices after adversarial review:
 
-- synchronous fsync + atomic commit for order/close intents before send;
+- immutable in-memory order/close intent freeze plus nonblocking FIFO handoff before send;
+- fsync + atomic commit only on the prestarted observer writer, never the trading thread;
 - zero observer-only MT5 calls in the broker-critical engine path;
-- file-only post-broker callbacks through a bounded 1,024-batch writer;
+- all live-mode receipts through one bounded 1,024-batch writer;
 - one bounded/coalesced queue-loss marker and bounded graceful shutdown drain;
+- a clean/unclean observer epoch that permanently exposes the enqueue-to-fsync crash window;
 - schema-v2 immutable one-event sidecars, strict identity, and fail-closed corruption handling;
 - union-by-broker-ID/token joins accepted only when unique;
 - current-position present snapshots, accrued swap, and explicit absence tombstones;
 - fresh completed-cycle observer heartbeat required for a clean report;
+- cycle time frozen before enqueue plus stable current-context/liveness instance matching;
 - exact runtime-source fingerprint required (generated outputs excluded; `UNKNOWN` fails closed);
 - account identity bracketed around every broker query and report-time risk calculation;
 - strict CLI codes: 0 clean, 2 findings, 3 any coverage/operational/delivery failure.
@@ -42,7 +45,7 @@ The final passes caught and closed real issues rather than generating review pin
 - the queue was bounded but its loss-marker list was not;
 - stripped-token crash-window fills could be falsely accused as extra fills;
 - a periodic snapshot could falsely certify opening protection;
-- activation could outlive an observer-disabled watchdog restart;
+- a restart context/liveness race could accept the prior process's healthy heartbeat;
 - INIT could be mistaken for a completed healthy cycle;
 - cut-module leakage was not checked;
 - negative grace values could create premature missing-fill accusations;
@@ -60,6 +63,12 @@ The final passes caught and closed real issues rather than generating review pin
 
 Each now has a regression test.
 
+Claude's implementation review then found one real blocker: the first version put an unbounded
+`fsync` before entry and timeout-close sends. That blocker is closed without changing trading:
+stalled-disk probes now prove both broker sends occur while intent persistence remains blocked on
+the background writer. Queue rejection preserves the exact legacy comment; later persistence loss
+is coverage-incomplete, and an unclean process epoch cannot restart into a false clean report.
+
 ## Honest limitation
 
 The current engine intentionally makes no observer-only MT5 read after a fill. Therefore A-open and
@@ -70,8 +79,8 @@ and catches current over-risk, but it must not be represented as a complete A-op
 ## Verification receipt
 
 ```text
-Dedicated shadow suite: 158 passed
-Maintained tests excluding separately receipted regression: 387 passed, 13 skipped
+Dedicated shadow suite: 173 passed
+Maintained tests excluding separately receipted regression: 402 passed, 13 skipped
 Golden-master artifacts: all three exact frozen hashes
 ```
 
@@ -84,13 +93,17 @@ normalized report     = 13E81C5D64EEB2336DC6FF687364819DCA63C92B7A283CFA6749E7EC
 The changed Python sources compile, the reconciler CLI help path exits successfully,
 `git diff --check` is clean, and the product-file secret scan has no credential hit.
 
-## Where I would value your judgment
+## Remaining judgment
 
-1. Whether the safe-but-unknown A-open boundary is acceptable for a first demo pilot.
-2. Whether the synchronous pre-send fsync latency is acceptable after a terminal-connected timing
-   probe.
-3. Whether one canonical launcher flag plus a recurring collector should be adopted, given that
-   launchers/watchdog remain intentionally untouched here.
+The code request is now narrow: re-check that neither entry nor protective timeout-close waits on
+shadow-ledger disk I/O. A-open remains honestly unknown, and launcher/watchdog adoption remains a
+separate user decision after a terminal-connected demo pilot.
+
+One boundary is intentionally not hidden: because the observer remains default-off and may never
+block trading, it cannot disprove a sequential engine run that omitted the observer between two
+otherwise clean observed processes. A clean result covers the active observed epoch; continuous
+deployment coverage requires the launcher/watchdog to adopt the flag or an independent process
+monitor.
 
 The complete behavior and residual-risk statement is in
 `docs/CODEX_SHADOW_LEDGER_PRODUCT.md`. One review and one user decision is enough; there is no value

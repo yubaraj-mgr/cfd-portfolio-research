@@ -1,6 +1,6 @@
 # Codex Shadow Ledger - Final Isolated Review Candidate
 
-Status: **built and source-tested; default-off, uncommitted, undeployed, and not yet terminal-validated**.
+Status: **built and source-tested; default-off, branch-only, undeployed, and not yet terminal-validated**.
 
 Branch: `codex/shadow-ledger-prototype`
 Base commit: `624005a1949d79875abd89266ede9d3f4d5a18b6`
@@ -32,17 +32,26 @@ action. It never closes, resizes, retries, throttles, or cuts a position.
 - Activation is explicit: `run_portfolio_live.py --mode demo --shadow-ledger-dir <fresh-dir>`.
 - Without `--shadow-ledger-dir`, no observer is constructed, no shadow files are written, and no
   observer-only MT5 calls occur.
-- `ORDER_INTENT` and `CLOSE_INTENT` are synchronously written, flushed, fsynced, and atomically
-  committed before the corresponding send. If that fails, the engine sends its legacy request and
-  comment; observability never suppresses a valid trade.
+- `ORDER_INTENT` and `CLOSE_INTENT` are fully frozen in memory and handed off with `put_nowait()`
+  before the corresponding send. The prestarted writer performs flush, fsync, and atomic commit;
+  the trading thread performs no shadow-ledger filesystem I/O in either quote-to-send path.
+- The tracking token rides only after the bounded handoff succeeds. A full/dead queue keeps the
+  exact legacy comment and sends anyway. A later disk failure is permanent coverage evidence; it
+  can never suppress the trade.
 - No observer-only MT5 call exists between the executable quote and `order_send`, or between the
   timeout-close quote and close send.
 - Signal decisions and broker results are deferred until broker-critical work finishes. Continuous
-  mode hands file-only callbacks to a nonblocking 1,024-batch queue; `--once` flushes synchronously.
+  and `--once` modes use the same single nonblocking 1,024-batch FIFO writer.
 - Rejected background handoffs are coalesced into one bounded in-memory coverage marker with lost
   batch/receipt counters. A completed-cycle heartbeat is withheld until every evidence callback in
   its batch succeeds. A normal shutdown spends at most five seconds draining accepted work and
   persisting every residual loss generation before stopping the writer.
+- A clean shutdown seals the observer epoch only after that drain. The next process permanently
+  records `UNCLEAN_PREVIOUS_INSTANCE` if the prior process had no clean seal, so the enqueue-to-fsync
+  crash window cannot be hidden by a fresh heartbeat after restart.
+- Cycle-completion time is frozen by the engine before enqueue, so a stalled writer cannot make an
+  old cycle look newly alive when disk I/O recovers. Reconciliation also requires liveness to match
+  a stable `current_context.json` engine instance and source receipt.
 - The separate reconciler is DEMO-only, read-only versus MT5, account-bound, and report-only.
 - Telegram is optional and never changes trading.
 - The authoritative Claude/live checkout was not changed by this product. It already contained
@@ -69,8 +78,8 @@ every Python file under `src/`; generated ledgers/reports cannot invalidate it, 
 runtime source does. Missing or `UNKNOWN` provenance fails coverage.
 Positions use MT5 `POSITION_IDENTIFIER`; mutable tickets remain separate. `activation.json` is an
 immutable first-coverage boundary. `observer_liveness.json` is an atomic current-state receipt: only
-a fresh `CYCLE_COMPLETED` heartbeat from the same exact source can support a clean report;
-initialization alone cannot.
+a fresh `CYCLE_COMPLETED` heartbeat from the same exact source and current engine instance can
+support a clean report; initialization alone cannot.
 
 The reconciler uses one nonblocking OS lock per normalized ledger path. Its hashed lock file lives
 beside, not inside, the ledger, so an early collector run cannot poison first activation.
@@ -105,10 +114,12 @@ For each broker position, candidate attempts are unioned from broker deal ticket
 stable position identifier, and the pre-sent comment token. A join is accepted only when exactly one
 candidate remains. Time is never an identity key.
 
-The token rides only when its local intent was durably committed. If MT5 strips the token and no
-broker IDs were returned, an identity-compatible unresolved attempt becomes `AMBIGUOUS_FILL_JOIN`
-coverage, never a guessed match or a false extra-fill accusation. A joined fill with no durable RAW
-result also remains coverage-incomplete.
+The token rides only when the frozen intent was accepted by the writer queue. If persistence then
+fails, a broker token without a durable local row becomes
+`BROKER_TOKEN_WITHOUT_DURABLE_INTENT` coverage after the grace window, never a false extra-fill
+accusation. If MT5 strips the token and no broker IDs were returned, an identity-compatible
+unresolved attempt becomes `AMBIGUOUS_FILL_JOIN` coverage, never a guessed match. A joined fill with
+no durable RAW result also remains coverage-incomplete.
 
 The comparator additionally detects or quarantines:
 
@@ -200,6 +211,11 @@ seconds. All grace inputs must be finite and non-negative. CLI exit codes are st
 - `2`: deterministic findings with otherwise complete coverage;
 - `3`: any coverage, liveness, operational, quarantine, report-write, or Telegram-delivery failure.
 
+If capture was requested but the observer never initialized, or the writer cannot drain and seal
+within five seconds, the launcher logs `SHADOW COVERAGE INCOMPLETE` and exits with code `7`; it does
+not falsely log a clean observer shutdown. Trading still continues after an initialization failure,
+and an engine exception keeps its original exception rather than being masked.
+
 Existing batch files and watchdog are intentionally untouched. They currently omit both the
 observer flag and collector, so the product is **NOT ACTIVE** and a restart would disable capture.
 
@@ -207,9 +223,9 @@ observer flag and collector, so the product is **NOT ACTIVE** and a restart woul
 
 Current isolated-source receipt:
 
-- Dedicated six-file shadow suite: **158 passed**.
+- Dedicated six-file shadow suite: **173 passed**.
 - Full maintained test directory excluding the separately receipted golden-master test:
-  **387 passed, 13 skipped**.
+  **402 passed, 13 skipped**.
 - Data-enabled golden-master outputs matched all frozen fingerprints in a disposable output folder
   (about 313.5 seconds).
 - `portfolio_backtest_full.py` and `tests/test_regression.py` have no diff.
@@ -229,12 +245,17 @@ Compile, CLI, diff, and secret-scan receipts are recorded in `CODEX_FINDINGS.md`
 - No terminal-connected demo lifecycle has been run in this environment.
 - A-open/initial-SL state is unverified by design; periodic snapshots prove only observed current
   state.
-- Synchronous pre-send fsync can add request latency on a slow disk and must be measured on demo.
-- A hard process kill can lose deferred results or decision-only evidence before the writer or its
-  in-memory loss latch persists it. A matched fill without RAW result is detected; a lost hold/skip
-  may survive only in the engine log.
+- A hard process kill can lose queued intents, results, or decision-only evidence before fsync. A
+  missing fill/intention is detected from broker facts where possible, and every unclean restart is
+  permanently coverage-incomplete; a rejected/no-fill attempt cannot silently inherit a clean
+  epoch.
 - Observer initialization failure deliberately preserves trading and disables the observer; the
-  collector/liveness check is required to expose that gap.
+  collector/liveness check exposes the missing current observer while that gap remains current.
+- Because capture is default-off and is forbidden from blocking trading, the ledger cannot prove
+  that no separate, sequential engine process ran without `--shadow-ledger-dir` between a prior
+  clean seal and a later opt-in start. A clean report certifies the active observed epoch, not
+  launcher/watchdog continuity. Deployment adoption or an independent process monitor is required
+  for that stronger claim.
 - Demo fills validate plumbing, not real-money slippage.
 - Retired sleeve/wind-down lifecycle instrumentation remains outside this comparison.
 

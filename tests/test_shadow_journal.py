@@ -1,6 +1,7 @@
 """Unit receipts for the shadow ledger's persistence and schema boundary."""
 
 import csv
+import json
 import os
 import shutil
 from types import SimpleNamespace
@@ -174,6 +175,77 @@ def test_deleted_empty_event_directory_after_activation_fails_closed(tmp_path):
         sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-b"))
 
 
+def test_unclean_previous_observer_instance_is_permanent_coverage(tmp_path):
+    sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    rows = restarted.coverage.read()
+    assert len(rows) == 1
+    assert rows[0]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
+    assert rows[0]["record_key"] == "instance-a"
+
+
+def test_restart_publishes_new_instance_unhealthy_before_context_changes(
+    tmp_path, monkeypatch
+):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    first.record_heartbeat(state="CYCLE_COMPLETED")
+    original_context = json.loads(
+        (tmp_path / "current_context.json").read_text(encoding="utf-8")
+    )
+    real_write_context = sj.ShadowLedgerObserver._write_context
+
+    def fail_new_context(self):
+        if self.context.engine_instance_id == "instance-b":
+            raise sj.JournalError("simulated restart context failure")
+        return real_write_context(self)
+
+    monkeypatch.setattr(sj.ShadowLedgerObserver, "_write_context", fail_new_context)
+    with pytest.raises(sj.JournalError, match="simulated restart context failure"):
+        sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-b"))
+
+    liveness = json.loads(
+        (tmp_path / sj.LIVENESS_FILENAME).read_text(encoding="utf-8")
+    )
+    current_context = json.loads(
+        (tmp_path / "current_context.json").read_text(encoding="utf-8")
+    )
+    assert liveness["engine_instance_id"] == "instance-b"
+    assert liveness["state"] == "OBSERVER_INITIALIZED"
+    assert current_context == original_context
+
+
+def test_clean_writer_epoch_does_not_false_flag_restart(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    first.record_clean_shutdown()
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    assert restarted.coverage.read() == []
+
+
+def test_tampered_clean_epoch_cannot_suppress_unclean_coverage(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    first.record_clean_shutdown()
+    path = tmp_path / sj.LIVENESS_FILENAME
+    payload = json.loads(path.read_text(encoding="utf-8"))
+    payload["source_commit"] = "UNKNOWN"
+    path.write_text(json.dumps(payload), encoding="utf-8")
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    rows = restarted.coverage.read()
+    assert rows[-1]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
+    assert "invalid source provenance" in rows[-1]["error_detail"]
+
+
 def test_duplicate_result_is_idempotent_but_changed_payload_collides(tmp_path, monkeypatch):
     observer = sj.ShadowLedgerObserver(tmp_path, _context())
     attempt = sj.Attempt("signal-1", "attempt-1", "token-1", "SL:token-1", True)
@@ -270,6 +342,22 @@ def test_required_signal_and_order_fields_fail_closed(tmp_path):
     assert attempt.intent_persisted is False
     assert "requested_lot" in attempt.persistence_error
     assert observer.intents.read() == []
+
+
+def test_prepared_intent_is_frozen_before_async_persistence(tmp_path):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context())
+    signal = _signal()
+    economics = _economics()
+
+    attempt, record = observer.prepare_order(signal, economics)
+    signal["module"] = "MUTATED"
+    economics["requested_lot"] = 99.0
+    observer.persist_order_intent(record)
+
+    row = observer.intents.read()[0]
+    assert row["attempt_id"] == attempt.attempt_id
+    assert row["module"] == "AUDJPY_Long"
+    assert row["requested_lot"] == "0.04"
 
 
 def test_signal_identity_is_namespaced_by_account_and_mode_but_not_process(tmp_path):

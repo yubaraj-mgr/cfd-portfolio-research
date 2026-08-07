@@ -22,6 +22,7 @@ import math
 import os
 import re
 import subprocess
+import types
 import uuid
 from pathlib import Path
 
@@ -264,7 +265,7 @@ class AtomicCsvFile:
     """Crash-safe CSV journal with bounded immutable one-event appends.
 
     ``path`` remains a normal header/legacy-row CSV.  New events are one-row CSV
-    sidecars under ``<path>.events``.  A pre-send append therefore never scans or
+    sidecars under ``<path>.events``. A writer append therefore never scans or
     rewrites the growing history; reconciliation pays the linear merge cost.
     """
 
@@ -424,7 +425,7 @@ class AtomicCsvFile:
             self.ensure()
         elif self._legacy_by_id is None:
             # Normal live observers call ensure() at startup, so the linear merge
-            # happens outside the pre-send path. A standalone caller must likewise
+            # happens outside the background-writer path. A standalone caller must likewise
             # initialize once before it can receive bounded appends.
             self.ensure()
 
@@ -508,8 +509,37 @@ class ShadowLedgerObserver:
         self.root = Path(root)
         self.context = context
         self.activation_path = self.root / ACTIVATION_FILENAME
+        self.liveness_path = self.root / LIVENESS_FILENAME
         prior_entries = list(self.root.iterdir()) if self.root.exists() else []
         activated = self.activation_path.exists()
+        prior_liveness = None
+        prior_liveness_error = ""
+        if activated:
+            try:
+                prior_liveness = json.loads(self.liveness_path.read_text(encoding="utf-8"))
+                if not isinstance(prior_liveness, dict):
+                    raise ValueError("receipt is not a JSON object")
+                if prior_liveness.get("schema_version") != SCHEMA_VERSION:
+                    raise ValueError("receipt has the wrong schema version")
+                prior_context = tuple(str(prior_liveness.get(key, "")) for key in (
+                    "server", "account_login", "engine_mode", "account_currency",
+                ))
+                current_context = tuple(str(getattr(self.context, key)) for key in (
+                    "server", "account_login", "engine_mode", "account_currency",
+                ))
+                if prior_context != current_context:
+                    raise ValueError(
+                        f"receipt context {prior_context!r} != {current_context!r}"
+                    )
+                if not valid_source_receipt(prior_liveness.get("source_commit")):
+                    raise ValueError("receipt has invalid source provenance")
+                if not str(prior_liveness.get("engine_instance_id", "")):
+                    raise ValueError("receipt is missing engine_instance_id")
+                parse_aware_utc(prior_liveness.get("observed_at"))
+            except FileNotFoundError:
+                prior_liveness_error = "prior observer liveness receipt is missing"
+            except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+                prior_liveness_error = f"prior observer liveness receipt is invalid: {exc}"
         if not activated and prior_entries:
             raise JournalError(
                 f"missing {ACTIVATION_FILENAME} in non-empty ledger {self.root}; "
@@ -558,11 +588,33 @@ class ShadowLedgerObserver:
         # restart, validate it before writing this process's context so a reused
         # cross-account directory is rejected without contaminating its receipts.
         if activated:
+            # Publish this new instance as *not yet healthy* before changing any
+            # other mutable receipt.  A crash later in startup can therefore not
+            # leave the previous process's fresh CYCLE_COMPLETED heartbeat behind.
+            self.record_heartbeat(state="OBSERVER_INITIALIZED")
             self._write_context()
         else:
             self._write_context()
             self._write_activation()
-        self.record_heartbeat(state="OBSERVER_INITIALIZED")
+        if activated:
+            prior_instance = str((prior_liveness or {}).get("engine_instance_id", ""))
+            prior_state = str((prior_liveness or {}).get("state", ""))
+            # Queue acceptance is deliberately not represented as disk durability.
+            # If the previous process did not drain the writer and seal its epoch,
+            # a crash could have lost a prepared intent or result. Preserve that
+            # uncertainty permanently before publishing this instance as alive.
+            if prior_liveness_error or (
+                    prior_instance != self.context.engine_instance_id and
+                    prior_state != "OBSERVER_STOPPED_CLEAN"):
+                detail = prior_liveness_error or (
+                    f"previous observer instance {prior_instance or 'UNKNOWN'} ended in "
+                    f"state {prior_state or 'UNKNOWN'} without a clean writer drain"
+                )
+                self.record_coverage_error(
+                    "UNCLEAN_PREVIOUS_INSTANCE", prior_instance or "UNKNOWN", detail,
+                )
+        else:
+            self.record_heartbeat(state="OBSERVER_INITIALIZED")
 
     @classmethod
     def from_client(cls, root: Path, client, mode: str, project_root: Path):
@@ -676,17 +728,23 @@ class ShadowLedgerObserver:
             except OSError:
                 pass
 
-    def record_heartbeat(self, *, state="CYCLE_COMPLETED"):
+    def record_heartbeat(self, *, state="CYCLE_COMPLETED", observed_at=None):
         """Atomically prove that this observer instance is currently alive.
 
         Activation is an immutable historical boundary, not a liveness signal.
-        This replace-in-place receipt lets the collector detect a watchdog restart
-        that silently omitted ``--shadow-ledger-dir`` without growing a journal on
-        every 30-second engine poll.
+        This replace-in-place receipt lets the collector detect that the currently
+        observed engine stopped or restarted without growing a journal on every
+        30-second poll. It is not proof against a separate sequential launch that
+        omitted the optional observer entirely.
         """
-        if state not in {"OBSERVER_INITIALIZED", "CYCLE_COMPLETED"}:
+        if state not in {
+                "OBSERVER_INITIALIZED", "CYCLE_COMPLETED", "OBSERVER_STOPPED_CLEAN"}:
             raise JournalError(f"invalid observer liveness state {state!r}")
-        observed_at = utc_now_iso()
+        observed_at = observed_at or utc_now_iso()
+        try:
+            parse_aware_utc(observed_at)
+        except ValueError as exc:
+            raise JournalError(f"invalid observer liveness time: {exc}") from exc
         payload = {
             "schema_version": SCHEMA_VERSION,
             "observed_at": observed_at,
@@ -698,7 +756,7 @@ class ShadowLedgerObserver:
             "engine_instance_id": self.context.engine_instance_id,
             "source_commit": self.context.source_commit,
         }
-        path = self.root / LIVENESS_FILENAME
+        path = self.liveness_path
         text = json.dumps(payload, sort_keys=True, indent=2) + "\n"
         tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
         try:
@@ -715,6 +773,10 @@ class ShadowLedgerObserver:
             except OSError:
                 pass
         return observed_at
+
+    def record_clean_shutdown(self):
+        """Seal this process only after the engine has drained its writer queue."""
+        return self.record_heartbeat(state="OBSERVER_STOPPED_CLEAN")
 
     def _common(self, event_id: str, event_ts: str | None = None) -> dict:
         return {
@@ -761,7 +823,8 @@ class ShadowLedgerObserver:
         self.signals.append_unique(record)
         return sid
 
-    def begin_order(self, signal: dict, economics: dict, *, module_comment="") -> Attempt:
+    def prepare_order(self, signal: dict, economics: dict, *, module_comment=""):
+        """Freeze one order intent in memory without touching the filesystem."""
         sid = self.signal_id(signal)
         attempt_id = uuid.uuid4().hex
         token = attempt_id[:16]
@@ -790,8 +853,11 @@ class ShadowLedgerObserver:
                 invalid.append(key)
         if missing_text or invalid:
             detail = f"missing={missing_text} invalid_positive={invalid}"
-            return Attempt(sid, attempt_id, token, comment, False,
-                           f"invalid ORDER_INTENT economics: {detail}")
+            return (
+                Attempt(sid, attempt_id, token, comment, False,
+                        f"invalid ORDER_INTENT economics: {detail}"),
+                None,
+            )
         record = {
             **self._common(stable_id("intent", self.context.namespace, attempt_id), event_ts),
             "signal_id": sid,
@@ -814,11 +880,28 @@ class ShadowLedgerObserver:
             "bar_dt": signal.get("bar_dt", ""),
         })
         record["magic"] = economics.get("magic", "")
+        return (
+            Attempt(sid, attempt_id, token, comment, False),
+            types.MappingProxyType(record),
+        )
+
+    def persist_order_intent(self, record) -> bool:
+        """Persist an already-frozen order intent from the observer writer."""
+        self.intents.append_unique(record)
+        return True
+
+    def begin_order(self, signal: dict, economics: dict, *, module_comment="") -> Attempt:
+        """Synchronous compatibility wrapper for standalone journal callers."""
+        attempt, record = self.prepare_order(
+            signal, economics, module_comment=module_comment,
+        )
+        if record is None:
+            return attempt
         try:
-            self.intents.append_unique(record)
-            return Attempt(sid, attempt_id, token, comment, True)
+            self.persist_order_intent(record)
+            return dataclasses.replace(attempt, intent_persisted=True)
         except Exception as exc:
-            return Attempt(sid, attempt_id, token, comment, False, str(exc))
+            return dataclasses.replace(attempt, persistence_error=str(exc))
 
     def record_order_result(self, attempt: Attempt, response, disposition: str, *,
                             result_phase="RAW", error_detail="", position_id="") -> str:
@@ -850,7 +933,8 @@ class ShadowLedgerObserver:
         self.results.append_unique(record, ignore_on_duplicate=("event_ts",))
         return event_id
 
-    def begin_close(self, payload: dict) -> CloseAttempt:
+    def prepare_close(self, payload: dict):
+        """Freeze one close intent in memory without touching the filesystem."""
         close_attempt_id = uuid.uuid4().hex
         token = close_attempt_id[:16]
         reason = str(payload.get("reason", "close"))[:8]
@@ -864,11 +948,24 @@ class ShadowLedgerObserver:
             "comment": comment,
         }
         record.update({"close_attempt_id": close_attempt_id, "attempt_token": token})
+        return (
+            CloseAttempt(close_attempt_id, token, comment, False),
+            types.MappingProxyType(record),
+        )
+
+    def persist_close_intent(self, record) -> bool:
+        """Persist an already-frozen close intent from the observer writer."""
+        self.close_intents.append_unique(record)
+        return True
+
+    def begin_close(self, payload: dict) -> CloseAttempt:
+        """Synchronous compatibility wrapper for standalone journal callers."""
+        attempt, record = self.prepare_close(payload)
         try:
-            self.close_intents.append_unique(record)
-            return CloseAttempt(close_attempt_id, token, comment, True)
+            self.persist_close_intent(record)
+            return dataclasses.replace(attempt, intent_persisted=True)
         except Exception as exc:
-            return CloseAttempt(close_attempt_id, token, comment, False, str(exc))
+            return dataclasses.replace(attempt, persistence_error=str(exc))
 
     def record_close_result(self, attempt: CloseAttempt, position_id, response,
                             disposition: str, *, result_phase="RAW", error_detail="") -> str:

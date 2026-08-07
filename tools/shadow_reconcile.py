@@ -114,8 +114,51 @@ def _read_activation_receipt(root, *, now=None):
     return payload, context, activation
 
 
+def _read_current_context_receipt(root, expected_context=None, *,
+                                  expected_source_commit=None):
+    path = Path(root) / "current_context.json"
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise JournalError(f"missing current observer context {path}") from exc
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise JournalError(f"invalid current observer context {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise JournalError(f"invalid current observer context {path}: expected JSON object")
+    context = tuple(str(payload.get(key, "")) for key in (
+        "server", "account_login", "engine_mode", "account_currency",
+    ))
+    if not all(context):
+        raise JournalError(f"current observer context is incomplete in {path}")
+    if expected_context is not None and context != tuple(
+            str(value) for value in expected_context):
+        raise JournalError(
+            f"current observer context {context!r} != connected {expected_context!r}"
+        )
+    instance_id = str(payload.get("engine_instance_id", ""))
+    if not instance_id:
+        raise JournalError(f"current observer context is missing engine_instance_id in {path}")
+    observed_commit = str(payload.get("source_commit", ""))
+    if not valid_source_receipt(observed_commit):
+        raise JournalError(
+            f"current observer context has invalid source receipt {observed_commit!r}"
+        )
+    if (expected_source_commit is not None and
+            observed_commit != str(expected_source_commit)):
+        raise JournalError(
+            f"current observer source {observed_commit!r} != reconciler source "
+            f"{str(expected_source_commit)!r}; running deployment is stale or divergent"
+        )
+    try:
+        parse_aware_utc(payload.get("started_at"))
+    except ValueError as exc:
+        raise JournalError(f"invalid current observer start time in {path}: {exc}") from exc
+    return payload
+
+
 def _read_observer_liveness(root, expected_context, *, now=None, grace_seconds=300,
-                            expected_source_commit=None):
+                            expected_source_commit=None,
+                            expected_engine_instance_id=None):
     path = Path(root) / LIVENESS_FILENAME
     current = (now or dt.datetime.now(dt.timezone.utc)).astimezone(dt.timezone.utc)
     try:
@@ -149,7 +192,17 @@ def _read_observer_liveness(root, expected_context, *, now=None, grace_seconds=3
             f"observer source {observed_commit!r} != reconciler source "
             f"{str(expected_source_commit)!r}; running deployment is stale or divergent"
         )
-    if payload.get("state") not in {"OBSERVER_INITIALIZED", "CYCLE_COMPLETED"}:
+    observed_instance = str(payload.get("engine_instance_id", ""))
+    if not observed_instance:
+        raise JournalError(f"observer liveness is missing engine_instance_id in {path}")
+    if (expected_engine_instance_id is not None and
+            observed_instance != str(expected_engine_instance_id)):
+        raise JournalError(
+            f"observer liveness instance {observed_instance!r} != current context instance "
+            f"{str(expected_engine_instance_id)!r}; observer startup is incomplete or raced"
+        )
+    if payload.get("state") not in {
+            "OBSERVER_INITIALIZED", "CYCLE_COMPLETED", "OBSERVER_STOPPED_CLEAN"}:
         raise JournalError(f"invalid observer liveness state in {path}")
     try:
         observed = parse_aware_utc(payload.get("observed_at"))
@@ -167,6 +220,10 @@ def _read_observer_liveness(root, expected_context, *, now=None, grace_seconds=3
             "the engine may have restarted without shadow capture"
         )
     if payload.get("state") != "CYCLE_COMPLETED":
+        if payload.get("state") == "OBSERVER_STOPPED_CLEAN":
+            raise JournalError(
+                "observer stopped cleanly and is not currently monitoring the engine"
+            )
         raise JournalError(
             "observer initialized but has not completed a healthy engine cycle"
         )
@@ -208,6 +265,11 @@ def _snapshot_fingerprints(root, specs):
         hashlib.sha256(activation.read_bytes()).hexdigest()
         if activation.exists() else "MISSING"
     )
+    current_context = Path(root) / "current_context.json"
+    values["current_context"] = (
+        hashlib.sha256(current_context.read_bytes()).hexdigest()
+        if current_context.exists() else "MISSING"
+    )
     return values
 
 
@@ -222,9 +284,10 @@ def _read_consistent_engine_snapshot(root, specs):
             source_coverage[source] = okay
             if error:
                 errors.append(error)
+        current_context = _read_current_context_receipt(root)
         after = _snapshot_fingerprints(root, specs)
         if before == after:
-            return loaded, source_coverage, errors, after
+            return loaded, source_coverage, errors, current_context, after
     raise JournalError("engine journals changed continuously while taking a source snapshot")
 
 
@@ -640,7 +703,7 @@ def _run_locked(args, logger, ledger_dir, report_dir):
 
         stable = None
         for snapshot_attempt in range(1, MAX_SNAPSHOT_ATTEMPTS + 1):
-            loaded, source_coverage, read_errors, before_fingerprints = (
+            loaded, source_coverage, read_errors, _before_context, before_fingerprints = (
                 _read_consistent_engine_snapshot(ledger_dir, engine_specs)
             )
             source_cut = dt.datetime.now(dt.timezone.utc)
@@ -733,7 +796,7 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 else:
                     raw_deals = tuple(adjusted_deals)
 
-            post_loaded, post_coverage, post_errors, after_fingerprints = (
+            post_loaded, post_coverage, post_errors, current_context, after_fingerprints = (
                 _read_consistent_engine_snapshot(ledger_dir, engine_specs)
             )
             if before_fingerprints != after_fingerprints:
@@ -751,6 +814,7 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 "activation_receipt": activation_receipt,
                 "activation_context": activation_context,
                 "activation": activation,
+                "current_context": current_context,
                 "history_from": history_from,
                 "history_to": history_to,
                 "query_started": query_started,
@@ -864,11 +928,21 @@ def _run_locked(args, logger, ledger_dir, report_dir):
         }
         reconciler_commit = source_commit(ROOT)
         try:
+            current_context = _read_current_context_receipt(
+                ledger_dir, actual_context,
+                expected_source_commit=reconciler_commit,
+            )
+            if current_context != stable["current_context"]:
+                raise JournalError(
+                    "current observer context changed after the stable source cut"
+                )
             liveness = _read_observer_liveness(
                 ledger_dir, actual_context,
                 grace_seconds=getattr(args, "observer_heartbeat_grace_seconds", 300),
                 expected_source_commit=reconciler_commit,
+                expected_engine_instance_id=current_context["engine_instance_id"],
             )
+            source_receipt["current_observer_context"] = current_context
             source_receipt["observer_liveness"] = liveness
             source_receipt["observer_liveness_ok"] = True
         except JournalError as exc:

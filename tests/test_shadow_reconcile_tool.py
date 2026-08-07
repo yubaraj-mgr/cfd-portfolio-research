@@ -136,8 +136,10 @@ def test_tool_rejects_naive_future_and_misordered_activation(tmp_path, monkeypat
     monkeypatch.setattr(sj, "utc_now_iso", lambda: "2026-07-31T23:59:00Z")
     observer.record_coverage_error("TEST", "pre-activation", "misordered")
     specs = {"coverage": ("coverage_errors.csv", sj.COVERAGE_FIELDS)}
-    loaded, _coverage, _errors, _fingerprints = sr._read_consistent_engine_snapshot(
+    loaded, _coverage, _errors, _current_context, _fingerprints = (
+        sr._read_consistent_engine_snapshot(
         root, specs,
+        )
     )
     activation = dt.datetime(2026, 8, 1, tzinfo=UTC)
     with pytest.raises(sj.JournalError, match="later than earliest durable engine event"):
@@ -206,6 +208,30 @@ def test_observer_liveness_is_current_and_stale_restart_fails_closed(tmp_path):
         root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
     )
     assert refreshed["state"] == "CYCLE_COMPLETED"
+
+    observer.record_clean_shutdown()
+    with pytest.raises(sj.JournalError, match="stopped cleanly"):
+        sr._read_observer_liveness(
+            root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
+        )
+
+
+def test_liveness_must_match_stable_current_context_instance(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context(instance="engine-a"))
+    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    path = root / "current_context.json"
+    current_context = json.loads(path.read_text(encoding="utf-8"))
+    current_context["engine_instance_id"] = "engine-b"
+    path.write_text(json.dumps(current_context), encoding="utf-8")
+
+    frozen = sr._read_current_context_receipt(root, _account_context())
+    with pytest.raises(sj.JournalError, match="instance.*current context instance"):
+        sr._read_observer_liveness(
+            root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
+            expected_source_commit="a" * 40,
+            expected_engine_instance_id=frozen["engine_instance_id"],
+        )
 
 
 def test_observer_liveness_rejects_unknown_source_on_both_sides(tmp_path):
@@ -778,11 +804,15 @@ def test_same_ticket_restatement_is_quarantined_rebuilt_and_reported(
     reports = tmp_path / "reports"
     sj.ShadowLedgerObserver(ledger, _context())
 
-    first = _FakeClient(deals=(_deal(1.1),), tick_now=True)
+    first_deal = _deal(1.1)
+    first_deal.comment = ""
+    first = _FakeClient(deals=(first_deal,), tick_now=True)
     _install_client(monkeypatch, first)
     # The synthetic broker deal has no frozen engine intent, so the complete
     # comparison is a deterministic finding rather than a clean run.
-    assert sr.run(_args(ledger, reports)) == 2
+    args = _args(ledger, reports)
+    args.grace_seconds = 0
+    assert sr.run(args) == 2
     first_report = json.loads(
         (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
     )
@@ -790,9 +820,11 @@ def test_same_ticket_restatement_is_quarantined_rebuilt_and_reported(
     assert first_report["source_receipt"]["broker_clock_watermark_ok"] is True
     assert first_report["source_receipt"]["deals_query_complete"] is True
 
-    second = _FakeClient(deals=(_deal(1.2),), tick_now=True)
+    second_deal = _deal(1.2)
+    second_deal.comment = ""
+    second = _FakeClient(deals=(second_deal,), tick_now=True)
     _install_client(monkeypatch, second)
-    assert sr.run(_args(ledger, reports)) == 3
+    assert sr.run(args) == 3
 
     report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
     assert report["source_receipt"]["quarantines"]
