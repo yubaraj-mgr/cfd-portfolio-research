@@ -59,6 +59,36 @@ def _report(status="CLEAN"):
     }
 
 
+def _recorded_signal(*, disposition="EMITTED", seconds=0):
+    source_commit = "a" * 40
+    event = tool.dt.datetime(2026, 8, 6, 10, 0, tzinfo=tool.dt.timezone.utc)
+    return {
+        "event_id": f"signal-event-{seconds}-{disposition}",
+        "event_ts": (event + tool.dt.timedelta(seconds=seconds)).isoformat(),
+        "schema_version": "2",
+        "account_login": "912225",
+        "server": "BlackBull-Demo",
+        "account_currency": "USD",
+        "engine_mode": "demo",
+        "engine_instance_id": "engine-test",
+        "source_commit": source_commit,
+        "signal_id": "signal-1",
+        "attempt_id": "",
+        "attempt_token": "",
+        "module": "GBPJPY_BOS_Long",
+        "magic": 990031,
+        "canonical_symbol": "GBPJPY.a",
+        "broker_symbol": "GBPJPY.a",
+        "side": "long",
+        "tf": "H1",
+        "bar_dt": "2026-08-06T09:00:00",
+        "disposition": disposition,
+        "terminal": False,
+        "fill_expected": False,
+        "reason_detail": "",
+    }
+
+
 def test_run_writes_clean_reports_and_returns_zero(tmp_path, monkeypatch):
     report = _report("CLEAN")
     monkeypatch.setattr(tool, "build_report", lambda args: (report, tmp_path / "report"))
@@ -67,6 +97,39 @@ def test_run_writes_clean_reports_and_returns_zero(tmp_path, monkeypatch):
     saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
     assert saved["status"] == "CLEAN"
     assert (tmp_path / "report" / "SHADOW_PARITY_REPORT.md").is_file()
+
+
+def test_run_build_report_glue_end_to_end(tmp_path, monkeypatch):
+    """Exercise collection -> comparator -> report files without replacing build_report."""
+    source_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
+    )
+    source_commit = "a" * 40
+    source_receipt = {
+        "broker_time_adjustment_seconds": 0.0,
+        "current_observer_context": {"source_commit": source_commit},
+    }
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        "signals": [_recorded_signal()],
+        "intents": [],
+        "results": [],
+        "deals": [],
+        "source_cut": source_cut,
+        "activation": source_cut - tool.dt.timedelta(hours=2),
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": source_receipt,
+    })
+
+    assert tool.run(_args(tmp_path)) == 2
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "FINDINGS"
+    assert saved["counts"]["missed"] == 1
+    assert saved["missed"][0]["code"] == "MODEL_SIGNAL_WITHOUT_ENGINE_DISPOSITION"
+    assert saved["source_receipt"] == source_receipt
+    assert "## MISSED" in (
+        tmp_path / "report" / "SHADOW_PARITY_REPORT.md"
+    ).read_text(encoding="utf-8")
 
 
 def test_run_maps_findings_to_two_and_coverage_to_three(tmp_path, monkeypatch):
@@ -107,6 +170,65 @@ def test_telegram_uses_ops_and_failure_overrides_findings_to_three(tmp_path, mon
     saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
     assert saved["status"] == "FINDINGS_AND_COVERAGE_INCOMPLETE"
     assert saved["coverage"][-1]["code"] == "TELEGRAM_DELIVERY_FAILED"
+
+
+def test_missed_telegram_line_has_exact_operator_format():
+    report = _report("CLEAN")
+    report["status"] = "FINDINGS"
+    report["counts"]["missed"] = 1
+    report["missed"] = [{
+        "module": "GBPJPY_BOS_Long",
+        "symbol": "GBPJPY.a",
+        "bar_dt": "2026-08-06T09:00:00",
+        "disposition": "SKIP_INVALID_SIZE",
+        "reason_detail": "lot calculation failed",
+    }]
+
+    lines = "\n".join(tool.render_telegram(report)).splitlines()
+    assert (
+        "MISSED | GBPJPY_BOS_Long | GBPJPY.a | bar=2026-08-06T09:00:00 | "
+        "disposition=SKIP_INVALID_SIZE | reason=lot calculation failed | "
+        "no broker open after 300s"
+    ) in lines
+
+
+def test_render_telegram_failure_is_operational_exit_three(tmp_path, monkeypatch):
+    report = _report("CLEAN")
+    monkeypatch.setattr(tool, "build_report", lambda args: (report, tmp_path / "report"))
+    monkeypatch.setattr(
+        tool, "render_telegram", lambda _report: (_ for _ in ()).throw(
+            ValueError("malformed report")
+        ),
+    )
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 3
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "COVERAGE_INCOMPLETE"
+    assert saved["coverage"][-1]["code"] == "TELEGRAM_DELIVERY_FAILED"
+
+
+def test_dedupe_watermark_receipt_must_be_stable_across_source_cut(tmp_path):
+    path = tmp_path / "last_acted.json"
+    first_payload = {"GBPJPY.a|H1": "2026-08-06T09:00:00"}
+    path.write_text(json.dumps(first_payload), encoding="utf-8")
+    before = tool._read_dedupe_state(path)
+    after = tool._read_dedupe_state(path)
+    cut = tool.dt.datetime(2026, 8, 6, 10, 0, tzinfo=tool.dt.timezone.utc)
+
+    rows, receipt = tool._dedupe_state_across_cut(path, before, after, cut)
+    assert rows == first_payload
+    assert receipt["stable_across_source_cut"] is True
+    assert len(receipt["sha256"]) == 64
+
+    path.write_text(
+        json.dumps({"GBPJPY.a|H1": "2026-08-06T10:00:00"}),
+        encoding="utf-8",
+    )
+    changed = tool._read_dedupe_state(path)
+    rows, receipt = tool._dedupe_state_across_cut(path, before, changed, cut)
+    assert rows == {}
+    assert receipt["stable_across_source_cut"] is False
+    assert receipt["error"]
 
 
 def test_report_write_failure_still_sends_operational_failure(tmp_path, monkeypatch):
@@ -218,7 +340,7 @@ def test_complete_collector_exit_three_still_reaches_parity_with_coverage(
         tool.shadow_reconcile, "_ledger_run_lock", lambda _path: nullcontext(),
     )
 
-    def stable_snapshot(_ledger, specs):
+    def stable_snapshot(_ledger, specs, **_window):
         loaded = {name: [] for name in specs}
         return loaded, {name: True for name in specs}, [], current_context, engine_fingerprints
 

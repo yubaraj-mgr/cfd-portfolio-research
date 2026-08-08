@@ -113,7 +113,15 @@ def main():
         help=("Opt in to the report-only execution observer and write its append-only "
               "records here. Disabled by default; never changes trading decisions."),
     )
+    ap.add_argument(
+        "--shadow-ledger-rotate-monthly", action="store_true",
+        help=("Store the seven observer journals in UTC year/month buckets. "
+              "Requires --shadow-ledger-dir; disabled by default."),
+    )
     args = ap.parse_args()
+
+    if args.shadow_ledger_rotate_monthly and not args.shadow_ledger_dir:
+        ap.error("--shadow-ledger-rotate-monthly requires --shadow-ledger-dir")
 
     logger, _ = setup_logging("portfolio_" + args.mode)
     risk_map, risk_src = load_risk_map()
@@ -154,6 +162,7 @@ def main():
                 root = config.PROJECT_ROOT / root
             shadow = ShadowLedgerObserver.from_client(
                 root, client, args.mode, config.PROJECT_ROOT,
+                monthly_rotation=args.shadow_ledger_rotate_monthly,
             )
             logger.info("SHADOW_LEDGER enabled (report-only) at %s", root)
         except Exception:

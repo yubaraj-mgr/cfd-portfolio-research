@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import hashlib
 import json
 import math
 import sys
@@ -107,6 +108,14 @@ def _send_telegram(chunks):
         return False
 
 
+def _deliver_telegram(report):
+    """Render and send one report without allowing either step to escape."""
+    try:
+        return _send_telegram(render_telegram(report))
+    except Exception:
+        return False
+
+
 def _load_collector_report(report_dir):
     path = Path(report_dir) / "shadow_ledger_report.json"
     try:
@@ -125,6 +134,67 @@ def _parse_source_cut(receipt):
         return parse_aware_utc(receipt.get("source_cut"))
     except ValueError as exc:
         raise JournalError(f"collector source receipt has invalid source_cut: {exc}") from exc
+
+
+def _read_dedupe_state(path):
+    """Read the engine's atomic demo watermark and return bytes-bound evidence."""
+    path = Path(path)
+    captured_at = utc_now_iso()
+    try:
+        raw = path.read_bytes()
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("expected a JSON object")
+        for key, value in payload.items():
+            if (not isinstance(key, str) or "|" not in key or
+                    not all(part.strip() for part in key.rsplit("|", 1))):
+                raise ValueError(f"invalid (symbol, tf) key {key!r}")
+            text = str(value or "").strip()
+            if not text:
+                raise ValueError(f"empty watermark for {key!r}")
+            dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+        return payload, {
+            "path": str(path),
+            "available": True,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "bytes": len(raw),
+            "captured_at": captured_at,
+            "error": "",
+        }
+    except (OSError, UnicodeError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return {}, {
+            "path": str(path),
+            "available": False,
+            "sha256": "",
+            "bytes": 0,
+            "captured_at": captured_at,
+            "error": str(exc),
+        }
+
+
+def _dedupe_state_across_cut(path, before, after, source_cut):
+    """Certify one actual watermark image bracketed the collector source cut."""
+    before_rows, before_receipt = before
+    after_rows, after_receipt = after
+    stable = (
+        before_receipt.get("available") and after_receipt.get("available") and
+        before_receipt.get("sha256") == after_receipt.get("sha256")
+    )
+    receipt = {
+        "path": str(Path(path)),
+        "source_cut": source_cut.isoformat(),
+        "stable_across_source_cut": bool(stable),
+        "before": before_receipt,
+        "after": after_receipt,
+    }
+    if not stable:
+        receipt["error"] = (
+            "dedupe state was unavailable or changed while the parity source cut was collected"
+        )
+        return {}, receipt
+    receipt["sha256"] = before_receipt["sha256"]
+    receipt["error"] = ""
+    return before_rows, receipt
 
 
 def _receipt_complete(receipt, source_coverage):
@@ -223,9 +293,17 @@ def _collect_stable_inputs(args, ledger_dir, collector_report_dir):
                 _collector_coverage_errors(collector_exit, collector)
             ))
 
+        source_cut = _parse_source_cut(receipt)
+        activation_receipt, activation_context, activation = (
+            shadow_reconcile._read_activation_receipt(ledger_dir, now=source_cut)
+        )
+
         with shadow_reconcile._ledger_run_lock(ledger_dir):
             loaded, read_coverage, read_errors, current_context, fingerprints = (
-                shadow_reconcile._read_consistent_engine_snapshot(ledger_dir, engine_specs)
+                shadow_reconcile._read_consistent_engine_snapshot(
+                    ledger_dir, engine_specs,
+                    window_start=activation, window_end=source_cut,
+                )
             )
             expected = receipt.get("engine_source_fingerprints")
             if fingerprints != expected:
@@ -260,10 +338,6 @@ def _collect_stable_inputs(args, ledger_dir, collector_report_dir):
                 )
                 continue
 
-        source_cut = _parse_source_cut(receipt)
-        activation_receipt, activation_context, activation = (
-            shadow_reconcile._read_activation_receipt(ledger_dir, now=source_cut)
-        )
         connected = receipt.get("connected_context", {})
         connected_context = (
             str(connected.get("server", "")), str(connected.get("account_login", "")),
@@ -324,7 +398,17 @@ def build_report(args):
     ledger_dir = _path(args.ledger_dir, config.PROJECT_ROOT / DEFAULT_LEDGER_DIR)
     report_dir = _path(args.report_dir, config.PROJECT_ROOT / DEFAULT_REPORT_DIR)
     collector_report_dir = report_dir / "collector_receipt"
+    dedupe_state_path = _path(
+        getattr(args, "dedupe_state", None),
+        config.PROJECT_ROOT / "logs" / "last_acted.json",
+    )
+    dedupe_before = _read_dedupe_state(dedupe_state_path)
     inputs = _collect_stable_inputs(args, ledger_dir, collector_report_dir)
+    dedupe_after = _read_dedupe_state(dedupe_state_path)
+    dedupe_watermarks, dedupe_receipt = _dedupe_state_across_cut(
+        dedupe_state_path, dedupe_before, dedupe_after, inputs["source_cut"],
+    )
+    inputs["source_receipt"]["dedupe_watermark_state"] = dedupe_receipt
     adjustment = inputs["source_receipt"].get("broker_time_adjustment_seconds")
     if adjustment is None:
         # The collector stores the signed watermark and the comparator applies
@@ -342,6 +426,7 @@ def build_report(args):
             inputs["source_receipt"].get("current_observer_context", {})
             .get("source_commit")
         ),
+        dedupe_watermarks=dedupe_watermarks,
     )
     report["source_receipt"] = inputs["source_receipt"]
     return report, report_dir
@@ -365,7 +450,7 @@ def run(args):
         except Exception:
             pass
         if getattr(args, "telegram", False):
-            _send_telegram(render_telegram(report))
+            _deliver_telegram(report)
         return 3
     try:
         report, report_dir = build_report(args)
@@ -385,13 +470,13 @@ def run(args):
         logger.error("could not write parity report: %s", exc, exc_info=True)
         if getattr(args, "telegram", False):
             failure = _failure_report("REPORT_WRITE_FAILED", exc)
-            if not _send_telegram(render_telegram(failure)):
+            if not _deliver_telegram(failure):
                 logger.error("parity report-write failure Telegram delivery also failed")
         return 3
 
     telegram_failed = False
     if getattr(args, "telegram", False):
-        telegram_failed = not _send_telegram(render_telegram(report))
+        telegram_failed = not _deliver_telegram(report)
         if telegram_failed:
             logger.error("signal/live parity Telegram delivery failed")
             report["coverage"].append({
@@ -420,6 +505,11 @@ def argument_parser():
     parser.add_argument("--report-dir", default=DEFAULT_REPORT_DIR)
     parser.add_argument("--grace-seconds", type=int, default=300)
     parser.add_argument("--observer-heartbeat-grace-seconds", type=int, default=300)
+    parser.add_argument(
+        "--dedupe-state", default=None,
+        help=("Path to the demo engine's atomic last_acted.json watermark. Defaults to "
+              "<project>/logs/last_acted.json."),
+    )
     parser.add_argument(
         "--telegram", action="store_true",
         help="Send the final clean/finding/coverage verdict to Telegram channel=ops.",

@@ -14,6 +14,7 @@ import hashlib
 import json
 import math
 import os
+import re
 from collections import defaultdict
 from pathlib import Path
 
@@ -31,6 +32,7 @@ EXPLAINED_DISPOSITIONS = {
     "SKIP_EXISTING",
     "SKIP_ONE_PER_DAY",
     "SKIP_MIN_LOT",
+    "DRY_RUN_NO_SEND",
 }
 
 PENDING_DISPOSITIONS = {"REJECTED_RETRY_SCHEDULED"}
@@ -71,6 +73,13 @@ KNOWN_RESULT_DISPOSITIONS = {
 }
 
 JOIN_CLOCK_TOLERANCE_SECONDS = 5.0
+
+_MIN_LOT_REASON_RE = re.compile(
+    r"^computed lot (?P<raw>[-+0-9.eE]+) below broker min (?P<minimum>[-+0-9.eE]+) "
+    r"\(risk_money=(?P<risk_money>[-+0-9.eE]+), "
+    r"risk_per_lot=(?P<risk_per_lot>[-+0-9.eE]+)\)$"
+)
+_STALE_REASON_RE = re.compile(r"^bar (?P<current>.+?) <= (?P<previous>.+)$")
 
 
 def _ctx(row):
@@ -159,9 +168,10 @@ def _payload(row):
     return {key: str(value) for key, value in row.items() if key not in ignored}
 
 
-def _dedupe(rows, key_fn, label, coverage):
+def _dedupe(rows, key_fn, label, coverage, *, rejected_rows=None):
     kept = {}
     conflicted = set()
+    rejected_conflicts = set()
     for row in rows:
         key = key_fn(row)
         if not key or (isinstance(key, tuple) and any(value in (None, "") for value in key)):
@@ -169,6 +179,8 @@ def _dedupe(rows, key_fn, label, coverage):
                 f"{label}_IDENTITY_MISSING",
                 f"{label.lower()} row lacks its durable logical identity",
             ))
+            if rejected_rows is not None:
+                rejected_rows.append(row)
             continue
         previous = kept.get(key)
         if previous is None:
@@ -179,7 +191,207 @@ def _dedupe(rows, key_fn, label, coverage):
                 f"{label}_IDENTITY_CONFLICT",
                 f"conflicting {label.lower()} rows share identity {key!r}",
             ))
+            if rejected_rows is not None:
+                if key not in rejected_conflicts:
+                    rejected_rows.append(previous)
+                    rejected_conflicts.add(key)
+                rejected_rows.append(row)
     return [row for key, row in kept.items() if key not in conflicted]
+
+
+def _bar_label(value):
+    """Parse a broker/server candle label without pretending it is UTC."""
+    text = str(value or "").strip()
+    if not text:
+        return None
+    try:
+        parsed = dt.datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(dt.timezone.utc).replace(tzinfo=None)
+    return parsed
+
+
+def _finite_number(value):
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError):
+        return None
+    return parsed if math.isfinite(parsed) else None
+
+
+def _certify_min_lot(reason_detail, signal_intents):
+    """Validate the only economics available before the early MIN_LOT return.
+
+    This is strict internal telemetry, not an independent broker-spec receipt.
+    It prevents a bare/malformed disposition from being blessed while keeping
+    the current schema honest about what it can and cannot prove.
+    """
+    if signal_intents:
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT has an unexpected order intent even though the engine returns before "
+            "intent capture",
+        )
+    match = _MIN_LOT_REASON_RE.fullmatch(str(reason_detail or "").strip())
+    if match is None:
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_MISSING",
+            "MIN_LOT lacks the canonical recorded sizing economics",
+        )
+    values = {name: _finite_number(text) for name, text in match.groupdict().items()}
+    if any(value is None or value <= 0 for value in values.values()):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT sizing economics are non-finite or non-positive",
+        )
+    raw = values["raw"]
+    minimum = values["minimum"]
+    risk_money = values["risk_money"]
+    risk_per_lot = values["risk_per_lot"]
+    # raw and risk_per_lot are printed to 6 decimals, risk_money to 2.
+    raw_pad = 0.5e-6
+    risk_pad = 0.005
+    per_lot_pad = 0.5e-6
+    denominator_low = risk_per_lot - per_lot_pad
+    if denominator_low <= 0 or raw + raw_pad >= minimum:
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "recorded computed lot is not robustly below the recorded broker minimum",
+        )
+    implied_low = max(0.0, risk_money - risk_pad) / (risk_per_lot + per_lot_pad)
+    implied_high = (risk_money + risk_pad) / denominator_low
+    if raw + raw_pad < implied_low or raw - raw_pad > implied_high:
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "recorded raw lot disagrees with risk_money / risk_per_lot",
+        )
+    return False, (
+        "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED",
+        "canonical sizing telemetry is internally consistent, but schema v2 does not "
+        "independently freeze the broker minimum and sizing inputs",
+    )
+
+
+def _matching_broker_rows(signal_row, broker_deals, adjustment_seconds, *, match_magic=True):
+    """Yield independently usable broker lifecycle rows for one signal."""
+    context = _ctx(signal_row)
+    magic = _integer(signal_row.get("magic"))
+    symbol = str(signal_row.get("broker_symbol", ""))
+    decision_time = _time(signal_row.get("event_ts"))
+    if not all(context) or magic is None or not symbol or decision_time is None:
+        return []
+    usable = []
+    for deal in broker_deals:
+        if (_ctx(deal) != context or
+                (match_magic and _integer(deal.get("magic")) != magic) or
+                str(deal.get("broker_symbol", "")) != symbol or
+                not _common_provenance_valid(deal)):
+            continue
+        broker_when = _broker_time(deal, adjustment_seconds)
+        raw_broker_when = _broker_time(deal, 0.0)
+        volume = _finite_number(deal.get("volume"))
+        if (broker_when is None or raw_broker_when is None or
+                broker_when > decision_time + dt.timedelta(
+                    seconds=JOIN_CLOCK_TOLERANCE_SECONDS,
+                ) or not str(deal.get("position_id", "")) or
+                volume is None or volume <= 0):
+            continue
+        usable.append((deal, broker_when, raw_broker_when, volume))
+    return usable
+
+
+def _certify_existing(signal_row, broker_deals, adjustment_seconds):
+    magic = _integer(signal_row.get("magic"))
+    rows = _matching_broker_rows(
+        signal_row, broker_deals, adjustment_seconds, match_magic=False,
+    )
+    owned_positions = {
+        str(deal.get("position_id", ""))
+        for deal, _when, _raw_when, _volume in rows
+        if (str(deal.get("entry_kind", "")) == "IN" and
+            _integer(deal.get("magic")) == magic)
+    }
+    balances = defaultdict(float)
+    saw_ambiguous = False
+    for deal, _when, _raw_when, volume in rows:
+        position_id = str(deal.get("position_id", ""))
+        if position_id not in owned_positions:
+            continue
+        entry_kind = str(deal.get("entry_kind", ""))
+        if entry_kind == "IN":
+            balances[position_id] += volume
+        elif entry_kind in {"OUT", "OUT_BY"}:
+            balances[position_id] -= volume
+        elif entry_kind == "INOUT":
+            saw_ambiguous = True
+    if any(volume > 1e-9 for volume in balances.values()):
+        return True, (
+            "SKIP_EXISTING_BROKER_CORROBORATED",
+            "broker deal lifecycle proves a same-magic/symbol position was open at decision",
+        )
+    detail = (
+        "broker lifecycle contains INOUT evidence that cannot prove open volume"
+        if saw_ambiguous else
+        "broker deal history does not prove a same-magic/symbol position open at decision"
+    )
+    return False, ("SKIP_EXISTING_BROKER_EVIDENCE_MISSING", detail)
+
+
+def _certify_one_per_day(signal_row, broker_deals, adjustment_seconds):
+    decision_time = _time(signal_row.get("event_ts"))
+    if decision_time is None:
+        return False, (
+            "SKIP_ONE_PER_DAY_BROKER_EVIDENCE_MISSING",
+            "decision timestamp is unavailable",
+        )
+    broker_day = (decision_time + dt.timedelta(seconds=adjustment_seconds)).date()
+    for deal, _when, raw_when, _volume in _matching_broker_rows(
+            signal_row, broker_deals, adjustment_seconds):
+        if str(deal.get("entry_kind", "")) == "IN" and raw_when.date() == broker_day:
+            return True, (
+                "SKIP_ONE_PER_DAY_BROKER_CORROBORATED",
+                "broker history proves an earlier same-magic entry on the broker day",
+            )
+    return False, (
+        "SKIP_ONE_PER_DAY_BROKER_EVIDENCE_MISSING",
+        "broker history does not prove an earlier same-magic entry on the broker day",
+    )
+
+
+def _certify_stale(signal_row, dedupe_watermarks):
+    reason_match = _STALE_REASON_RE.fullmatch(
+        str(signal_row.get("reason_detail", "") or "").strip()
+    )
+    current_bar = _bar_label(signal_row.get("bar_dt"))
+    if reason_match is None or current_bar is None:
+        return False, (
+            "SKIP_STALE_WATERMARK_UNVERIFIED",
+            "STALE skip lacks a parseable bar/watermark reason",
+        )
+    reason_current = _bar_label(reason_match.group("current"))
+    reason_previous = _bar_label(reason_match.group("previous"))
+    if (reason_current is None or reason_previous is None or
+            reason_current != current_bar or reason_previous < reason_current):
+        return False, (
+            "SKIP_STALE_WATERMARK_UNVERIFIED",
+            "STALE reason does not prove current_bar <= previous_bar",
+        )
+    symbol = str(signal_row.get("canonical_symbol", ""))
+    tf = str(signal_row.get("tf", ""))
+    watermarks = dedupe_watermarks if isinstance(dedupe_watermarks, dict) else {}
+    observed = watermarks.get((symbol, tf), watermarks.get(f"{symbol}|{tf}"))
+    observed_bar = _bar_label(observed)
+    if observed_bar is None or observed_bar < reason_previous:
+        return False, (
+            "SKIP_STALE_WATERMARK_UNVERIFIED",
+            "actual persisted (symbol, tf) watermark is missing or behind the claimed prior bar",
+        )
+    return True, (
+        "SKIP_STALE_WATERMARK_CORROBORATED",
+        "actual persisted (symbol, tf) watermark is at or beyond the signal bar",
+    )
 
 
 def _broker_time(row, adjustment_seconds=0.0):
@@ -282,6 +494,7 @@ def compare_signal_to_live(
     coverage_errors=(),
     broker_time_adjustment_seconds=0.0,
     current_source_commit=None,
+    dedupe_watermarks=None,
 ):
     """Return a deterministic recorded-signal/broker-entry parity report.
 
@@ -325,28 +538,36 @@ def compare_signal_to_live(
     for error in coverage_errors:
         coverage.append(_coverage("JOURNAL_COVERAGE_ERROR", str(error)))
 
-    dedupe_coverage_start = len(coverage)
+    rejected = {
+        "signals": [], "intents": [], "results": [], "broker_deals": [],
+    }
     signal_decisions = _dedupe(
         signal_decisions, lambda row: str(row.get("event_id", "")), "SIGNAL_EVENT", coverage,
+        rejected_rows=rejected["signals"],
     )
     intents = _dedupe(
         intents, lambda row: (_ctx(row), str(row.get("attempt_id", ""))),
-        "INTENT", coverage,
+        "INTENT", coverage, rejected_rows=rejected["intents"],
     )
     results = _dedupe(
         results,
         lambda row: (_ctx(row), str(row.get("attempt_id", "")),
                      str(row.get("result_phase", ""))),
-        "RESULT", coverage,
+        "RESULT", coverage, rejected_rows=rejected["results"],
     )
     broker_deals = _dedupe(
         broker_deals, lambda row: (_ctx(row), str(row.get("deal_ticket", ""))),
-        "BROKER_DEAL", coverage,
+        "BROKER_DEAL", coverage, rejected_rows=rejected["broker_deals"],
     )
-    # A missing/conflicting durable identity can remove the very row that would
-    # explain a no-fill. Its impact is not always localizable, so broker opens
-    # may still prove EXTRA but absence-based MISSED verdicts are suppressed.
-    absence_source_tainted = len(coverage) > dedupe_coverage_start
+    # A row-level identity defect suppresses only the signal whose evidence it
+    # could have removed.  A single unrelated conflict must never globally hide
+    # every deterministic MISSED candidate in the run.
+    for family in ("signals", "intents", "results"):
+        for row in rejected[family]:
+            context = _ctx(row)
+            signal_id = str(row.get("signal_id", ""))
+            if all(context) and signal_id:
+                tainted_signal_keys.add((context, signal_id))
 
     signal_groups = defaultdict(list)
     for row in signal_decisions:
@@ -475,6 +696,17 @@ def compare_signal_to_live(
         if token:
             token_map[(context, token)].add(aid)
 
+    # A conflicting/missing RESULT identity can still be localized through its
+    # attempt even when the rejected row omitted signal_id.
+    for rejected_result in rejected["results"]:
+        context = _ctx(rejected_result)
+        aid = str(rejected_result.get("attempt_id", ""))
+        linked_intent = intents_by_attempt.get((context, aid))
+        if linked_intent is not None:
+            tainted_signal_keys.add((
+                context, str(linked_intent.get("signal_id", "")),
+            ))
+
     results_by_attempt = defaultdict(list)
     for result in results:
         context = _ctx(result)
@@ -518,6 +750,9 @@ def compare_signal_to_live(
 
     def taint_signals_for_broker_rows(rows):
         for broker_row in rows:
+            entry_kind = str(broker_row.get("entry_kind", ""))
+            if entry_kind in {"OUT", "OUT_BY"}:
+                continue
             context = _ctx(broker_row)
             candidates = set()
             for field, mapping in (
@@ -530,12 +765,51 @@ def compare_signal_to_live(
             token = extract_attempt_token(str(broker_row.get("comment", "")))
             if token:
                 candidates.update(token_map.get((context, token), ()))
+            mapped = False
             for aid in candidates:
                 intent = intents_by_attempt.get((context, aid))
                 if intent is not None:
+                    mapped = True
                     tainted_signal_keys.add((
                         context, str(intent.get("signal_id", "")),
                     ))
+            # A malformed broker identity may have lost every durable join ID.
+            # Localize it by frozen context+magic+symbol when those fields remain
+            # usable; do not turn one row into a global absence blackout.
+            if not mapped:
+                broker_magic = _integer(broker_row.get("magic"))
+                broker_symbol = str(broker_row.get("broker_symbol", ""))
+                broker_side = {
+                    "BUY": "long", "SELL": "short",
+                }.get(str(broker_row.get("type_kind", "")))
+                broker_when = _broker_time(broker_row, adjustment)
+                if all(context) and broker_symbol:
+                    for signal_key, rows_for_signal in signal_groups.items():
+                        if signal_key[0] != context:
+                            continue
+                        identity = rows_for_signal[0]
+                        if str(identity.get("broker_symbol", "")) != broker_symbol:
+                            continue
+                        if (broker_magic is not None and
+                                _integer(identity.get("magic")) != broker_magic):
+                            continue
+                        if broker_side is not None and identity.get("side") != broker_side:
+                            continue
+                        signal_times = [
+                            when for when in (
+                                _time(signal_row.get("event_ts"))
+                                for signal_row in rows_for_signal
+                            ) if when is not None
+                        ]
+                        if broker_when is not None and signal_times:
+                            if (broker_when < min(signal_times) - dt.timedelta(
+                                    seconds=JOIN_CLOCK_TOLERANCE_SECONDS) or
+                                    broker_when > max(signal_times) + dt.timedelta(
+                                        seconds=grace)):
+                                continue
+                        tainted_signal_keys.add(signal_key)
+
+    taint_signals_for_broker_rows(rejected["broker_deals"])
 
     for deal in broker_deals:
         context = _ctx(deal)
@@ -544,6 +818,14 @@ def compare_signal_to_live(
         # Only this desk's own entries are parity candidates. Unknown lifecycle
         # kinds under an owned magic are evidence corruption/new broker semantics,
         # not harmless non-entry rows.
+        if deal_magic is None:
+            taint_signals_for_broker_rows([deal])
+            coverage.append(_coverage(
+                "BROKER_DEAL_MAGIC_UNVERIFIED",
+                f"broker deal {deal.get('deal_ticket', '?')} has an unparseable magic",
+                position_id=str(deal.get("position_id", "")),
+            ))
+            continue
         if deal_magic not in OUR_MAGICS:
             continue
         if entry_kind == "INOUT":
@@ -602,19 +884,17 @@ def compare_signal_to_live(
         entry_key = (context, "ORDER", str(order_ticket))
         entry_groups[entry_key].append(deal)
 
-    accepted_by_signal = defaultdict(list)
-    cut_signal_keys = set()
-    matched_attempts = set()
-    for entry_key, entry_rows in sorted(
+    ordered_entries = sorted(
         entry_groups.items(),
         key=lambda item: _broker_time(item[1][0], adjustment) or current,
-    ):
+    )
+    entry_evidence = {}
+    reserved_unique_attempts = set()
+    for entry_key, entry_rows in ordered_entries:
         context = entry_key[0]
         pid = str(entry_rows[0].get("position_id", ""))
         entry_times = [_broker_time(row, adjustment) for row in entry_rows]
         first_entry = min(entry_times)
-        summary = _entry_summary(entry_rows)
-        summary["broker_time"] = first_entry.isoformat()
         strong_candidates = set()
         broker_tokens = set()
         for row in entry_rows:
@@ -632,50 +912,144 @@ def compare_signal_to_live(
         # entry orders legitimately share one position_id; unioning that weak
         # key with an exact order/deal/token would fabricate ambiguity.
         candidates = strong_candidates or set(position_map.get((context, pid), ()))
+        entry_evidence[entry_key] = {
+            "candidates": set(candidates),
+            "broker_tokens": broker_tokens,
+            "first_entry": first_entry,
+        }
+        if len(candidates) == 1:
+            reserved_unique_attempts.add((context, next(iter(candidates))))
 
+    # Allocate unresolved broker opens to candidate intents with a maximum-cardinality
+    # one-to-one matching. This is a capacity proof, not a guessed identity join: every
+    # allocated row remains COVERAGE, while opens beyond available intent capacity are
+    # genuine EXTRA. Unique ID joins are reserved before this graph is built.
+    unresolved_graph = {}
+    unresolved_kind = {}
+    for entry_key, entry_rows in ordered_entries:
+        context = entry_key[0]
+        evidence = entry_evidence[entry_key]
+        candidates = evidence["candidates"]
         if len(candidates) > 1:
-            for candidate in candidates:
+            unresolved_graph[entry_key] = {
+                (context, aid) for aid in candidates
+                if (context, aid) not in reserved_unique_attempts
+            }
+            unresolved_kind[entry_key] = "AMBIGUOUS_ID"
+            continue
+        if candidates:
+            continue
+        first_entry = evidence["first_entry"]
+        entry_magic = _integer(entry_rows[0].get("magic"))
+        entry_symbol = str(entry_rows[0].get("broker_symbol", ""))
+        entry_side = "long" if entry_rows[0].get("type_kind") == "BUY" else "short"
+        plausible = set()
+        for (intent_context, aid), intent in intents_by_attempt.items():
+            candidate_key = (intent_context, aid)
+            if intent_context != context or candidate_key in reserved_unique_attempts:
+                continue
+            if (_integer(intent.get("magic")) == entry_magic and
+                    str(intent.get("broker_symbol", "")) == entry_symbol and
+                    str(intent.get("side", "")) == entry_side and
+                    _plausible_unresolved(
+                        intent, results_by_attempt.get(candidate_key, ()),
+                        first_entry, grace,
+                    )):
+                plausible.add(candidate_key)
+        if plausible:
+            unresolved_graph[entry_key] = plausible
+            unresolved_kind[entry_key] = "PLAUSIBLE"
+
+    intent_to_entry = {}
+    entry_to_intent = {}
+
+    def allocate_unresolved(entry_key, seen):
+        for candidate in sorted(unresolved_graph.get(entry_key, ())):
+            if candidate in seen:
+                continue
+            seen.add(candidate)
+            prior_entry = intent_to_entry.get(candidate)
+            if prior_entry is None or allocate_unresolved(prior_entry, seen):
+                intent_to_entry[candidate] = entry_key
+                entry_to_intent[entry_key] = candidate
+                return True
+        return False
+
+    for entry_key, _entry_rows in ordered_entries:
+        if entry_key in unresolved_graph:
+            allocate_unresolved(entry_key, set())
+
+    accepted_by_signal = defaultdict(list)
+    cut_signal_keys = set()
+    matched_attempts = set(reserved_unique_attempts)
+    for entry_key, entry_rows in ordered_entries:
+        context = entry_key[0]
+        pid = str(entry_rows[0].get("position_id", ""))
+        evidence = entry_evidence[entry_key]
+        first_entry = evidence["first_entry"]
+        summary = _entry_summary(entry_rows)
+        summary["broker_time"] = first_entry.isoformat()
+        candidates = evidence["candidates"]
+        broker_tokens = evidence["broker_tokens"]
+
+        unresolved = len(candidates) > 1 or (
+            not candidates and entry_key in unresolved_graph
+        )
+        if unresolved:
+            candidate_keys = unresolved_graph.get(entry_key, set())
+            all_candidate_ids = (
+                set(candidates) if len(candidates) > 1 else
+                {aid for candidate_context, aid in candidate_keys
+                 if candidate_context == context}
+            )
+            for candidate in all_candidate_ids:
                 candidate_intent = intents_by_attempt.get((context, candidate))
                 if candidate_intent is not None:
                     tainted_signal_keys.add((
                         context, str(candidate_intent.get("signal_id", "")),
                     ))
-            coverage.append(_coverage(
-                "AMBIGUOUS_SIGNAL_FILL_JOIN",
-                f"broker position {pid} matches multiple attempts {sorted(candidates)}",
-                position_id=pid,
-            ))
-            continue
-        if not candidates:
-            plausible = []
-            entry_magic = _integer(entry_rows[0].get("magic"))
-            entry_symbol = str(entry_rows[0].get("broker_symbol", ""))
-            entry_side = "long" if entry_rows[0].get("type_kind") == "BUY" else "short"
-            for (intent_context, aid), intent in intents_by_attempt.items():
-                if intent_context != context or (context, aid) in matched_attempts:
-                    continue
-                if (_integer(intent.get("magic")) == entry_magic and
-                        str(intent.get("broker_symbol", "")) == entry_symbol and
-                        str(intent.get("side", "")) == entry_side and
-                        _plausible_unresolved(
-                            intent, results_by_attempt.get((context, aid), ()),
-                            first_entry, grace,
-                        )):
-                    plausible.append(aid)
-            if plausible:
-                for candidate in plausible:
-                    candidate_intent = intents_by_attempt.get((context, candidate))
-                    if candidate_intent is not None:
-                        tainted_signal_keys.add((
-                            context, str(candidate_intent.get("signal_id", "")),
-                        ))
+            allocated = entry_to_intent.get(entry_key)
+            if allocated is not None:
+                matched_attempts.add(allocated)
+                allocated_aid = allocated[1]
+                if unresolved_kind.get(entry_key) == "AMBIGUOUS_ID":
+                    code = "AMBIGUOUS_SIGNAL_FILL_JOIN"
+                    message = (
+                        f"broker position {pid} matches multiple attempts "
+                        f"{sorted(all_candidate_ids)}; capacity allocated to {allocated_aid}"
+                    )
+                else:
+                    code = "IDENTITY_COMPATIBLE_FILL_UNRESOLVED"
+                    message = (
+                        f"broker position {pid} lacks an ID/token join but could be attempt(s) "
+                        f"{sorted(all_candidate_ids)}; capacity allocated to {allocated_aid}"
+                    )
                 coverage.append(_coverage(
-                    "IDENTITY_COMPATIBLE_FILL_UNRESOLVED",
-                    f"broker position {pid} lacks an ID/token join but could be attempt(s) "
-                    f"{sorted(plausible)}",
-                    position_id=pid,
+                    code, message, position_id=pid, allocated_attempt_id=allocated_aid,
                 ))
             elif coverage_complete:
+                module = MAGIC_MODULE.get(summary["magic"], "UNKNOWN")
+                extras.append(_finding(
+                    "EXTRA", "LIVE_OPEN_EXCEEDS_UNRESOLVED_INTENT_CAPACITY",
+                    "live broker entries exceed the one-open capacity of every compatible "
+                    "unresolved intent",
+                    priority="HIGH", module=module, magic=summary["magic"],
+                    live_roster_state=("CUT" if module in CUT_MODULES else "NOT_CUT"),
+                    symbol=summary["symbol"], bar_dt="UNKNOWN",
+                    broker_time=summary["broker_time"], position_id=pid,
+                    deal_ticket=summary["deal_ticket"], deal_tickets=summary["deal_tickets"],
+                    signal_id="", attempt_id="",
+                ))
+            else:
+                coverage.append(_coverage(
+                    "UNMATCHED_BROKER_ENTRY_UNVERIFIED",
+                    f"broker position {pid} is unresolved while source coverage is incomplete",
+                    position_id=pid,
+                ))
+            continue
+
+        if not candidates:
+            if coverage_complete:
                 module = MAGIC_MODULE.get(summary["magic"], "UNKNOWN")
                 code = (
                     "BROKER_TOKEN_WITHOUT_MODEL_SIGNAL"
@@ -816,7 +1190,7 @@ def compare_signal_to_live(
     # Source-family completeness, not unrelated row-level coverage, controls
     # whether absence can be judged. A malformed USDJPY deal must not suppress
     # a deterministic terminal GBPJPY failure; both findings should be shown.
-    absence_allowed = coverage_complete and not absence_source_tainted
+    absence_allowed = coverage_complete
     absence_suppressed = False
     for signal_key, rows in sorted(signal_groups.items(), key=lambda item: item[0][1]):
         if signal_key in satisfied or signal_key in cut_signal_keys:
@@ -939,12 +1313,45 @@ def compare_signal_to_live(
                     reason_detail="retry remained unresolved beyond grace", **common,
                 ))
         elif head_code in EXPLAINED_DISPOSITIONS:
-            explained.append(_finding(
-                "EXPLAINED", "LEGITIMATE_MODEL_SKIP",
-                "recorded known-good engine rule explains why no broker entry exists",
-                disposition=head_code,
-                reason_detail=str(lifecycle_head.get("reason_detail", "")), **common,
-            ))
+            certification = None
+            if head_code == "SKIP_MIN_LOT":
+                certification = _certify_min_lot(
+                    lifecycle_head.get("reason_detail", ""),
+                    intents_by_signal.get(signal_key, ()),
+                )
+            elif head_code == "SKIP_EXISTING":
+                certification = _certify_existing(
+                    lifecycle_head, broker_deals, adjustment,
+                )
+            elif head_code == "SKIP_ONE_PER_DAY":
+                certification = _certify_one_per_day(
+                    lifecycle_head, broker_deals, adjustment,
+                )
+            elif head_code == "SKIP_STALE":
+                certification = _certify_stale(lifecycle_head, dedupe_watermarks)
+            elif head_code == "DRY_RUN_NO_SEND":
+                certification = (False, (
+                    "DRY_RUN_DISPOSITION_IN_DEMO_CONTEXT",
+                    "DRY_RUN_NO_SEND cannot certify a no-fill inside a DEMO parity ledger",
+                ))
+
+            if certification is not None and not certification[0]:
+                evidence_code, evidence_detail = certification[1]
+                coverage.append(_coverage(
+                    evidence_code, evidence_detail, disposition=head_code,
+                    reason_detail=str(lifecycle_head.get("reason_detail", "")), **common,
+                ))
+            else:
+                evidence_code = certification[1][0] if certification is not None else ""
+                evidence_detail = certification[1][1] if certification is not None else ""
+                explained.append(_finding(
+                    "EXPLAINED", "LEGITIMATE_MODEL_SKIP",
+                    "recorded engine rule plus required independent/recorded evidence explains "
+                    "why no broker entry exists",
+                    disposition=head_code,
+                    reason_detail=str(lifecycle_head.get("reason_detail", "")),
+                    evidence_code=evidence_code, evidence_detail=evidence_detail, **common,
+                ))
         else:
             coverage.append(_coverage(
                 "SIGNAL_LIFECYCLE_HEAD_UNVERIFIED",

@@ -61,6 +61,14 @@ action. It never closes, resizes, retries, throttles, or cuts a position.
 
 The ledger uses schema v2 and requires a fresh directory; there is no in-place migration.
 
+Monthly rotation is optional and default-off. With `--shadow-ledger-rotate-monthly`, the seven
+engine-written time-series journals are stored under
+`<ledger>/<journal-stem>/<YYYY>/<MM>.csv`, bucketed by `event_ts` in UTC; every month keeps the
+same atomic `.events` append contract. A root-level atomic registry records PENDING/COMMITTED
+buckets so deleting an entire old month or family cannot look like an empty clean history.
+Activation, liveness, contexts, and other singleton receipts remain at their fixed root paths.
+Readers merge any legacy flat rows and open only rotated months intersecting the requested window.
+
 Each CSV journal consists of:
 
 - a durable main CSV header/legacy-row file; and
@@ -196,6 +204,12 @@ Proposed demo launch for review:
 
 ```powershell
 python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger_v2
+```
+
+Optional monthly storage (same observer behavior, different journal layout):
+
+```powershell
+python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger_v2 --shadow-ledger-rotate-monthly
 ```
 
 Proposed read-only collection/report command:

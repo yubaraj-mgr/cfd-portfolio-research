@@ -16,6 +16,8 @@ The alerter reads:
 - `order_intents.csv` for the frozen signal/attempt identity used before send;
 - `order_results.csv` for broker order/deal/position identifiers; and
 - MT5 `history_deals_get` plus `positions_get`, restricted to this desk's magics, for broker truth.
+- the atomic demo `logs/last_acted.json` watermark, fingerprinted before and after the collector's
+  source cut, solely to corroborate `SKIP_STALE`.
 
 It joins a signal to a broker open using durable broker identifiers and the ledger's attempt token, then checks the recorded module/magic, symbol, side, and bar identity. The bar label is preserved exactly as the broker/server-time candle recorded it; the tool does not pretend that this timezone-naive identity is UTC. It does not recreate strategy logic or infer a signal from price data. The default grace window is 300 seconds so an order still in flight is `PENDING`, not prematurely called missed.
 
@@ -23,7 +25,15 @@ It joins a signal to a broker open using durable broker identifiers and the ledg
 
 - **EXTRA**: the broker has an owned opening trade with no corresponding recorded model signal. This is always a high-priority finding. Duplicate opens for one signal also count as EXTRA.
 - **MISSED**: a recorded model signal has no broker open after the grace window and its final recorded disposition gives no approved reason. Only unexplained misses alert.
-- **EXPLAINED**: no broker open was expected for a recorded, known-good reason, such as below-minimum lot, market closed or `can_open=False`, stale-bar dedupe, or an overlap/exposure rule. These appear in the report but do not alert as MISSED.
+- **EXPLAINED**: no broker open was expected for a recorded, known-good reason. The alerter does
+  not trust the disposition label alone. Schema v2 can validate the internal arithmetic embedded
+  in `SKIP_MIN_LOT`, but it does not independently freeze the broker minimum and pre-skip sizing
+  inputs, so MIN_LOT remains coverage-incomplete rather than EXPLAINED. `SKIP_EXISTING` needs an
+  independently reconstructed open broker lifecycle;
+  `SKIP_ONE_PER_DAY` needs an earlier same-day broker entry; and `SKIP_STALE` needs the actual
+  persisted `(symbol, timeframe)` watermark plus a consistent bar comparison. Missing or
+  contradictory proof is coverage-incomplete, never a silent pass. Market/feed holds remain
+  visible explained decisions. These appear in the report but do not alert as MISSED.
 - **PENDING**: the grace window has not expired. At the 21:45 boundary, a very recent signal may remain pending until the next run.
 - **COVERAGE FAILURE**: a source is missing, stale, ambiguous, inconsistent, non-DEMO, or the MT5 read fails. The tool refuses to declare parity clean.
 
@@ -63,6 +73,18 @@ python tools/shadow_parity_alert.py --telegram
 ```
 
 The default input is the canonical active observer directory, `logs/shadow_ledger_v2`.
+
+Monthly journal rotation is optional and remains off by default. To enable it for the observer:
+
+```powershell
+python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger_v2 --shadow-ledger-rotate-monthly
+```
+
+The seven engine-written time-series families then use
+`<ledger>/<journal-stem>/<YYYY>/<MM>.csv` with each month's atomic `.events` sidecars. Activation,
+liveness, context, and other singleton receipts stay at the ledger root. The collector merges
+legacy flat journals with rotated buckets and opens only months intersecting the reconciliation
+window. A durable bucket registry makes deletion of a previously created month a coverage failure.
 
 The default reports are:
 

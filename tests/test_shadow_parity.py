@@ -122,11 +122,12 @@ def _deal(ticket="601", *, token="tok1", seconds=3, order="501", position="p1",
 
 
 def _compare(signals=(), intents=(), results=(), deals=(), *, seconds=600,
-             complete=True, errors=()):
+             complete=True, errors=(), watermarks=None):
     return compare_signal_to_live(
         signals, intents, results, deals,
         activation_ts=_iso(-7200), now=T0 + dt.timedelta(seconds=seconds),
         grace_seconds=300, coverage_complete=complete, coverage_errors=errors,
+        dedupe_watermarks=watermarks,
     )
 
 
@@ -176,30 +177,37 @@ def test_restart_reseed_cannot_erase_terminal_fill_without_broker_deal():
     assert report["explained"] == []
 
 
-def test_later_stale_dedupe_preserves_prior_legitimate_min_lot_skip():
+def test_later_stale_dedupe_preserves_prior_unverified_min_lot_evidence():
+    reason = ("computed lot 0.005000 below broker min 0.01 "
+              "(risk_money=10.00, risk_per_lot=2000.000000)")
     report = _compare([
         _signal(),
-        _signal("SKIP_MIN_LOT", seconds=4, reason="below broker minimum"),
+        _signal("SKIP_MIN_LOT", seconds=4, reason=reason),
         _signal("EMITTED", seconds=60),
         _signal("SKIP_STALE", seconds=61, reason="bar already acted"),
     ])
 
-    assert report["status"] == "CLEAN"
+    assert report["status"] == "COVERAGE_INCOMPLETE"
     assert report["missed"] == []
-    assert report["explained"][0]["disposition"] == "SKIP_MIN_LOT"
+    assert report["explained"] == []
+    assert report["coverage"][-1]["code"] == (
+        "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED"
+    )
 
 
 def test_fresh_reemission_cannot_reopen_prior_terminal_legitimate_skip():
+    reason = ("computed lot 0.005000 below broker min 0.01 "
+              "(risk_money=10.00, risk_per_lot=2000.000000)")
     report = _compare([
         _signal(),
-        _signal("SKIP_MIN_LOT", seconds=4, reason="below broker minimum"),
+        _signal("SKIP_MIN_LOT", seconds=4, reason=reason),
         _signal("EMITTED", seconds=590),
     ], seconds=600)
 
-    assert report["status"] == "CLEAN"
+    assert report["status"] == "COVERAGE_INCOMPLETE"
     assert report["pending"] == []
     assert report["missed"] == []
-    assert report["explained"][0]["disposition"] == "SKIP_MIN_LOT"
+    assert report["explained"] == []
 
 
 def test_new_operational_failure_overrides_prior_terminal_legitimate_skip():
@@ -252,10 +260,7 @@ def test_unexplained_missed_signal_alerts():
     assert report["missed"][0]["disposition"] == "SKIP_INVALID_SIZE"
 
 
-@pytest.mark.parametrize("disposition", [
-    "SKIP_MIN_LOT", "HOLD_CLOSED", "SKIP_STALE", "SKIP_EXISTING",
-    "SKIP_ONE_PER_DAY", "HOLD_STALE_FEED",
-])
+@pytest.mark.parametrize("disposition", ["HOLD_CLOSED", "HOLD_STALE_FEED"])
 def test_known_good_skip_is_explained_and_filtered(disposition):
     report = _compare([
         _signal(), _signal(disposition, seconds=2, reason="recorded safety rule"),
@@ -264,6 +269,93 @@ def test_known_good_skip_is_explained_and_filtered(disposition):
     assert report["status"] == "CLEAN"
     assert report["missed"] == []
     assert report["explained"][0]["disposition"] == disposition
+
+
+def test_min_lot_requires_consistent_recorded_economics():
+    bare = _compare([
+        _signal(), _signal("SKIP_MIN_LOT", seconds=2, reason="below broker minimum"),
+    ])
+    assert bare["status"] == "COVERAGE_INCOMPLETE"
+    assert bare["explained"] == []
+    assert bare["coverage"][-1]["code"] == "SKIP_MIN_LOT_ECONOMICS_MISSING"
+
+    reason = ("computed lot 0.005000 below broker min 0.01 "
+              "(risk_money=10.00, risk_per_lot=2000.000000)")
+    internally_consistent = _compare([
+        _signal(), _signal("SKIP_MIN_LOT", seconds=2, reason=reason),
+    ])
+    assert internally_consistent["status"] == "COVERAGE_INCOMPLETE"
+    assert internally_consistent["explained"] == []
+    assert internally_consistent["coverage"][-1]["code"] == (
+        "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED"
+    )
+
+
+def test_existing_and_one_per_day_require_broker_history_corroboration():
+    existing = _compare([
+        _signal(), _signal("SKIP_EXISTING", seconds=2, reason="existing position"),
+    ], deals=[_deal("701", token="", seconds=-8000, order="801", position="old-pos")])
+    assert existing["status"] == "CLEAN"
+    assert existing["explained"][0]["evidence_code"] == (
+        "SKIP_EXISTING_BROKER_CORROBORATED"
+    )
+
+    closed = _compare([
+        _signal(), _signal("SKIP_EXISTING", seconds=2, reason="existing position"),
+    ], deals=[
+        _deal("703", token="", seconds=-8000, order="803", position="closed-pos"),
+        _deal(
+            "704", token="", seconds=-100, order="804", position="closed-pos",
+            entry="OUT", side="SELL", magic=0,
+        ),
+    ])
+    assert closed["status"] == "COVERAGE_INCOMPLETE"
+    assert closed["explained"] == []
+    assert closed["coverage"][-1]["code"] == (
+        "SKIP_EXISTING_BROKER_EVIDENCE_MISSING"
+    )
+
+    one_day = _compare([
+        _signal(), _signal("SKIP_ONE_PER_DAY", seconds=2, reason="already entered"),
+    ], deals=[_deal("702", token="", seconds=-8000, order="802", position="day-pos")])
+    assert one_day["status"] == "CLEAN"
+    assert one_day["explained"][0]["evidence_code"] == (
+        "SKIP_ONE_PER_DAY_BROKER_CORROBORATED"
+    )
+
+    unproved = _compare([
+        _signal(), _signal("SKIP_EXISTING", seconds=2, reason="existing position"),
+    ])
+    assert unproved["status"] == "COVERAGE_INCOMPLETE"
+    assert unproved["coverage"][-1]["code"] == (
+        "SKIP_EXISTING_BROKER_EVIDENCE_MISSING"
+    )
+
+
+def test_stale_skip_requires_reason_and_actual_symbol_tf_watermark():
+    bar = _iso(-3600)
+    reason = f"bar {bar} <= {bar}"
+    proven = _compare([
+        _signal(), _signal("SKIP_STALE", seconds=2, reason=reason),
+    ], watermarks={"GBPJPY.a|H1": bar})
+    assert proven["status"] == "CLEAN"
+    assert proven["explained"][0]["evidence_code"] == (
+        "SKIP_STALE_WATERMARK_CORROBORATED"
+    )
+
+    unproved = _compare([
+        _signal(), _signal("SKIP_STALE", seconds=2, reason=reason),
+    ], watermarks={"GBPJPY.a|M15": bar})
+    assert unproved["status"] == "COVERAGE_INCOMPLETE"
+    assert unproved["coverage"][-1]["code"] == "SKIP_STALE_WATERMARK_UNVERIFIED"
+
+    claimed_later = _iso(0)
+    contradicted = _compare([
+        _signal(),
+        _signal("SKIP_STALE", seconds=2, reason=f"bar {bar} <= {claimed_later}"),
+    ], watermarks={"GBPJPY.a|H1": bar})
+    assert contradicted["status"] == "COVERAGE_INCOMPLETE"
+    assert contradicted["explained"] == []
 
 
 @pytest.mark.parametrize("disposition", [
@@ -403,16 +495,18 @@ def test_recent_filled_disposition_waits_for_broker_history_grace():
     assert report["pending"][0]["code"] == "SIGNAL_DISPOSITION_GRACE_PENDING"
 
 
-def test_recent_known_good_skip_is_explained_without_pending_noise():
+def test_recent_min_lot_skip_is_unverified_without_pending_noise():
+    reason = ("computed lot 0.005000 below broker min 0.01 "
+              "(risk_money=10.00, risk_per_lot=2000.000000)")
     report = _compare([
         _signal(),
-        _signal("SKIP_MIN_LOT", seconds=590, reason="below broker minimum"),
+        _signal("SKIP_MIN_LOT", seconds=590, reason=reason),
     ], seconds=600)
 
-    assert report["status"] == "CLEAN"
+    assert report["status"] == "COVERAGE_INCOMPLETE"
     assert report["pending"] == []
     assert report["missed"] == []
-    assert report["explained"][0]["disposition"] == "SKIP_MIN_LOT"
+    assert report["explained"] == []
 
 
 def test_newest_emission_cannot_be_masked_by_an_older_recoverable_hold():
@@ -494,7 +588,10 @@ def test_unrelated_coverage_cannot_suppress_deterministic_extra():
 def test_unrelated_coverage_cannot_suppress_terminal_missed_signal():
     report = _compare(
         [_signal(), _signal("SKIP_INVALID_SIZE", seconds=2, reason="bad tick value")],
-        deals=[_deal("600", entry="UNKNOWN", token="", order="500", position="p0")],
+        deals=[_deal(
+            "600", entry="UNKNOWN", token="", order="500", position="p0",
+            magic=990001, symbol="AUDJPY.a",
+        )],
     )
 
     assert report["status"] == "FINDINGS_AND_COVERAGE_INCOMPLETE"
@@ -636,6 +733,143 @@ def test_malformed_joinable_broker_entry_taints_only_its_signal_absence():
     assert report["missed"] == []
     assert any(item["code"] == "BROKER_ENTRY_FIELDS_UNVERIFIED"
                for item in report["coverage"])
+
+
+def test_unparseable_broker_magic_is_coverage_not_a_silent_foreign_drop():
+    report = _compare(deals=[_deal(token="", magic="not-an-integer")])
+
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["extra"] == []
+    assert any(item["code"] == "BROKER_DEAL_MAGIC_UNVERIFIED"
+               for item in report["coverage"])
+
+
+def test_one_unresolved_intent_can_demote_only_one_unmatched_broker_open():
+    report = _compare(
+        [_signal()], [_intent(token="")], [],
+        [
+            _deal("701", token="", seconds=2, order="901", position="p9"),
+            _deal("702", token="", seconds=3, order="902", position="p10"),
+        ],
+    )
+
+    assert sum(item["code"] == "IDENTITY_COMPATIBLE_FILL_UNRESOLVED"
+               for item in report["coverage"]) == 1
+    assert [item["code"] for item in report["extra"]] == [
+        "LIVE_OPEN_EXCEEDS_UNRESOLVED_INTENT_CAPACITY"
+    ]
+
+
+def test_unresolved_capacity_uses_maximum_one_to_one_allocation():
+    intents = [
+        _intent("a1", token="", seconds=1),
+        _intent("a2", token="", seconds=1.5),
+    ]
+    deals = [
+        _deal("711", token="", seconds=2, order="911", position="p11"),
+        _deal("712", token="", seconds=3, order="912", position="p12"),
+        _deal("713", token="", seconds=4, order="913", position="p13"),
+    ]
+    report = _compare([_signal()], intents, [], deals)
+
+    assert sum(item["code"] == "IDENTITY_COMPATIBLE_FILL_UNRESOLVED"
+               for item in report["coverage"]) == 2
+    assert [item["code"] for item in report["extra"]] == [
+        "LIVE_OPEN_EXCEEDS_UNRESOLVED_INTENT_CAPACITY"
+    ]
+
+
+def test_ambiguous_position_fallback_cannot_hide_opens_beyond_intent_capacity():
+    intents = [_intent("a1", token=""), _intent("a2", token="", seconds=1.5)]
+    results = [
+        _result("a1", token="", order="", deal="", position="shared"),
+        _result("a2", token="", seconds=2.5, order="", deal="", position="shared"),
+    ]
+    deals = [
+        _deal("721", token="", seconds=3, order="921", position="shared"),
+        _deal("722", token="", seconds=4, order="922", position="shared"),
+        _deal("723", token="", seconds=5, order="923", position="shared"),
+    ]
+    report = _compare([_signal()], intents, results, deals)
+
+    assert sum(item["code"] == "AMBIGUOUS_SIGNAL_FILL_JOIN"
+               for item in report["coverage"]) == 2
+    assert [item["code"] for item in report["extra"]] == [
+        "LIVE_OPEN_EXCEEDS_UNRESOLVED_INTENT_CAPACITY"
+    ]
+
+
+def test_unrelated_dedupe_conflict_taints_only_its_own_signal():
+    other = _signal("SKIP_MIN_LOT", seconds=10, signal_id="signal-2", reason="first")
+    other_conflict = dict(other)
+    other_conflict["reason_detail"] = "conflicting payload"
+    report = _compare([
+        _signal(),
+        _signal("SKIP_INVALID_SIZE", seconds=2, reason="bad economics"),
+        other,
+        other_conflict,
+    ])
+
+    assert report["status"] == "FINDINGS_AND_COVERAGE_INCOMPLETE"
+    assert [item["signal_id"] for item in report["missed"]] == ["signal-1"]
+    assert any(item["code"] == "SIGNAL_EVENT_IDENTITY_CONFLICT"
+               for item in report["coverage"])
+
+
+def test_rejected_result_identity_localizes_through_attempt_to_intent():
+    result = _result("a2", token="tok2", disposition="DONE")
+    result["signal_id"] = ""
+    conflict = dict(result)
+    conflict["disposition"] = "REJECTED"
+    report = _compare(
+        [
+            _signal(),
+            _signal("SKIP_INVALID_SIZE", seconds=2, reason="bad economics"),
+            _signal(signal_id="signal-2", seconds=10),
+        ],
+        [_intent("a2", signal_id="signal-2", token="tok2", seconds=11)],
+        [result, conflict],
+    )
+
+    assert report["status"] == "FINDINGS_AND_COVERAGE_INCOMPLETE"
+    assert [item["signal_id"] for item in report["missed"]] == ["signal-1"]
+    assert any(item["code"] == "RESULT_IDENTITY_CONFLICT"
+               for item in report["coverage"])
+
+
+def test_cut_module_live_open_is_always_a_high_priority_extra():
+    report = _compare(
+        [_signal(), _signal("FILLED", seconds=4, attempt="a1", token="tok1")],
+        [_intent(cut=True)], [_result()], [_deal()],
+    )
+
+    assert report["status"] == "FINDINGS"
+    assert report["extra"][0]["code"] == "CUT_MODULE_LIVE_OPEN"
+    assert report["extra"][0]["priority"] == "HIGH"
+
+
+def test_incomplete_sources_with_data_demote_extra_and_suppress_signal_absence():
+    unmatched = _compare(deals=[_deal(token="")], complete=False)
+    assert unmatched["extra"] == []
+    assert any(item["code"] == "UNMATCHED_BROKER_ENTRY_UNVERIFIED"
+               for item in unmatched["coverage"])
+
+    absent = _compare([
+        _signal(), _signal("SKIP_INVALID_SIZE", seconds=2, reason="bad economics"),
+    ], complete=False)
+    assert absent["missed"] == []
+    assert any(item["code"] == "SIGNAL_ABSENCE_SUPPRESSED"
+               for item in absent["coverage"])
+
+
+def test_dry_run_disposition_can_never_explain_a_demo_signal():
+    report = _compare([
+        _signal(), _signal("DRY_RUN_NO_SEND", seconds=2, reason="dry-run never sends"),
+    ])
+
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["explained"] == []
+    assert report["coverage"][-1]["code"] == "DRY_RUN_DISPOSITION_IN_DEMO_CONTEXT"
 
 
 def test_telegram_contract_and_chunk_limit():
