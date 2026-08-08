@@ -86,6 +86,14 @@ def test_source_receipt_ignores_outputs_but_changes_with_runtime_source(
     runtime.write_text("VERSION = 2\n", encoding="utf-8")
     assert sj.source_commit(root) != before
 
+    parity_tool = root / "tools" / "shadow_parity_alert.py"
+    parity_tool.parent.mkdir(parents=True)
+    parity_tool.write_text("VERSION = 1\n", encoding="utf-8")
+    with_parity_tool = sj.source_commit(root)
+    assert with_parity_tool != before
+    parity_tool.write_text("VERSION = 2\n", encoding="utf-8")
+    assert sj.source_commit(root) != with_parity_tool
+
 
 def test_from_client_rejects_unknown_source_provenance(tmp_path, monkeypatch):
     client = SimpleNamespace(mt5=SimpleNamespace(account_info=lambda: SimpleNamespace(
@@ -145,6 +153,296 @@ def test_append_uses_one_event_segments_without_history_read_or_main_rewrite(
 
     restarted = sj.AtomicCsvFile(path, TEST_FIELDS)
     assert len(restarted.read()) == 200
+
+
+def test_monthly_rotation_buckets_by_utc_and_keeps_receipts_at_root(tmp_path):
+    observer = sj.ShadowLedgerObserver(
+        tmp_path, _context(), monthly_rotation=True,
+    )
+    first = _row("jan", "one", "2026-01-31T23:59:59.999Z")
+    second = _row("feb", "two", "2026-02-01T00:00:00.000+00:00")
+    offset = _row("offset", "utc-january", "2026-02-01T00:30:00+01:00")
+    observer.signals.append_unique({
+        **{field: "" for field in sj.SIGNAL_FIELDS}, **first,
+    })
+    observer.signals.append_unique({
+        **{field: "" for field in sj.SIGNAL_FIELDS}, **second,
+    })
+    observer.signals.append_unique({
+        **{field: "" for field in sj.SIGNAL_FIELDS}, **offset,
+    })
+
+    family = sj.rotated_journal_dir(tmp_path / "signal_decisions.csv")
+    january = family / "2026" / "01.csv"
+    february = family / "2026" / "02.csv"
+    assert january.is_file() and february.is_file()
+    assert january.read_text(encoding="utf-8").splitlines() == [
+        ",".join(sj.SIGNAL_FIELDS)
+    ]
+    assert len(list(sj.event_segment_dir(january).glob("*.csv"))) == 2
+    assert len(list(sj.event_segment_dir(february).glob("*.csv"))) == 1
+    assert not (tmp_path / "signal_decisions.csv").exists()
+    assert (tmp_path / sj.ACTIVATION_FILENAME).is_file()
+    assert (tmp_path / sj.LIVENESS_FILENAME).is_file()
+    assert (tmp_path / sj.ROTATION_FILENAME).is_file()
+    assert (tmp_path / "current_context.json").is_file()
+    assert (tmp_path / "contexts" / "instance-a.json").is_file()
+    assert {row["event_id"] for row in observer.signals.read()} == {
+        "jan", "feb", "offset",
+    }
+    for name in (
+            "signal_decisions", "order_intents", "order_results", "close_intents",
+            "close_results", "open_position_snapshots", "coverage_errors"):
+        buckets = list((tmp_path / name).glob("*/*.csv"))
+        assert buckets, f"missing durable monthly header for {name}"
+        assert all(sj.event_segment_dir(bucket).is_dir() for bucket in buckets)
+
+
+def test_monthly_reader_merges_legacy_and_reads_only_window_months(tmp_path):
+    path = tmp_path / "signal_decisions.csv"
+    legacy = sj.AtomicCsvFile(path, TEST_FIELDS)
+    legacy.append_unique(_row("legacy", "old", "2025-12-15T00:00:00Z"))
+    monthly = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-01-01T00:00:00Z",
+    )
+    monthly.ensure()
+    monthly.append_unique(_row("current", "good", "2026-01-10T00:00:00Z"))
+
+    # A corrupt bucket outside the requested window must not be opened.
+    monthly.append_unique(_row("older", "outside", "2024-01-10T00:00:00Z"))
+    bad = sj.rotated_journal_dir(path) / "2024" / "01.csv"
+    bad.write_text("wrong,header\n", encoding="utf-8")
+
+    rows = sj.read_csv_records(
+        path, TEST_FIELDS,
+        window_start="2025-12-01T00:00:00Z",
+        window_end="2026-01-31T23:59:59Z",
+    )
+    assert [row["event_id"] for row in rows] == ["legacy", "current"]
+    with pytest.raises(sj.JournalError, match="schema mismatch"):
+        sj.read_csv_records(path, TEST_FIELDS)
+
+
+def test_monthly_rotation_rejects_wrong_bucket_and_cross_month_duplicate(tmp_path):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-01-01T00:00:00Z",
+    )
+    journal.ensure()
+    assert journal.append_unique(_row("same", "value", "2026-01-31T23:59:59Z"))
+    # event_ts is ignored for an idempotent retry, even across UTC month rollover.
+    assert not journal.append_unique(
+        _row("same", "value", "2026-02-01T00:00:00Z"),
+        ignore_on_duplicate=("event_ts",),
+    )
+    assert not (sj.rotated_journal_dir(path) / "2026" / "02.csv").exists()
+
+    january = sj.rotated_journal_dir(path) / "2026" / "01.csv"
+    segment = next(sj.event_segment_dir(january).glob("*.csv"))
+    text = segment.read_text(encoding="utf-8").replace(
+        "2026-01-31T23:59:59Z", "2026-02-01T00:00:00Z",
+    )
+    segment.write_text(text, encoding="utf-8")
+    with pytest.raises(sj.JournalError, match="wrong month"):
+        journal.read()
+
+
+def test_monthly_append_reuses_bucket_index_without_history_rescan(tmp_path, monkeypatch):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+
+    def forbidden_read(_self):
+        raise AssertionError("monthly append rescanned existing event history")
+
+    monkeypatch.setattr(sj.AtomicCsvFile, "read", forbidden_read)
+    for index in range(200):
+        assert journal.append_unique(_row(
+            f"event-{index}", str(index), f"2026-08-02T00:{index % 60:02d}:00Z",
+        ))
+
+
+def test_monthly_append_failure_latches_without_family_rescan(tmp_path, monkeypatch):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    august = sj.rotated_journal_dir(path) / "2026" / "08.csv"
+    bucket = journal._writers[august]
+    append_calls = 0
+
+    def failed_append(*_args, **_kwargs):
+        nonlocal append_calls
+        append_calls += 1
+        raise sj.JournalError("simulated write failure")
+
+    def forbidden_family_read(*_args, **_kwargs):
+        raise AssertionError("degraded writer rescanned the journal family")
+
+    monkeypatch.setattr(bucket, "append_unique", failed_append)
+    monkeypatch.setattr(sj, "read_csv_records", forbidden_family_read)
+
+    with pytest.raises(sj.JournalError, match="simulated write failure"):
+        journal.append_unique(_row("first-failure", "one", "2026-08-02T00:00:00Z"))
+    with pytest.raises(sj.JournalError, match="disabled after prior coverage failure"):
+        journal.append_unique(_row("later-event", "two", "2026-08-02T01:00:00Z"))
+
+    assert append_calls == 1
+
+
+def test_monthly_append_failure_latch_requires_validating_restart(tmp_path, monkeypatch):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    august = sj.rotated_journal_dir(path) / "2026" / "08.csv"
+    bucket = journal._writers[august]
+    real_append = bucket.append_unique
+
+    def failed_append(*_args, **_kwargs):
+        raise sj.JournalError("transient write failure")
+
+    monkeypatch.setattr(bucket, "append_unique", failed_append)
+    with pytest.raises(sj.JournalError, match="transient write failure"):
+        journal.append_unique(_row("failed", "one", "2026-08-02T00:00:00Z"))
+
+    # Even if the disk appears writable again, this epoch cannot prove whether
+    # the failed append committed.  It must stay degraded rather than false-clean.
+    monkeypatch.setattr(bucket, "append_unique", real_append)
+    with pytest.raises(sj.JournalError, match="disabled after prior coverage failure"):
+        journal.append_unique(_row("same-epoch", "two", "2026-08-02T01:00:00Z"))
+
+    restarted = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    restarted.ensure()
+    assert restarted.append_unique(
+        _row("after-validation", "three", "2026-08-02T02:00:00Z")
+    )
+
+
+def test_registry_detects_deleted_whole_month_outside_requested_window(tmp_path):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-01-01T00:00:00Z",
+    )
+    journal.ensure()
+    journal.append_unique(_row("jan", "one", "2026-01-15T00:00:00Z"))
+    journal.append_unique(_row("feb", "two", "2026-02-15T00:00:00Z"))
+    january = sj.rotated_journal_dir(path) / "2026" / "01.csv"
+    january.unlink()
+    shutil.rmtree(sj.event_segment_dir(january))
+
+    with pytest.raises(sj.JournalError, match="registered rotated journal bucket is missing"):
+        sj.read_csv_records(
+            path, TEST_FIELDS,
+            window_start="2026-02-01T00:00:00Z",
+            window_end="2026-02-28T23:59:59Z",
+        )
+
+
+def test_registry_detects_deleted_whole_family(tmp_path):
+    observer = sj.ShadowLedgerObserver(
+        tmp_path, _context(), monthly_rotation=True,
+    )
+    shutil.rmtree(sj.rotated_journal_dir(observer.signals.path))
+
+    with pytest.raises(sj.JournalError, match="registered rotated journal family is missing"):
+        sj.read_csv_records(observer.signals.path, sj.SIGNAL_FIELDS)
+
+
+def test_live_writer_never_recreates_a_deleted_committed_bucket(tmp_path):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    journal.append_unique(_row("first", "durable", "2026-08-02T00:00:00Z"))
+    august = sj.rotated_journal_dir(path) / "2026" / "08.csv"
+    august.unlink()
+    shutil.rmtree(sj.event_segment_dir(august))
+
+    with pytest.raises(sj.JournalError, match="registered rotated journal bucket is missing"):
+        journal.append_unique(_row("second", "must-not-recreate", "2026-08-03T00:00:00Z"))
+    assert not august.exists()
+    assert not sj.event_segment_dir(august).exists()
+
+
+def test_live_writer_never_recreates_a_deleted_rotation_registry(tmp_path):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    registry = tmp_path / sj.ROTATION_FILENAME
+    registry.unlink()
+
+    with pytest.raises(sj.JournalError, match="missing rotation receipt"):
+        journal.append_unique(_row("september", "new-month", "2026-09-01T00:00:00Z"))
+    assert not registry.exists()
+    assert not (sj.rotated_journal_dir(path) / "2026" / "09.csv").exists()
+
+
+def test_flat_ledger_can_opt_in_then_restart_with_legacy_rows_preserved(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="flat"))
+    first.record_decision(
+        _signal(), "HOLD_CLOSED", reason_detail="legacy",
+        terminal=True, fill_expected=False,
+    )
+    first.record_clean_shutdown()
+
+    migrated = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="rotated"), monthly_rotation=True,
+    )
+    newer = {**_signal(), "bar_dt": "2026-08-06T13:00:00"}
+    migrated.record_decision(
+        newer, "HOLD_CLOSED", reason_detail="monthly",
+        terminal=True, fill_expected=False,
+    )
+    migrated.record_clean_shutdown()
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="restart"), monthly_rotation=True,
+    )
+    assert {row["reason_detail"] for row in restarted.signals.read()} == {
+        "legacy", "monthly",
+    }
+
+
+def test_rotation_mode_cannot_be_silently_disabled_after_activation(tmp_path):
+    first = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-a"), monthly_rotation=True,
+    )
+    first.record_clean_shutdown()
+    with pytest.raises(sj.JournalError, match="rotation was not enabled"):
+        sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-b"))
+
+
+def test_rotated_activation_guard_uses_bucket_metadata_without_old_file_read(tmp_path):
+    path = tmp_path / "coverage_errors.csv"
+    old = sj.rotated_journal_dir(path) / "2026" / "07.csv"
+    old.parent.mkdir(parents=True)
+    old.write_text("deliberately corrupt and must not be opened\n", encoding="utf-8")
+
+    with pytest.raises(sj.JournalError, match="predates activation month"):
+        sj.validate_rotated_activation(path, "2026-08-01T00:00:00Z")
+
+
+def test_default_storage_layout_remains_flat_and_has_no_rotation_receipt(tmp_path):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context())
+    expected = {
+        "signal_decisions.csv", "order_intents.csv", "order_results.csv",
+        "close_intents.csv", "close_results.csv", "open_position_snapshots.csv",
+        "coverage_errors.csv",
+    }
+    assert expected <= {path.name for path in tmp_path.glob("*.csv")}
+    assert not (tmp_path / sj.ROTATION_FILENAME).exists()
+    assert not any(sj.rotated_journal_dir(tmp_path / name).exists() for name in expected)
+    assert isinstance(observer.signals, sj.AtomicCsvFile)
 
 
 def test_deleted_event_directory_after_durable_row_fails_closed(tmp_path):

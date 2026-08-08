@@ -28,9 +28,11 @@ from src.execution.shadow_ledger import (
     INTENT_FIELDS,
     LedgerContext,
     RESULT_FIELDS,
+    SIGNAL_FIELDS,
     ShadowLedgerObserver,
     read_csv_records,
 )
+from src.execution.shadow_parity import compare_signal_to_live
 from src.strategy import market_gates, portfolio_live
 from src.strategy.module_meta import MODULE_MAGIC
 from tests.test_engine_loop import FakeClient, _pos, _res, _sig_real
@@ -280,6 +282,98 @@ def test_shadow_default_off_preserves_exact_request_and_comment(tmp_path, monkey
     assert client.sent == [_expected_legacy_request()]
     assert not (tmp_path / "logs" / "shadow_ledger").exists()
     assert engine._shadow_writer_queue is None
+
+
+def test_min_lot_receipt_is_observer_only_and_preserves_skip_behavior(
+        tmp_path, monkeypatch):
+    signal = _sig_real(_MODULE, _SYMBOL)
+
+    plain_client = FakeClient(equity=100.0)
+    plain_root = tmp_path / "plain"
+    plain_root.mkdir()
+    plain_engine = _engine(plain_root, monkeypatch, plain_client)
+    plain = plain_engine.try_order(signal)
+
+    observer = RecordingObserver()
+    observed_client = FakeClient(equity=100.0)
+    observed_root = tmp_path / "observed"
+    observed_root.mkdir()
+    observed_engine = _engine(
+        observed_root, monkeypatch, observed_client, observer,
+    )
+    observed = observed_engine.try_order(signal)
+    observed_engine._shadow_outcome(signal, observed)
+    assert observed_engine.shutdown_shadow_writer(timeout=2.0) is True
+
+    assert str(plain) == str(observed) == "skipped"
+    assert plain.disposition == observed.disposition == "SKIP_MIN_LOT"
+    assert plain.reason == observed.reason
+    assert plain_client.sent == observed_client.sent == []
+    assert observer.begin_calls == []
+    assert " || shadow_min_lot_v1=" in observed.shadow_reason_detail
+    assert observer.decision_calls[-1][1] == "SKIP_MIN_LOT"
+    assert observer.decision_calls[-1][2]["reason_detail"] == (
+        observed.shadow_reason_detail
+    )
+
+
+def test_real_min_lot_receipt_round_trips_to_clean_parity(tmp_path, monkeypatch):
+    ledger = tmp_path / "shadow"
+    observer = ShadowLedgerObserver(
+        ledger,
+        LedgerContext(
+            account_login="912225",
+            server="BlackBull-Demo",
+            account_currency="USD",
+            engine_mode="demo",
+            engine_instance_id="min-lot-round-trip",
+            source_commit="a" * 40,
+        ),
+    )
+    client = FakeClient(equity=100.0)
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    signal = _sig_real(_MODULE, _SYMBOL)
+    activation = dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=1)
+
+    engine._shadow_decision(
+        signal, "EMITTED", terminal=False, fill_expected=False,
+    )
+    outcome = engine.try_order(signal)
+    engine._shadow_outcome(signal, outcome)
+    assert engine.shutdown_shadow_writer(timeout=2.0) is True
+
+    rows = read_csv_records(ledger / "signal_decisions.csv", SIGNAL_FIELDS)
+    report = compare_signal_to_live(
+        rows, [], [], [], activation_ts=activation,
+        now=dt.datetime.now(dt.timezone.utc) + dt.timedelta(minutes=10),
+        grace_seconds=300,
+    )
+    assert report["status"] == "CLEAN", report["coverage"]
+    assert report["missed"] == []
+    assert report["extra"] == []
+    assert report["coverage"] == []
+    assert report["explained"][0]["evidence_code"] == (
+        "SKIP_MIN_LOT_ECONOMICS_CORROBORATED"
+    )
+
+
+def test_min_lot_receipt_encoding_failure_cannot_change_skip(
+        tmp_path, monkeypatch):
+    observer = RecordingObserver()
+    client = FakeClient(equity=100.0)
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    monkeypatch.setattr(
+        portfolio_engine_module.json, "dumps",
+        lambda *_args, **_kwargs: (_ for _ in ()).throw(TypeError("encoder failed")),
+    )
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+    assert engine.shutdown_shadow_writer(timeout=2.0) is True
+
+    assert outcome == "skipped"
+    assert outcome.disposition == "SKIP_MIN_LOT"
+    assert outcome.shadow_reason_detail is None
+    assert client.sent == []
 
 
 def test_launcher_never_calls_requested_but_missing_observer_a_clean_exit():

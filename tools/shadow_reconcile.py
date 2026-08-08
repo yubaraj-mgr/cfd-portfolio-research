@@ -39,6 +39,7 @@ from src.execution.shadow_compare import (
 from src.execution.shadow_ledger import (
     ACTIVATION_FILENAME,
     LIVENESS_FILENAME,
+    ROTATION_FILENAME,
     CLOSE_INTENT_FIELDS,
     CLOSE_RESULT_FIELDS,
     COVERAGE_FIELDS,
@@ -50,12 +51,15 @@ from src.execution.shadow_ledger import (
     LedgerContext,
     JournalError,
     event_segment_dir,
+    journal_csv_paths,
+    journal_family_exists,
     parse_aware_utc,
     read_csv_records,
     source_commit,
     utc_now_iso,
     valid_source_receipt,
     validate_activation_timestamp,
+    validate_rotated_activation,
 )
 from src.strategy.module_meta import OUR_MAGICS
 
@@ -69,12 +73,30 @@ def _path(value, default):
     return path if path.is_absolute() else ROOT / path
 
 
-def _read_source(root, name, fields):
+def _broker_magic(value):
+    """Return an exact integral MT5 magic, or None for malformed evidence."""
+    if isinstance(value, bool):
+        return None
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError, OverflowError):
+        return None
+    try:
+        if float(value) != float(parsed):
+            return None
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return parsed
+
+
+def _read_source(root, name, fields, *, window_start=None, window_end=None):
     path = root / name
     try:
-        if not path.exists() and not event_segment_dir(path).exists():
+        if not journal_family_exists(path):
             return [], False, f"missing {path.name}"
-        return read_csv_records(path, fields), True, ""
+        return read_csv_records(
+            path, fields, window_start=window_start, window_end=window_end,
+        ), True, ""
     except (OSError, JournalError, ValueError) as exc:
         return [], False, f"{path.name}: {exc}"
 
@@ -230,34 +252,45 @@ def _read_observer_liveness(root, expected_context, *, now=None, grace_seconds=3
     return payload
 
 
-def _source_family_fingerprint(path):
+def _source_family_fingerprint(path, *, window_start=None, window_end=None):
     """Hash a main CSV plus every sidecar entry, including stranded temps."""
     path = Path(path)
-    segments = event_segment_dir(path)
     digest = hashlib.sha256()
     found = False
-    if path.exists():
-        found = True
-        digest.update(b"MAIN\0")
-        digest.update(path.read_bytes())
-    if segments.exists():
-        found = True
-        if not segments.is_dir():
-            digest.update(b"SEGMENTS_NOT_DIRECTORY\0")
-        else:
-            for child in sorted(segments.iterdir(), key=lambda item: item.name):
-                digest.update(child.name.encode("utf-8", errors="surrogatepass"))
-                digest.update(b"\0")
-                if child.is_file():
-                    digest.update(child.read_bytes())
-                else:
-                    digest.update(b"NOT_FILE")
+    for source in journal_csv_paths(
+            path, window_start=window_start, window_end=window_end):
+        segments = event_segment_dir(source)
+        label = source.relative_to(path.parent).as_posix()
+        if source.exists():
+            found = True
+            digest.update(b"MAIN\0")
+            digest.update(label.encode("utf-8", errors="surrogatepass"))
+            digest.update(b"\0")
+            digest.update(source.read_bytes())
+        if segments.exists():
+            found = True
+            digest.update(b"SEGMENTS\0")
+            digest.update(label.encode("utf-8", errors="surrogatepass"))
+            digest.update(b"\0")
+            if not segments.is_dir():
+                digest.update(b"SEGMENTS_NOT_DIRECTORY\0")
+            else:
+                for child in sorted(segments.iterdir(), key=lambda item: item.name):
+                    digest.update(child.name.encode("utf-8", errors="surrogatepass"))
+                    digest.update(b"\0")
+                    if child.is_file():
+                        digest.update(child.read_bytes())
+                    else:
+                        digest.update(b"NOT_FILE")
     return digest.hexdigest() if found else "MISSING"
 
 
-def _snapshot_fingerprints(root, specs):
+def _snapshot_fingerprints(root, specs, *, window_start=None, window_end=None):
     values = {
-        source: _source_family_fingerprint(Path(root) / name)
+        source: _source_family_fingerprint(
+            Path(root) / name,
+            window_start=window_start, window_end=window_end,
+        )
         for source, (name, _fields) in specs.items()
     }
     activation = Path(root) / ACTIVATION_FILENAME
@@ -270,22 +303,33 @@ def _snapshot_fingerprints(root, specs):
         hashlib.sha256(current_context.read_bytes()).hexdigest()
         if current_context.exists() else "MISSING"
     )
+    rotation = Path(root) / ROTATION_FILENAME
+    if rotation.exists():
+        values["rotation_receipt"] = hashlib.sha256(rotation.read_bytes()).hexdigest()
     return values
 
 
-def _read_consistent_engine_snapshot(root, specs):
+def _read_consistent_engine_snapshot(root, specs, *,
+                                     window_start=None, window_end=None):
     """Read one atomic-file cut; retry if any family changes during the read."""
     for _attempt in range(MAX_SNAPSHOT_ATTEMPTS):
-        before = _snapshot_fingerprints(root, specs)
+        before = _snapshot_fingerprints(
+            root, specs, window_start=window_start, window_end=window_end,
+        )
         loaded, source_coverage, errors = {}, {}, []
         for source, (name, fields) in specs.items():
-            rows, okay, error = _read_source(root, name, fields)
+            rows, okay, error = _read_source(
+                root, name, fields,
+                window_start=window_start, window_end=window_end,
+            )
             loaded[source] = rows
             source_coverage[source] = okay
             if error:
                 errors.append(error)
         current_context = _read_current_context_receipt(root)
-        after = _snapshot_fingerprints(root, specs)
+        after = _snapshot_fingerprints(
+            root, specs, window_start=window_start, window_end=window_end,
+        )
         if before == after:
             return loaded, source_coverage, errors, current_context, after
     raise JournalError("engine journals changed continuously while taking a source snapshot")
@@ -703,12 +747,17 @@ def _run_locked(args, logger, ledger_dir, report_dir):
 
         stable = None
         for snapshot_attempt in range(1, MAX_SNAPSHOT_ATTEMPTS + 1):
-            loaded, source_coverage, read_errors, _before_context, before_fingerprints = (
-                _read_consistent_engine_snapshot(ledger_dir, engine_specs)
-            )
             source_cut = dt.datetime.now(dt.timezone.utc)
             activation_receipt, activation_context, activation = _read_activation_receipt(
                 ledger_dir, now=source_cut,
+            )
+            for _source, (name, _fields) in engine_specs.items():
+                validate_rotated_activation(ledger_dir / name, activation)
+            loaded, source_coverage, read_errors, _before_context, before_fingerprints = (
+                _read_consistent_engine_snapshot(
+                    ledger_dir, engine_specs,
+                    window_start=activation, window_end=source_cut,
+                )
             )
             history_from = _validate_activation_order(activation, loaded, source_cut)
 
@@ -751,6 +800,13 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             clock_symbols = {
                 row.get("broker_symbol", "") for row in loaded.get("intents", ())
             }
+            # A legitimate pre-intent disposition (for example below-minimum
+            # lot or market closed) can leave only a signal-decision row. Its
+            # frozen broker symbol is still sufficient for the read-only clock
+            # watermark needed to certify that explained skip.
+            clock_symbols.update(
+                row.get("broker_symbol", "") for row in loaded.get("signals", ())
+            )
             # A complete empty positions response still needs a live broker clock
             # receipt.  Once the position disappears, its previous snapshot may be
             # the only remaining source of a symbol to query.
@@ -797,7 +853,10 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                     raw_deals = tuple(adjusted_deals)
 
             post_loaded, post_coverage, post_errors, current_context, after_fingerprints = (
-                _read_consistent_engine_snapshot(ledger_dir, engine_specs)
+                _read_consistent_engine_snapshot(
+                    ledger_dir, engine_specs,
+                    window_start=activation, window_end=source_cut,
+                )
             )
             if before_fingerprints != after_fingerprints:
                 logger.warning(
@@ -959,15 +1018,32 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             source_commit=reconciler_commit,
             started_at=utc_now_iso(),
         )
-        owned_positions = {
-            getattr(deal, "position_id", None) for deal in raw_deals
-            if getattr(deal, "magic", None) in OUR_MAGICS and
-            getattr(deal, "position_id", None) not in (None, "")
-        }
-        deal_records = [
-            deal_record(context, deal, client.mt5) for deal in raw_deals
-            if getattr(deal, "position_id", None) in owned_positions
+        malformed_magic_deals = []
+        owned_positions = set()
+        for deal in raw_deals:
+            magic = _broker_magic(getattr(deal, "magic", None))
+            if magic is None:
+                malformed_magic_deals.append(deal)
+            if magic not in OUR_MAGICS and magic is not None:
+                continue
+            position_id = getattr(deal, "position_id", None)
+            if position_id not in (None, ""):
+                owned_positions.add(position_id)
+        malformed_deal_ids = {id(deal) for deal in malformed_magic_deals}
+        # Preserve the complete lifecycle for every owned position. MT5 close
+        # deals can carry magic=0/foreign even when the opening deal was ours;
+        # filtering each row by magic would erase the OUT and fabricate an open
+        # balance. Also retain standalone malformed-magic rows so parity fails
+        # loud instead of dropping corrupted ownership evidence.
+        relevant_deals = [
+            deal for deal in raw_deals
+            if (getattr(deal, "position_id", None) in owned_positions or
+                id(deal) in malformed_deal_ids)
         ]
+        deal_records = [
+            deal_record(context, deal, client.mt5) for deal in relevant_deals
+        ]
+        source_receipt["unparseable_magic_deals_observed"] = len(malformed_magic_deals)
         prior_position_records = [
             *loaded.get("engine_positions", ()),
             *stable["broker_state"].get("positions", {}).get("rows", ()),
@@ -1051,6 +1127,15 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             source_coverage.get("engine_positions", False)
         )
         _validate_exact_context(loaded, activation_context, actual_context)
+        # Bind downstream products to the exact broker-fact bytes produced by
+        # this collection cut. Engine journals already have an equivalent
+        # fingerprint receipt; without this second receipt, another standalone
+        # collector could append a later deal between collection and a focused
+        # report and silently move that report's as-of boundary.
+        source_receipt["broker_source_fingerprints"] = {
+            source: _source_family_fingerprint(ledger_dir / name)
+            for source, (name, _fields) in broker_specs.items()
+        }
         source_receipt["query_completed_at"] = utc_now_iso()
         source_receipt["source_coverage"] = dict(source_coverage)
         for error in read_errors:

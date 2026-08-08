@@ -146,6 +146,60 @@ def test_tool_rejects_naive_future_and_misordered_activation(tmp_path, monkeypat
         sr._validate_activation_order(activation, loaded, dt.datetime.now(UTC))
 
 
+def test_snapshot_reader_and_fingerprint_are_bounded_to_window_months(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(
+        root, _context(), monthly_rotation=True,
+    )
+    monkey_row = {
+        **{field: "" for field in sj.COVERAGE_FIELDS},
+        "event_id": "old-event",
+        "event_ts": "2026-07-31T23:59:59Z",
+        "schema_version": sj.SCHEMA_VERSION,
+        "account_login": "912225",
+        "server": "BlackBull-Demo",
+        "account_currency": "USD",
+        "engine_mode": "demo",
+        "engine_instance_id": "engine-one",
+        "source_commit": "a" * 40,
+        "stage": "TEST",
+        "record_key": "old",
+        "error_detail": "outside window",
+    }
+    observer.coverage.append_unique(monkey_row)
+    observer.coverage.append_unique({
+        **monkey_row,
+        "event_id": "current-event",
+        "event_ts": "2026-08-05T12:00:00Z",
+        "record_key": "current",
+        "error_detail": "inside window",
+    })
+    specs = {"coverage": ("coverage_errors.csv", sj.COVERAGE_FIELDS)}
+    start = dt.datetime(2026, 8, 1, tzinfo=UTC)
+    end = dt.datetime(2026, 8, 31, 23, 59, tzinfo=UTC)
+
+    loaded, coverage, errors, _context_receipt, fingerprints = (
+        sr._read_consistent_engine_snapshot(
+            root, specs, window_start=start, window_end=end,
+        )
+    )
+    assert coverage == {"coverage": True}
+    assert errors == []
+    assert [row["record_key"] for row in loaded["coverage"]] == ["current"]
+
+    july = sj.rotated_journal_dir(root / "coverage_errors.csv") / "2026" / "07.csv"
+    old_segment = next(sj.event_segment_dir(july).glob("*.csv"))
+    old_segment.write_text(
+        old_segment.read_text(encoding="utf-8").replace(
+            "outside window", "changed outside window",
+        ),
+        encoding="utf-8",
+    )
+    assert sr._snapshot_fingerprints(
+        root, specs, window_start=start, window_end=end,
+    ) == fingerprints
+
+
 def test_context_validation_includes_non_signal_sources():
     foreign_close_result = {
         "server": "BlackBull-Demo",
@@ -303,6 +357,7 @@ class _FakeClient:
         self.tick_offset_seconds = tick_offset_seconds
         self.on_history = on_history
         self.history_calls = []
+        self.tick_symbols = []
         self.shutdown_called = False
         self.mt5 = SimpleNamespace(
             ACCOUNT_TRADE_MODE_DEMO=0,
@@ -318,7 +373,8 @@ class _FakeClient:
             self.on_history(self)
         return self.deals
 
-    def _symbol_info_tick(self, _symbol):
+    def _symbol_info_tick(self, symbol):
+        self.tick_symbols.append(symbol)
         if not self.tick_now:
             return None
         now = dt.datetime.now(UTC) + dt.timedelta(seconds=self.tick_offset_seconds)
@@ -432,10 +488,40 @@ def test_no_signal_run_uses_activation_for_history_and_reports_query_receipt(
     assert receipt["source_coverage"]["deals"] is False
     assert receipt["source_coverage"]["positions"] is False
     assert receipt["broker_clock_watermark_ok"] is False
+    assert set(receipt["broker_source_fingerprints"]) == {"deals", "positions"}
     assert "## Source receipt" in markdown
     assert "BlackBull-Demo/912225" in markdown
     assert receipt["history_from"] in markdown
     assert client.shutdown_called is True
+
+
+def test_legitimate_pre_intent_skip_supplies_broker_clock_symbol(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    observer = sj.ShadowLedgerObserver(ledger, _context())
+    observer.record_decision(
+        {
+            "module": "GBPJPY_BOS_Long",
+            "magic": 990031,
+            "symbol": "GBPJPY.a",
+            "broker_symbol": "GBPJPY.a",
+            "side": "long",
+            "tf": "H1",
+            "bar_dt": "2026-08-06T09:00:00",
+        },
+        "SKIP_MIN_LOT",
+        reason_detail="below broker minimum",
+        terminal=True,
+        fill_expected=False,
+    )
+    client = _FakeClient(tick_now=True)
+    _install_client(monkeypatch, client)
+
+    sr.run(_args(ledger, reports))
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["source_receipt"]["broker_clock_watermark_ok"] is True
+    assert "GBPJPY.a" in client.tick_symbols
 
 
 def test_engine_change_during_query_retries_to_a_stable_source_cut(tmp_path, monkeypatch):
@@ -548,6 +634,52 @@ def _deal(price):
         magic=next(iter(sr.OUR_MAGICS)), comment="SL:token:module",
         volume=0.1, price=price, profit=0.0, commission=-1.0, swap=0.0, fee=0.0,
     )
+
+
+def test_collector_retains_unparseable_magic_for_fail_loud_parity(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    deal = _deal(1.1)
+    deal.magic = "corrupt-magic"
+    client = _FakeClient(deals=(deal,), tick_now=True)
+    _install_client(monkeypatch, client)
+
+    sr.run(_args(ledger, reports))
+
+    rows = sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS)
+    assert rows and rows[0]["magic"] == "corrupt-magic"
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    assert report["source_receipt"]["unparseable_magic_deals_observed"] == 1
+
+
+def test_collector_preserves_magic_zero_close_for_owned_position_lifecycle(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    opening = _deal(1.1)
+    closing = SimpleNamespace(**vars(opening))
+    closing.ticket = 78
+    closing.order = 67
+    closing.entry = 1
+    closing.type = 1
+    closing.magic = 0
+    closing.time += 1
+    closing.time_msc += 1000
+    client = _FakeClient(deals=(opening, closing), tick_now=True)
+    _install_client(monkeypatch, client)
+
+    sr.run(_args(ledger, reports))
+
+    rows = sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS)
+    assert {row["deal_ticket"] for row in rows} == {"77", "78"}
+    assert {row["entry_kind"] for row in rows} == {"IN", "OUT"}
 
 
 def _position(*, position_id=55, swap=-3.25, magic=None):

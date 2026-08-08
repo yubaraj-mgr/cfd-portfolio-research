@@ -8,7 +8,8 @@ after a broker request.  Broker facts are collected separately by
 Each record type has a durable header plus immutable one-event CSV segments.  Appends
 write and fsync one same-directory temporary segment before ``os.replace`` commits it,
 so append cost stays bounded as the demo ledger grows and a crash leaves an old-or-new
-complete event rather than a truncated CSV tail.
+complete event rather than a truncated CSV tail. Optional monthly rotation stores each
+family under ``<journal>/<YYYY>/<MM>.csv``; the legacy flat layout remains the default.
 """
 
 from __future__ import annotations
@@ -31,6 +32,12 @@ SCHEMA_VERSION = "2"
 ACTIVATION_FILENAME = "activation.json"
 LIVENESS_FILENAME = "observer_liveness.json"
 SEGMENT_SUFFIX = ".events"
+ROTATION_FILENAME = "journal_rotation.json"
+ROTATION_LAYOUT = "<journal>/<YYYY>/<MM>.csv"
+ROTATED_JOURNAL_STEMS = (
+    "signal_decisions", "order_intents", "order_results", "close_intents",
+    "close_results", "open_position_snapshots", "coverage_errors",
+)
 MAX_ACTIVATION_FUTURE_SKEW_SECONDS = 300
 SOURCE_RECEIPT_RE = re.compile(r"^[0-9a-fA-F]{40}(?:\+shadow\.[0-9a-fA-F]{64})?$")
 
@@ -129,6 +136,196 @@ def event_segment_dir(path: Path) -> Path:
     return path.with_name(f"{path.name}{SEGMENT_SUFFIX}")
 
 
+def rotated_journal_dir(path: Path) -> Path:
+    """Return the monthly family directory for a legacy-shaped CSV path."""
+    path = Path(path)
+    return path.with_suffix("")
+
+
+def rotation_receipt_path(path: Path) -> Path:
+    return Path(path).parent / ROTATION_FILENAME
+
+
+def _empty_rotation_payload():
+    return {
+        "schema_version": SCHEMA_VERSION,
+        "enabled": True,
+        "layout": ROTATION_LAYOUT,
+        "event_time_basis": "event_ts_UTC",
+        "buckets": {stem: {} for stem in ROTATED_JOURNAL_STEMS},
+    }
+
+
+def _read_rotation_payload(path: Path) -> dict:
+    receipt = rotation_receipt_path(path)
+    try:
+        payload = json.loads(receipt.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise JournalError(f"missing rotation receipt {receipt}") from exc
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise JournalError(f"invalid rotation receipt {receipt}: {exc}") from exc
+    expected = _empty_rotation_payload()
+    for key in ("schema_version", "enabled", "layout", "event_time_basis"):
+        if payload.get(key) != expected[key]:
+            raise JournalError(
+                f"rotation receipt mismatch for {key} in {receipt}: {payload.get(key)!r}"
+            )
+    buckets = payload.get("buckets")
+    if not isinstance(buckets, dict) or set(buckets) != set(ROTATED_JOURNAL_STEMS):
+        raise JournalError(f"rotation receipt has invalid journal families in {receipt}")
+    for stem, states in buckets.items():
+        if not isinstance(states, dict):
+            raise JournalError(f"rotation receipt family {stem!r} is not an object")
+        for key, state in states.items():
+            if (not re.fullmatch(r"\d{4}/(?:0[1-9]|1[0-2])", str(key)) or
+                    state not in {"PENDING", "COMMITTED"}):
+                raise JournalError(
+                    f"rotation receipt has invalid bucket {stem}/{key}={state!r}"
+                )
+    return payload
+
+
+def _window_bound(value, label):
+    if value is None:
+        return None
+    try:
+        if isinstance(value, dt.datetime):
+            parsed = value
+            if parsed.tzinfo is None:
+                raise ValueError("timestamp is not timezone-aware")
+            return parsed.astimezone(dt.timezone.utc)
+        return parse_aware_utc(value)
+    except ValueError as exc:
+        raise JournalError(f"invalid {label}: {exc}") from exc
+
+
+def _month_in_window(year: int, month: int, start=None, end=None) -> bool:
+    first = dt.datetime(year, month, 1, tzinfo=dt.timezone.utc)
+    if month == 12:
+        following = dt.datetime(year + 1, 1, 1, tzinfo=dt.timezone.utc)
+    else:
+        following = dt.datetime(year, month + 1, 1, tzinfo=dt.timezone.utc)
+    return (end is None or first <= end) and (start is None or following > start)
+
+
+def journal_csv_paths(path: Path, *, window_start=None, window_end=None) -> list[Path]:
+    """List legacy plus rotated CSV buckets intersecting an optional UTC window.
+
+    Only selected month files are opened by callers.  The legacy flat file remains
+    readable because it cannot be pruned by month without first reading its rows.
+    """
+    path = Path(path)
+    start = _window_bound(window_start, "window_start")
+    end = _window_bound(window_end, "window_end")
+    if start is not None and end is not None and start > end:
+        raise JournalError("window_start is after window_end")
+
+    paths = []
+    if path.exists() or event_segment_dir(path).exists():
+        paths.append(path)
+
+    family = rotated_journal_dir(path)
+    receipt = rotation_receipt_path(path)
+    registered = None
+    if receipt.exists():
+        payload = _read_rotation_payload(path)
+        if path.stem in payload["buckets"]:
+            registered = payload["buckets"][path.stem]
+    if not family.exists():
+        if registered:
+            raise JournalError(f"registered rotated journal family is missing: {family}")
+        return paths
+    if not family.is_dir():
+        raise JournalError(f"rotated journal family is not a directory: {family}")
+    if registered is None:
+        raise JournalError(
+            f"rotated journal family exists without registry in {receipt}: {family}"
+        )
+    candidates = sorted(family.glob("*/*.csv"), key=lambda item: item.as_posix())
+    actual_keys = set()
+    for candidate in candidates:
+        year_text, month_text = candidate.parent.name, candidate.stem
+        if (len(year_text) != 4 or not year_text.isdigit() or
+                len(month_text) != 2 or not month_text.isdigit() or
+                not 1 <= int(month_text) <= 12):
+            raise JournalError(f"invalid rotated journal bucket path: {candidate}")
+        key = f"{year_text}/{month_text}"
+        actual_keys.add(key)
+        if key not in registered:
+            raise JournalError(f"unregistered rotated journal bucket: {candidate}")
+        if _month_in_window(int(year_text), int(month_text), start, end):
+            paths.append(candidate)
+    # A committed sidecar family without its monthly header is evidence loss,
+    # just like the legacy flat shape. Check only intersecting buckets so a
+    # bounded reconciliation never opens or validates unrelated old months.
+    for segments in sorted(
+            family.glob(f"*/*.csv{SEGMENT_SUFFIX}"), key=lambda item: item.as_posix()):
+        year_text = segments.parent.name
+        month_file = segments.name[:-len(SEGMENT_SUFFIX)]
+        month_text = Path(month_file).stem
+        if (len(year_text) != 4 or not year_text.isdigit() or
+                len(month_text) != 2 or not month_text.isdigit() or
+                not 1 <= int(month_text) <= 12):
+            raise JournalError(f"invalid rotated journal segment path: {segments}")
+        key = f"{year_text}/{month_text}"
+        if key not in registered:
+            raise JournalError(f"unregistered rotated journal segments: {segments}")
+        if (_month_in_window(int(year_text), int(month_text), start, end) and
+                not segments.with_name(month_file).exists()):
+            raise JournalError(
+                f"event segments exist without monthly journal header in {segments}"
+            )
+    for key, state in registered.items():
+        expected = family / f"{key}.csv"
+        segments = event_segment_dir(expected)
+        if state != "COMMITTED":
+            raise JournalError(f"rotated journal bucket is not committed: {expected}")
+        if key not in actual_keys or not segments.is_dir():
+            raise JournalError(f"registered rotated journal bucket is missing: {expected}")
+    return paths
+
+
+def journal_family_exists(path: Path) -> bool:
+    path = Path(path)
+    receipt = rotation_receipt_path(path)
+    registered = False
+    if receipt.exists():
+        payload = _read_rotation_payload(path)
+        registered = bool(payload["buckets"].get(path.stem))
+    return bool(
+        path.exists() or event_segment_dir(path).exists() or
+        rotated_journal_dir(path).exists() or registered
+    )
+
+
+def validate_rotated_activation(path: Path, activation) -> None:
+    """Reject a rotated month predating the immutable activation month.
+
+    This metadata-only check preserves the old anti-backdating invariant without
+    opening every historic bucket on each bounded checker run.
+    """
+    boundary = _window_bound(activation, "activation")
+    family = rotated_journal_dir(path)
+    if not family.exists():
+        return
+    boundary_month = (boundary.year, boundary.month)
+    candidates = [*family.glob("*/*.csv"), *family.glob(f"*/*.csv{SEGMENT_SUFFIX}")]
+    for candidate in candidates:
+        try:
+            month_name = candidate.name
+            if month_name.endswith(SEGMENT_SUFFIX):
+                month_name = month_name[:-len(SEGMENT_SUFFIX)]
+            bucket = (int(candidate.parent.name), int(Path(month_name).stem))
+        except ValueError:
+            # The strict path reader will emit the more specific coverage error.
+            continue
+        if bucket < boundary_month:
+            raise JournalError(
+                f"rotated journal bucket {candidate} predates activation month "
+                f"{boundary.year:04d}-{boundary.month:02d}"
+            )
+
+
 def _clean(value):
     if value is None:
         return ""
@@ -198,6 +395,7 @@ def source_commit(project_root: Path) -> str:
             root / "notify.py",
             root / "portfolio_backtest_full.py",
             root / "run_portfolio_live.py",
+            root / "tools" / "shadow_parity_alert.py",
             root / "tools" / "shadow_reconcile.py",
         }
         source_root = root / "src"
@@ -496,6 +694,248 @@ class AtomicCsvFile:
         return True
 
 
+class RotationRegistry:
+    """Atomic registry proving every monthly bucket that has been created."""
+
+    def __init__(self, root: Path):
+        self.root = Path(root)
+        self.path = self.root / ROTATION_FILENAME
+        if self.path.exists():
+            self.payload = _read_rotation_payload(self.root / "placeholder.csv")
+            return
+        unexpected = [
+            self.root / stem for stem in ROTATED_JOURNAL_STEMS
+            if (self.root / stem).exists()
+        ]
+        if unexpected:
+            raise JournalError(
+                "rotated journal families exist without durable registry: " +
+                ", ".join(str(path) for path in unexpected)
+            )
+        self.payload = _empty_rotation_payload()
+        self._write(self.payload)
+
+    def _write(self, payload):
+        text = json.dumps(payload, sort_keys=True, indent=2) + "\n"
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.path.with_name(
+            f".{self.path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp"
+        )
+        try:
+            with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            os.replace(tmp, self.path)
+            self.payload = payload
+        except Exception as exc:
+            try:
+                committed = _read_rotation_payload(self.root / "placeholder.csv")
+            except JournalError:
+                committed = None
+            if committed == payload:
+                self.payload = committed
+                return
+            raise JournalError(f"rotation registry write failed for {self.path}: {exc}") from exc
+        finally:
+            try:
+                tmp.unlink(missing_ok=True)
+            except OSError:
+                pass
+
+    @staticmethod
+    def _key(bucket_path: Path) -> str:
+        return f"{bucket_path.parent.name}/{bucket_path.stem}"
+
+    def state(self, stem: str, bucket_path: Path):
+        return self.payload["buckets"][stem].get(self._key(bucket_path))
+
+    def _assert_current(self):
+        observed = _read_rotation_payload(self.root / "placeholder.csv")
+        if observed != self.payload:
+            raise JournalError(
+                f"rotation registry changed outside the observer: {self.path}"
+            )
+
+    def reserve(self, stem: str, bucket_path: Path):
+        self._assert_current()
+        key = self._key(bucket_path)
+        state = self.payload["buckets"][stem].get(key)
+        if state is not None:
+            return state
+        payload = json.loads(json.dumps(self.payload))
+        payload["buckets"][stem][key] = "PENDING"
+        self._write(payload)
+        return "PENDING"
+
+    def commit(self, stem: str, bucket_path: Path):
+        self._assert_current()
+        key = self._key(bucket_path)
+        state = self.payload["buckets"][stem].get(key)
+        if state == "COMMITTED":
+            return
+        if state != "PENDING":
+            raise JournalError(f"cannot commit unreserved rotated bucket {bucket_path}")
+        payload = json.loads(json.dumps(self.payload))
+        payload["buckets"][stem][key] = "COMMITTED"
+        self._write(payload)
+
+    def recover_family(self, path: Path, fields: list[str]):
+        path = Path(path)
+        stem = path.stem
+        family = rotated_journal_dir(path)
+        states = self.payload["buckets"][stem]
+        actual = {
+            f"{candidate.parent.name}/{candidate.stem}": candidate
+            for candidate in family.glob("*/*.csv")
+        } if family.exists() and family.is_dir() else {}
+        unknown = set(actual) - set(states)
+        if unknown:
+            raise JournalError(
+                f"unregistered rotated journal bucket(s) for {stem}: {sorted(unknown)}"
+            )
+        writers = {}
+        for key, state in list(states.items()):
+            bucket = family / f"{key}.csv"
+            if state == "COMMITTED" and not bucket.exists():
+                raise JournalError(f"registered rotated journal bucket is missing: {bucket}")
+            if state == "PENDING":
+                writer = AtomicCsvFile(bucket, fields)
+                writer.ensure()
+                self.commit(stem, bucket)
+                writers[bucket] = writer
+        return writers
+
+
+class MonthlyRotatedCsvFile:
+    """Atomic CSV family bucketed as ``<journal>/<YYYY>/<MM>.csv``.
+
+    Every month file uses :class:`AtomicCsvFile`, retaining its durable header and
+    immutable one-event sidecars.  A family-wide index preserves event/logical
+    uniqueness across month boundaries.  ``path`` deliberately remains the legacy
+    flat name so existing readers can discover and merge both layouts.
+    """
+
+    def __init__(self, path: Path, fields: list[str], *, anchor_ts=None, registry=None):
+        self.path = Path(path)
+        self.fields = list(fields)
+        self.family = rotated_journal_dir(self.path)
+        self.anchor_ts = anchor_ts or utc_now_iso()
+        self.registry = registry or RotationRegistry(self.path.parent)
+        self._validator = AtomicCsvFile(self.path, self.fields)
+        self._by_id = None
+        self._by_logical = None
+        self._writers = {}
+        # A failed append makes it impossible to promise complete evidence for
+        # this writer epoch.  Keep that failure sticky: continuing to probe the
+        # disk could both strand more uncertain writes and rescan an unbounded
+        # journal family once per live event.  A fresh observer can validate the
+        # durable family at startup before writes resume.
+        self._append_failure = None
+
+    def _bucket_path(self, event_ts) -> Path:
+        try:
+            when = parse_aware_utc(event_ts)
+        except ValueError as exc:
+            raise JournalError(
+                f"rotated journal event_ts must be timezone-aware UTC input: {exc}"
+            ) from exc
+        return self.family / f"{when.year:04d}" / f"{when.month:02d}.csv"
+
+    def _index(self, rows):
+        self._validator._validate_merged(rows)
+        self._by_id = {row["event_id"]: row for row in rows}
+        self._by_logical = {}
+        for row in rows:
+            logical = self._validator._logical_key(row)
+            if logical is not None:
+                self._by_logical[logical] = row
+
+    def exists(self) -> bool:
+        return journal_family_exists(self.path)
+
+    def read(self, *, window_start=None, window_end=None):
+        return read_csv_records(
+            self.path, self.fields,
+            window_start=window_start, window_end=window_end,
+        )
+
+    def ensure(self):
+        self._writers.update(self.registry.recover_family(self.path, self.fields))
+        rows = read_csv_records(self.path, self.fields)
+        self._index(rows)
+        self._ensure_bucket(self._bucket_path(self.anchor_ts))
+
+    def _ensure_bucket(self, bucket_path):
+        bucket_path = Path(bucket_path)
+        cached = self._writers.get(bucket_path)
+        if cached is not None:
+            if not bucket_path.is_file() or not event_segment_dir(bucket_path).is_dir():
+                raise JournalError(
+                    f"registered rotated journal bucket is missing: {bucket_path}"
+                )
+            return cached
+        state = self.registry.reserve(self.path.stem, bucket_path)
+        if state == "COMMITTED" and (
+                not bucket_path.is_file() or
+                not event_segment_dir(bucket_path).is_dir()):
+            raise JournalError(
+                f"registered rotated journal bucket is missing: {bucket_path}"
+            )
+        bucket = AtomicCsvFile(bucket_path, self.fields)
+        bucket.ensure()
+        if state != "COMMITTED":
+            self.registry.commit(self.path.stem, bucket_path)
+        self._writers[bucket_path] = bucket
+        return bucket
+
+    def append_unique(self, record: dict, *, ignore_on_duplicate=()) -> bool:
+        if self._append_failure is not None:
+            raise JournalError(
+                f"rotated journal append disabled after prior coverage failure "
+                f"for {self.path}: {self._append_failure}"
+            )
+        clean = {field: _clean(record.get(field, "")) for field in self.fields}
+        event_id = clean.get("event_id")
+        if not event_id:
+            raise JournalError(f"event_id is required for {self.path.name}")
+        bucket_path = self._bucket_path(clean.get("event_ts"))
+        if self._by_id is None:
+            self.ensure()
+
+        old = self._by_id.get(event_id)
+        if old is not None:
+            ignored = set(ignore_on_duplicate)
+            lhs = {key: value for key, value in old.items() if key not in ignored}
+            rhs = {key: value for key, value in clean.items() if key not in ignored}
+            if lhs != rhs:
+                raise JournalError(f"event_id collision with different payload: {event_id}")
+            return False
+
+        logical = self._validator._logical_key(clean)
+        if logical is not None and logical in self._by_logical:
+            raise JournalError(
+                f"logical result collision with different event_id: {logical!r}"
+            )
+
+        bucket = self._ensure_bucket(bucket_path)
+        try:
+            changed = bucket.append_unique(clean, ignore_on_duplicate=ignore_on_duplicate)
+        except JournalError as exc:
+            # AtomicCsvFile may have committed before surfacing a post-replace
+            # error, so the family index is no longer safe for later writes.
+            # Latch the failure instead of re-reading the entire family on every
+            # subsequent event.  Trading remains fail-open; ledger coverage stays
+            # honestly incomplete until a restart validates durable state.
+            self._append_failure = str(exc)
+            raise
+        if changed:
+            self._by_id[event_id] = clean
+            if logical is not None:
+                self._by_logical[logical] = clean
+        return changed
+
+
 class ShadowLedgerObserver:
     """Optional observer attached to ``LivePortfolioEngine``.
 
@@ -505,11 +945,17 @@ class ShadowLedgerObserver:
     and alert ``COVERAGE INCOMPLETE`` while preserving its existing trading behavior.
     """
 
-    def __init__(self, root: Path, context: LedgerContext):
+    def __init__(self, root: Path, context: LedgerContext, *, monthly_rotation=False):
         self.root = Path(root)
         self.context = context
+        self.monthly_rotation = bool(monthly_rotation)
+        self._rotation_anchor = (
+            self.context.started_at or utc_now_iso()
+            if self.monthly_rotation else ""
+        )
         self.activation_path = self.root / ACTIVATION_FILENAME
         self.liveness_path = self.root / LIVENESS_FILENAME
+        self.rotation_path = self.root / ROTATION_FILENAME
         prior_entries = list(self.root.iterdir()) if self.root.exists() else []
         activated = self.activation_path.exists()
         prior_liveness = None
@@ -545,23 +991,57 @@ class ShadowLedgerObserver:
                 f"missing {ACTIVATION_FILENAME} in non-empty ledger {self.root}; "
                 f"use a fresh schema-v{SCHEMA_VERSION} directory (no boundary reset/migration)"
             )
-        self.signals = AtomicCsvFile(self.root / "signal_decisions.csv", SIGNAL_FIELDS)
-        self.intents = AtomicCsvFile(self.root / "order_intents.csv", INTENT_FIELDS)
-        self.results = AtomicCsvFile(self.root / "order_results.csv", RESULT_FIELDS)
-        self.close_intents = AtomicCsvFile(self.root / "close_intents.csv", CLOSE_INTENT_FIELDS)
-        self.close_results = AtomicCsvFile(self.root / "close_results.csv", CLOSE_RESULT_FIELDS)
+        if self.monthly_rotation and activated and not self.rotation_path.exists():
+            missing_legacy = [
+                f"{stem}.csv" for stem in ROTATED_JOURNAL_STEMS
+                if not (self.root / f"{stem}.csv").is_file()
+            ]
+            if missing_legacy:
+                raise JournalError(
+                    "cannot enable monthly rotation on an incomplete legacy ledger; "
+                    f"missing {', '.join(missing_legacy)}"
+                )
+        self.rotation_registry = (
+            RotationRegistry(self.root) if self.monthly_rotation else None
+        )
+        journal_type = MonthlyRotatedCsvFile if self.monthly_rotation else AtomicCsvFile
+        journal_options = ({
+            "anchor_ts": self._rotation_anchor,
+            "registry": self.rotation_registry,
+        }
+                           if self.monthly_rotation else {})
+        self.signals = journal_type(
+            self.root / "signal_decisions.csv", SIGNAL_FIELDS, **journal_options)
+        self.intents = journal_type(
+            self.root / "order_intents.csv", INTENT_FIELDS, **journal_options)
+        self.results = journal_type(
+            self.root / "order_results.csv", RESULT_FIELDS, **journal_options)
+        self.close_intents = journal_type(
+            self.root / "close_intents.csv", CLOSE_INTENT_FIELDS, **journal_options)
+        self.close_results = journal_type(
+            self.root / "close_results.csv", CLOSE_RESULT_FIELDS, **journal_options)
         # Reserved attempt-linked opening snapshots. The current safety-first
         # integration performs no observer-only MT5 read after a fill, so this is
         # initialized for schema integrity but remains empty. The reconciler owns
         # periodic current-position facts in a separate file.
-        self.open_positions = AtomicCsvFile(
+        self.open_positions = journal_type(
             self.root / "open_position_snapshots.csv", OPEN_POSITION_FIELDS,
+            **journal_options,
         )
-        self.coverage = AtomicCsvFile(self.root / "coverage_errors.csv", COVERAGE_FIELDS)
+        self.coverage = journal_type(
+            self.root / "coverage_errors.csv", COVERAGE_FIELDS, **journal_options)
         journals = (
             self.signals, self.intents, self.results, self.close_intents,
             self.close_results, self.open_positions, self.coverage,
         )
+        if (not self.monthly_rotation and
+                (self.rotation_path.exists() or any(
+                    rotated_journal_dir(journal.path).exists() for journal in journals
+                ))):
+            raise JournalError(
+                "monthly journal storage exists but rotation was not enabled; "
+                "restart with the same --shadow-ledger-rotate-monthly setting"
+            )
         # Once activation is committed, a missing journal means evidence was
         # deleted.  Recreating an empty header would silently turn data loss into
         # apparent complete coverage.
@@ -569,13 +1049,16 @@ class ShadowLedgerObserver:
             # Validate schema/context/time before old journal rows can obscure the
             # clearer no-migration boundary failure.
             self._write_activation()
-            missing = [journal.path.name for journal in journals if not journal.path.exists()]
+            missing = [journal.path.name for journal in journals
+                       if not (journal.exists() if hasattr(journal, "exists")
+                               else journal.path.exists())]
             if missing:
                 raise JournalError(
                     f"activated ledger is missing journal(s): {', '.join(missing)}"
                 )
         for journal in journals:
             journal.ensure()
+        self._write_rotation_receipt(journals)
         if not activated:
             populated = [journal.path.name for journal in journals if journal.read()]
             if populated:
@@ -617,7 +1100,8 @@ class ShadowLedgerObserver:
             self.record_heartbeat(state="OBSERVER_INITIALIZED")
 
     @classmethod
-    def from_client(cls, root: Path, client, mode: str, project_root: Path):
+    def from_client(cls, root: Path, client, mode: str, project_root: Path, *,
+                    monthly_rotation=False):
         acct = client.mt5.account_info()
         if acct is None:
             raise JournalError("cannot create shadow context: account_info() is None")
@@ -635,7 +1119,19 @@ class ShadowLedgerObserver:
             source_commit=receipt,
             started_at=utc_now_iso(),
         )
-        return cls(root, context)
+        return cls(root, context, monthly_rotation=monthly_rotation)
+
+    def _write_rotation_receipt(self, journals):
+        """Bind a ledger to one storage mode without changing default-off bytes."""
+        rotated_families = [rotated_journal_dir(journal.path) for journal in journals]
+        if not self.monthly_rotation:
+            if self.rotation_path.exists() or any(path.exists() for path in rotated_families):
+                raise JournalError(
+                    "monthly journal storage exists but rotation was not enabled; "
+                    "restart with the same --shadow-ledger-rotate-monthly setting"
+                )
+            return
+        _read_rotation_payload(self.root / "placeholder.csv")
 
     def _write_context(self):
         self.root.mkdir(parents=True, exist_ok=True)
@@ -665,7 +1161,9 @@ class ShadowLedgerObserver:
 
     def _write_activation(self):
         """Commit the immutable account/mode coverage boundary exactly once."""
-        activated_at = self.context.started_at or utc_now_iso()
+        activated_at = (
+            self.context.started_at or self._rotation_anchor or utc_now_iso()
+        )
         try:
             validate_activation_timestamp(activated_at)
         except ValueError as exc:
@@ -1046,22 +1544,57 @@ class ShadowLedgerObserver:
         self.coverage.append_unique(record, ignore_on_duplicate=("event_ts",))
 
 
-def read_csv_records(path: Path, expected_fields=None) -> list[dict[str, str]]:
-    """Strict reader used by the reconciler; a malformed file is a coverage failure."""
+def read_csv_records(path: Path, expected_fields=None, *,
+                     window_start=None, window_end=None) -> list[dict[str, str]]:
+    """Strictly merge legacy and monthly journals, optionally within a UTC window."""
     path = Path(path)
-    if expected_fields is not None:
-        return AtomicCsvFile(path, list(expected_fields)).read()
-    if not path.exists():
-        if event_segment_dir(path).exists():
-            raise JournalError(
-                f"event segments exist without main journal header in {event_segment_dir(path)}"
-            )
+    start = _window_bound(window_start, "window_start")
+    end = _window_bound(window_end, "window_end")
+    sources = journal_csv_paths(path, window_start=start, window_end=end)
+    family = rotated_journal_dir(path)
+    if not sources:
+        if (family.exists() and start is None and end is None and
+                not any(family.glob("*/*.csv"))):
+            raise JournalError(f"rotated journal family contains no readable CSV: {family}")
         return []
-    if path.stat().st_size == 0:
-        raise JournalError(f"empty journal without header in {path}")
-    with path.open("r", encoding="utf-8", newline="") as f:
-        reader = csv.DictReader(f)
-        rows = list(reader)
-    if any(None in row or any(value is None for value in row.values()) for row in rows):
-        raise JournalError(f"malformed short/extra-column row in {path}")
+
+    rows = []
+    fields = list(expected_fields) if expected_fields is not None else None
+    for source in sources:
+        if fields is not None:
+            source_rows = AtomicCsvFile(source, fields).read()
+        else:
+            if source.stat().st_size == 0:
+                raise JournalError(f"empty journal without header in {source}")
+            with source.open("r", encoding="utf-8", newline="") as f:
+                reader = csv.DictReader(f)
+                source_rows = list(reader)
+            if any(None in row or any(value is None for value in row.values())
+                   for row in source_rows):
+                raise JournalError(f"malformed short/extra-column row in {source}")
+
+        rotated = family in source.parents
+        for row in source_rows:
+            try:
+                when = parse_aware_utc(row.get("event_ts"))
+            except ValueError as exc:
+                if rotated:
+                    raise JournalError(
+                        f"invalid rotated event_ts in {source}: {exc}"
+                    ) from exc
+                when = None
+            if rotated and (when.year != int(source.parent.name) or
+                            when.month != int(source.stem)):
+                raise JournalError(
+                    f"rotated event {row.get('event_id', '')!r} is in wrong month {source}"
+                )
+            # Window bounds select which month files are opened. Preserve rows
+            # before the exact lower bound inside its first month so the caller's
+            # activation-order guard can still detect a backdated/tampered receipt.
+            if when is not None and end is not None and when > end:
+                continue
+            rows.append(row)
+
+    if fields is not None:
+        AtomicCsvFile(path, fields)._validate_merged(rows)
     return rows
