@@ -1,10 +1,15 @@
 """Pure, seeded contracts for the report-only signal/live parity comparator."""
 
 import datetime as dt
+import json
 
 import pytest
 
-from src.execution.shadow_parity import compare_signal_to_live, render_telegram
+from src.execution.shadow_parity import (
+    SHADOW_MIN_LOT_EVIDENCE_MARKER,
+    compare_signal_to_live,
+    render_telegram,
+)
 
 
 UTC = dt.timezone.utc
@@ -128,6 +133,35 @@ def _compare(signals=(), intents=(), results=(), deals=(), *, seconds=600,
         activation_ts=_iso(-7200), now=T0 + dt.timedelta(seconds=seconds),
         grace_seconds=300, coverage_complete=complete, coverage_errors=errors,
         dedupe_watermarks=watermarks,
+    )
+
+
+def _min_lot_reason(*, volume_min=0.01, computed_raw_lot=0.005):
+    risk_money = 10.0
+    risk_per_lot = 2000.0
+    legacy = (
+        f"computed lot {computed_raw_lot:.6f} below broker min {volume_min} "
+        f"(risk_money={risk_money:.2f}, risk_per_lot={risk_per_lot:.6f})"
+    )
+    evidence = {
+        "kind": "MIN_LOT_SIZING_V1",
+        "canonical_symbol": "GBPJPY.a",
+        "broker_symbol": "GBPJPY.a",
+        "equity": 1000.0,
+        "risk_pct": 1.0,
+        "stop_dist": 0.02,
+        "trade_tick_size": 0.00001,
+        "trade_tick_value": 1.0,
+        "volume_min": volume_min,
+        "volume_step": 0.01,
+        "volume_max": 100.0,
+        "computed_raw_lot": computed_raw_lot,
+        "sizer_output_lot": 0.0,
+        "sizer_reason": legacy,
+    }
+    return (
+        legacy + SHADOW_MIN_LOT_EVIDENCE_MARKER +
+        json.dumps(evidence, sort_keys=True, separators=(",", ":"))
     )
 
 
@@ -288,6 +322,41 @@ def test_min_lot_requires_consistent_recorded_economics():
     assert internally_consistent["explained"] == []
     assert internally_consistent["coverage"][-1]["code"] == (
         "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED"
+    )
+
+
+def test_routine_min_lot_receipt_is_explained_and_quiet():
+    report = _compare([
+        _signal(),
+        _signal("SKIP_MIN_LOT", seconds=2, reason=_min_lot_reason()),
+    ])
+
+    assert report["status"] == "CLEAN"
+    assert report["missed"] == []
+    assert report["extra"] == []
+    assert report["coverage"] == []
+    assert report["explained"][0]["evidence_code"] == (
+        "SKIP_MIN_LOT_ECONOMICS_CORROBORATED"
+    )
+
+
+def test_inconsistent_min_lot_receipt_surfaces_without_false_missed_or_extra():
+    # The full-precision raw lot is 0.005, so a recorded broker minimum of
+    # 0.001 contradicts the claimed MIN_LOT decision.
+    report = _compare([
+        _signal(),
+        _signal(
+            "SKIP_MIN_LOT", seconds=2,
+            reason=_min_lot_reason(volume_min=0.001),
+        ),
+    ])
+
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert report["missed"] == []
+    assert report["extra"] == []
+    assert report["explained"] == []
+    assert report["coverage"][-1]["code"] == (
+        "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT"
     )
 
 

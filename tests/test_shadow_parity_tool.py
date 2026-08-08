@@ -207,9 +207,12 @@ def test_render_telegram_failure_is_operational_exit_three(tmp_path, monkeypatch
     assert saved["coverage"][-1]["code"] == "TELEGRAM_DELIVERY_FAILED"
 
 
-def test_dedupe_watermark_receipt_must_be_stable_across_source_cut(tmp_path):
+def test_dedupe_watermark_receipt_certifies_only_stable_keys_across_source_cut(tmp_path):
     path = tmp_path / "last_acted.json"
-    first_payload = {"GBPJPY.a|H1": "2026-08-06T09:00:00"}
+    first_payload = {
+        "GBPJPY.a|H1": "2026-08-06T09:00:00",
+        "XAUUSD.a|H1": "2026-08-06T08:00:00",
+    }
     path.write_text(json.dumps(first_payload), encoding="utf-8")
     before = tool._read_dedupe_state(path)
     after = tool._read_dedupe_state(path)
@@ -218,17 +221,98 @@ def test_dedupe_watermark_receipt_must_be_stable_across_source_cut(tmp_path):
     rows, receipt = tool._dedupe_state_across_cut(path, before, after, cut)
     assert rows == first_payload
     assert receipt["stable_across_source_cut"] is True
+    assert receipt["certified_key_count"] == 2
+    assert receipt["uncertified_keys"] == []
     assert len(receipt["sha256"]) == 64
 
     path.write_text(
-        json.dumps({"GBPJPY.a|H1": "2026-08-06T10:00:00"}),
+        json.dumps({
+            "GBPJPY.a|H1": "2026-08-06T09:00:00",
+            "XAUUSD.a|H1": "2026-08-06T10:00:00",
+        }),
         encoding="utf-8",
     )
     changed = tool._read_dedupe_state(path)
     rows, receipt = tool._dedupe_state_across_cut(path, before, changed, cut)
-    assert rows == {}
+    assert rows == {"GBPJPY.a|H1": "2026-08-06T09:00:00"}
     assert receipt["stable_across_source_cut"] is False
-    assert receipt["error"]
+    assert receipt["certified_key_count"] == 1
+    assert receipt["uncertified_keys"] == ["XAUUSD.a|H1"]
+    assert receipt["error"] == ""
+
+
+def test_dedupe_watermark_relevant_key_churn_remains_uncertified(tmp_path):
+    path = tmp_path / "last_acted.json"
+    path.write_text(json.dumps({
+        "GBPJPY.a|H1": "2026-08-06T09:00:00",
+        "XAUUSD.a|H1": "2026-08-06T08:00:00",
+    }), encoding="utf-8")
+    before = tool._read_dedupe_state(path)
+    path.write_text(json.dumps({
+        "GBPJPY.a|H1": "2026-08-06T10:00:00",
+        "XAUUSD.a|H1": "2026-08-06T08:00:00",
+    }), encoding="utf-8")
+    after = tool._read_dedupe_state(path)
+    cut = tool.dt.datetime(2026, 8, 6, 10, 0, tzinfo=tool.dt.timezone.utc)
+
+    rows, receipt = tool._dedupe_state_across_cut(path, before, after, cut)
+
+    assert rows == {"XAUUSD.a|H1": "2026-08-06T08:00:00"}
+    assert receipt["uncertified_keys"] == ["GBPJPY.a|H1"]
+    assert receipt["error"] == ""
+
+
+def test_stale_skip_stays_clean_during_unrelated_watermark_churn(tmp_path, monkeypatch):
+    source_cut = tool.dt.datetime(2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc)
+    emitted = _recorded_signal()
+    stale = _recorded_signal(disposition="SKIP_STALE", seconds=2)
+    stale.update({
+        "terminal": True,
+        "reason_detail": (
+            "bar 2026-08-06T09:00:00 <= 2026-08-06T09:00:00"
+        ),
+    })
+    source_receipt = {
+        "broker_time_adjustment_seconds": 0.0,
+        "current_observer_context": {"source_commit": "a" * 40},
+    }
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        "signals": [emitted, stale],
+        "intents": [],
+        "results": [],
+        "deals": [],
+        "source_cut": source_cut,
+        "activation": source_cut - tool.dt.timedelta(hours=2),
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": source_receipt,
+    })
+    snapshots = iter((
+        ({
+            "GBPJPY.a|H1": "2026-08-06T09:00:00",
+            "XAUUSD.a|H1": "2026-08-06T08:00:00",
+        }, {"available": True, "sha256": "before", "bytes": 1,
+            "captured_at": source_cut.isoformat(), "error": ""}),
+        ({
+            "GBPJPY.a|H1": "2026-08-06T09:00:00",
+            "XAUUSD.a|H1": "2026-08-06T10:00:00",
+        }, {"available": True, "sha256": "after", "bytes": 1,
+            "captured_at": source_cut.isoformat(), "error": ""}),
+    ))
+    monkeypatch.setattr(tool, "_read_dedupe_state", lambda _path: next(snapshots))
+    sent = []
+    monkeypatch.setattr(tool, "_send_telegram", lambda chunks: sent.extend(chunks) or True)
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 0
+    report = json.loads(
+        (tmp_path / "report" / "shadow_parity_report.json").read_text(encoding="utf-8")
+    )
+    assert report["status"] == "CLEAN"
+    assert report["explained"][0]["evidence_code"] == (
+        "SKIP_STALE_WATERMARK_CORROBORATED"
+    )
+    assert any("PARITY OK" in chunk for chunk in sent)
+    assert not any("COVERAGE FAILURE" in chunk for chunk in sent)
 
 
 def test_report_write_failure_still_sends_operational_failure(tmp_path, monkeypatch):

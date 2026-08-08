@@ -68,6 +68,9 @@ same atomic `.events` append contract. A root-level atomic registry records PEND
 buckets so deleting an entire old month or family cannot look like an empty clean history.
 Activation, liveness, contexts, and other singleton receipts remain at their fixed root paths.
 Readers merge any legacy flat rows and open only rotated months intersecting the requested window.
+If a rotated append fails, that writer epoch latches the coverage failure and rejects later observer
+appends without repeatedly rescanning the full family. A restart revalidates durable storage before
+writes resume; trading remains fail-open throughout.
 
 Each CSV journal consists of:
 
@@ -237,9 +240,9 @@ observer flag and collector, so the product is **NOT ACTIVE** and a restart woul
 
 Current isolated-source receipt:
 
-- Dedicated six-file shadow suite: **173 passed**.
+- Dedicated eight-file shadow suite: **280 passed**.
 - Full maintained test directory excluding the separately receipted golden-master test:
-  **402 passed, 13 skipped**.
+  **509 passed, 13 skipped**.
 - Data-enabled golden-master outputs matched all frozen fingerprints in a disposable output folder
   (about 313.5 seconds).
 - `portfolio_backtest_full.py` and `tests/test_regression.py` have no diff.

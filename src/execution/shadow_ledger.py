@@ -826,6 +826,12 @@ class MonthlyRotatedCsvFile:
         self._by_id = None
         self._by_logical = None
         self._writers = {}
+        # A failed append makes it impossible to promise complete evidence for
+        # this writer epoch.  Keep that failure sticky: continuing to probe the
+        # disk could both strand more uncertain writes and rescan an unbounded
+        # journal family once per live event.  A fresh observer can validate the
+        # durable family at startup before writes resume.
+        self._append_failure = None
 
     def _bucket_path(self, event_ts) -> Path:
         try:
@@ -884,6 +890,11 @@ class MonthlyRotatedCsvFile:
         return bucket
 
     def append_unique(self, record: dict, *, ignore_on_duplicate=()) -> bool:
+        if self._append_failure is not None:
+            raise JournalError(
+                f"rotated journal append disabled after prior coverage failure "
+                f"for {self.path}: {self._append_failure}"
+            )
         clean = {field: _clean(record.get(field, "")) for field in self.fields}
         event_id = clean.get("event_id")
         if not event_id:
@@ -910,14 +921,13 @@ class MonthlyRotatedCsvFile:
         bucket = self._ensure_bucket(bucket_path)
         try:
             changed = bucket.append_unique(clean, ignore_on_duplicate=ignore_on_duplicate)
-        except JournalError:
+        except JournalError as exc:
             # AtomicCsvFile may have committed before surfacing a post-replace
-            # error. Rebuild the family index so cross-month uniqueness remains
-            # intact even if the engine continues after that coverage failure.
-            try:
-                self._index(read_csv_records(self.path, self.fields))
-            except JournalError:
-                pass
+            # error, so the family index is no longer safe for later writes.
+            # Latch the failure instead of re-reading the entire family on every
+            # subsequent event.  Trading remains fail-open; ledger coverage stays
+            # honestly incomplete until a restart validates durable state.
+            self._append_failure = str(exc)
             raise
         if changed:
             self._by_id[event_id] = clean

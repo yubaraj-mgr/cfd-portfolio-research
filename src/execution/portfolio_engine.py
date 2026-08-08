@@ -38,9 +38,6 @@ import pandas as pd
 
 import config
 from src.strategy import portfolio_live
-
-
-SHADOW_WRITER_QUEUE_MAX = 1024
 from src.strategy import market_gates
 from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
                                        OUR_MAGICS, MODULE_RISK_PCT,
@@ -52,6 +49,10 @@ from src.execution.mt5_client import MT5Error, to_broker
 from src.data.feed import write_mt5_window, rates_to_df
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
+
+
+SHADOW_WRITER_QUEUE_MAX = 1024
+SHADOW_MIN_LOT_EVIDENCE_MARKER = " || shadow_min_lot_v1="
 
 # Magics owned by the multi-leg sleeve manager (Friday/Carry/RV). The single-symbol
 # timeout manager must NOT touch these — their exits are sleeve-specific (Friday=72h,
@@ -157,11 +158,13 @@ class OrderOutcome(str):
     and attempt identity.  None of these fields can influence trading behavior.
     """
 
-    def __new__(cls, value, disposition, *, reason="", attempt=None):
+    def __new__(cls, value, disposition, *, reason="", attempt=None,
+                shadow_reason_detail=None):
         obj = str.__new__(cls, value)
         obj.disposition = disposition
         obj.reason = reason
         obj.attempt = attempt
+        obj.shadow_reason_detail = shadow_reason_detail
         return obj
 
 
@@ -722,9 +725,65 @@ class LivePortfolioEngine:
     def _shadow_outcome(self, signal, outcome, *, disposition=None, reason=None):
         code = disposition or getattr(outcome, "disposition", "UNKNOWN")
         detail = reason if reason is not None else getattr(outcome, "reason", "")
+        # Observer-only evidence may enrich the durable decision receipt, but it
+        # never replaces the legacy outcome reason used by engine callers.  An
+        # explicit lifecycle override also deliberately discards evidence for
+        # the superseded disposition.
+        if disposition is None and reason is None:
+            shadow_detail = getattr(outcome, "shadow_reason_detail", None)
+            if shadow_detail:
+                detail = shadow_detail
         terminal, fill_expected = self._shadow_flags(code)
         self._shadow_decision(signal, code, reason=detail, terminal=terminal,
                               fill_expected=fill_expected, outcome=outcome)
+
+    def _shadow_min_lot_reason(self, signal, symbol, si, equity, risk_pct, lot, why):
+        """Freeze sizing inputs after a MIN_LOT decision, without affecting it.
+
+        This receipt is produced only when the optional observer is enabled and
+        is consumed only by the nightly report.  Any observer-side conversion
+        failure returns ``None`` so the original skip outcome remains identical;
+        the parity tool then fails loud on the missing corroboration.
+        """
+        if getattr(self, "shadow", None) is None:
+            return None
+        try:
+            equity_value = float(equity)
+            risk_value = float(risk_pct)
+            stop_dist = float(signal.get("stop_dist"))
+            tick_size = float(getattr(si, "trade_tick_size"))
+            tick_value = float(getattr(si, "trade_tick_value"))
+            risk_money = equity_value * risk_value / 100.0
+            risk_per_lot = stop_dist * tick_value / tick_size
+            raw_lot = risk_money / risk_per_lot
+            payload = {
+                "kind": "MIN_LOT_SIZING_V1",
+                "canonical_symbol": str(symbol),
+                "broker_symbol": str(getattr(si, "name", "") or to_broker(symbol)),
+                "equity": equity_value,
+                "risk_pct": risk_value,
+                "stop_dist": stop_dist,
+                "trade_tick_size": tick_size,
+                "trade_tick_value": tick_value,
+                "volume_min": float(getattr(si, "volume_min")),
+                "volume_step": float(getattr(si, "volume_step")),
+                "volume_max": float(getattr(si, "volume_max")),
+                "computed_raw_lot": raw_lot,
+                "sizer_output_lot": float(lot),
+                "sizer_reason": str(why),
+            }
+            encoded = json.dumps(
+                payload, sort_keys=True, separators=(",", ":"), allow_nan=False,
+            )
+            return f"{why}{SHADOW_MIN_LOT_EVIDENCE_MARKER}{encoded}"
+        except Exception:
+            try:
+                self.log.debug(
+                    "shadow MIN_LOT evidence unavailable for %s", symbol, exc_info=True,
+                )
+            except Exception:
+                pass
+            return None
 
     def _shadow_intent_economics(self, signal, symbol, magic, si, tick, price,
                                  sl, tp, equity, risk_pct, lot):
@@ -1774,7 +1833,17 @@ class LivePortfolioEngine:
         if lot <= 0:
             disposition = ("SKIP_MIN_LOT" if "below broker min" in why
                            else "SKIP_INVALID_SIZE")
-            return OrderOutcome("skipped", disposition, reason=why)
+            shadow_reason = None
+            if disposition == "SKIP_MIN_LOT":
+                # The sizing decision above is already final.  This best-effort
+                # receipt cannot change the outcome or cause an order to send.
+                shadow_reason = self._shadow_min_lot_reason(
+                    s, symbol, si, equity, rk, lot, why,
+                )
+            return OrderOutcome(
+                "skipped", disposition, reason=why,
+                shadow_reason_detail=shadow_reason,
+            )
         if not self.send_orders:
             self.log.info("DRY_RUN_NO_SEND %s (order not sent)", module)
             return OrderOutcome("skipped", "DRY_RUN_NO_SEND",

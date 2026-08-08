@@ -173,28 +173,51 @@ def _read_dedupe_state(path):
 
 
 def _dedupe_state_across_cut(path, before, after, source_cut):
-    """Certify one actual watermark image bracketed the collector source cut."""
+    """Certify only watermark keys unchanged across the collector source cut.
+
+    ``last_acted.json`` is atomically rewritten whenever *any* book advances.  A
+    whole-file hash therefore cannot decide whether the watermark relevant to a
+    particular stale signal remained stable.  Preserve the stable per-key
+    intersection and omit every added, removed, or changed key.  The comparator
+    will fail loud only for stale signals whose own key is absent.
+    """
     before_rows, before_receipt = before
     after_rows, after_receipt = after
-    stable = (
-        before_receipt.get("available") and after_receipt.get("available") and
-        before_receipt.get("sha256") == after_receipt.get("sha256")
+    available = bool(
+        before_receipt.get("available") and after_receipt.get("available")
+    )
+    stable = bool(
+        available and before_receipt.get("sha256") == after_receipt.get("sha256")
     )
     receipt = {
         "path": str(Path(path)),
         "source_cut": source_cut.isoformat(),
-        "stable_across_source_cut": bool(stable),
+        "stable_across_source_cut": stable,
         "before": before_receipt,
         "after": after_receipt,
     }
-    if not stable:
+    if not available:
+        receipt["certified_key_count"] = 0
+        receipt["uncertified_keys"] = []
         receipt["error"] = (
-            "dedupe state was unavailable or changed while the parity source cut was collected"
+            "dedupe state was unavailable while the parity source cut was collected"
         )
         return {}, receipt
-    receipt["sha256"] = before_receipt["sha256"]
+
+    before_keys = set(before_rows)
+    after_keys = set(after_rows)
+    stable_keys = {
+        key for key in before_keys & after_keys
+        if before_rows[key] == after_rows[key]
+    }
+    certified = {key: before_rows[key] for key in sorted(stable_keys)}
+    uncertified = sorted((before_keys | after_keys) - stable_keys)
+    receipt["certified_key_count"] = len(certified)
+    receipt["uncertified_keys"] = uncertified
+    if stable:
+        receipt["sha256"] = before_receipt["sha256"]
     receipt["error"] = ""
-    return before_rows, receipt
+    return certified, receipt
 
 
 def _receipt_complete(receipt, source_coverage):

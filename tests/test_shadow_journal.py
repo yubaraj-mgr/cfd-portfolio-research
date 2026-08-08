@@ -264,6 +264,67 @@ def test_monthly_append_reuses_bucket_index_without_history_rescan(tmp_path, mon
         ))
 
 
+def test_monthly_append_failure_latches_without_family_rescan(tmp_path, monkeypatch):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    august = sj.rotated_journal_dir(path) / "2026" / "08.csv"
+    bucket = journal._writers[august]
+    append_calls = 0
+
+    def failed_append(*_args, **_kwargs):
+        nonlocal append_calls
+        append_calls += 1
+        raise sj.JournalError("simulated write failure")
+
+    def forbidden_family_read(*_args, **_kwargs):
+        raise AssertionError("degraded writer rescanned the journal family")
+
+    monkeypatch.setattr(bucket, "append_unique", failed_append)
+    monkeypatch.setattr(sj, "read_csv_records", forbidden_family_read)
+
+    with pytest.raises(sj.JournalError, match="simulated write failure"):
+        journal.append_unique(_row("first-failure", "one", "2026-08-02T00:00:00Z"))
+    with pytest.raises(sj.JournalError, match="disabled after prior coverage failure"):
+        journal.append_unique(_row("later-event", "two", "2026-08-02T01:00:00Z"))
+
+    assert append_calls == 1
+
+
+def test_monthly_append_failure_latch_requires_validating_restart(tmp_path, monkeypatch):
+    path = tmp_path / "signal_decisions.csv"
+    journal = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    journal.ensure()
+    august = sj.rotated_journal_dir(path) / "2026" / "08.csv"
+    bucket = journal._writers[august]
+    real_append = bucket.append_unique
+
+    def failed_append(*_args, **_kwargs):
+        raise sj.JournalError("transient write failure")
+
+    monkeypatch.setattr(bucket, "append_unique", failed_append)
+    with pytest.raises(sj.JournalError, match="transient write failure"):
+        journal.append_unique(_row("failed", "one", "2026-08-02T00:00:00Z"))
+
+    # Even if the disk appears writable again, this epoch cannot prove whether
+    # the failed append committed.  It must stay degraded rather than false-clean.
+    monkeypatch.setattr(bucket, "append_unique", real_append)
+    with pytest.raises(sj.JournalError, match="disabled after prior coverage failure"):
+        journal.append_unique(_row("same-epoch", "two", "2026-08-02T01:00:00Z"))
+
+    restarted = sj.MonthlyRotatedCsvFile(
+        path, TEST_FIELDS, anchor_ts="2026-08-01T00:00:00Z",
+    )
+    restarted.ensure()
+    assert restarted.append_unique(
+        _row("after-validation", "three", "2026-08-02T02:00:00Z")
+    )
+
+
 def test_registry_detects_deleted_whole_month_outside_requested_window(tmp_path):
     path = tmp_path / "signal_decisions.csv"
     journal = sj.MonthlyRotatedCsvFile(

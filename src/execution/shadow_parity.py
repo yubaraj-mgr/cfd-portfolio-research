@@ -73,6 +73,7 @@ KNOWN_RESULT_DISPOSITIONS = {
 }
 
 JOIN_CLOCK_TOLERANCE_SECONDS = 5.0
+SHADOW_MIN_LOT_EVIDENCE_MARKER = " || shadow_min_lot_v1="
 
 _MIN_LOT_REASON_RE = re.compile(
     r"^computed lot (?P<raw>[-+0-9.eE]+) below broker min (?P<minimum>[-+0-9.eE]+) "
@@ -221,56 +222,120 @@ def _finite_number(value):
     return parsed if math.isfinite(parsed) else None
 
 
-def _certify_min_lot(reason_detail, signal_intents):
-    """Validate the only economics available before the early MIN_LOT return.
-
-    This is strict internal telemetry, not an independent broker-spec receipt.
-    It prevents a bare/malformed disposition from being blessed while keeping
-    the current schema honest about what it can and cannot prove.
-    """
+def _certify_min_lot(signal_row, signal_intents):
+    """Corroborate MIN_LOT from frozen sizing inputs on the decision row."""
     if signal_intents:
         return False, (
             "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
             "MIN_LOT has an unexpected order intent even though the engine returns before "
             "intent capture",
         )
-    match = _MIN_LOT_REASON_RE.fullmatch(str(reason_detail or "").strip())
-    if match is None:
+    reason_detail = str(signal_row.get("reason_detail", "") or "").strip()
+    if SHADOW_MIN_LOT_EVIDENCE_MARKER not in reason_detail:
+        match = _MIN_LOT_REASON_RE.fullmatch(reason_detail)
+        if match is not None:
+            return False, (
+                "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED",
+                "MIN_LOT has canonical legacy telemetry but no frozen sizing receipt",
+            )
         return False, (
             "SKIP_MIN_LOT_ECONOMICS_MISSING",
-            "MIN_LOT lacks the canonical recorded sizing economics",
+            "MIN_LOT lacks canonical recorded sizing economics",
         )
-    values = {name: _finite_number(text) for name, text in match.groupdict().items()}
-    if any(value is None or value <= 0 for value in values.values()):
+    if reason_detail.count(SHADOW_MIN_LOT_EVIDENCE_MARKER) != 1:
         return False, (
             "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
-            "MIN_LOT sizing economics are non-finite or non-positive",
+            "MIN_LOT has multiple sizing evidence markers",
         )
-    raw = values["raw"]
-    minimum = values["minimum"]
-    risk_money = values["risk_money"]
-    risk_per_lot = values["risk_per_lot"]
-    # raw and risk_per_lot are printed to 6 decimals, risk_money to 2.
-    raw_pad = 0.5e-6
-    risk_pad = 0.005
-    per_lot_pad = 0.5e-6
-    denominator_low = risk_per_lot - per_lot_pad
-    if denominator_low <= 0 or raw + raw_pad >= minimum:
+    legacy_reason, encoded = reason_detail.split(SHADOW_MIN_LOT_EVIDENCE_MARKER, 1)
+    match = _MIN_LOT_REASON_RE.fullmatch(legacy_reason.strip())
+    if match is None:
         return False, (
             "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
-            "recorded computed lot is not robustly below the recorded broker minimum",
+            "MIN_LOT sizing receipt is not attached to a canonical sizer reason",
         )
-    implied_low = max(0.0, risk_money - risk_pad) / (risk_per_lot + per_lot_pad)
-    implied_high = (risk_money + risk_pad) / denominator_low
-    if raw + raw_pad < implied_low or raw - raw_pad > implied_high:
+    try:
+        evidence = json.loads(encoded)
+    except (TypeError, ValueError, json.JSONDecodeError):
+        evidence = None
+    if not isinstance(evidence, dict) or evidence.get("kind") != "MIN_LOT_SIZING_V1":
         return False, (
             "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
-            "recorded raw lot disagrees with risk_money / risk_per_lot",
+            "MIN_LOT sizing receipt is malformed or has an unknown version",
         )
-    return False, (
-        "SKIP_MIN_LOT_ECONOMICS_UNCORROBORATED",
-        "canonical sizing telemetry is internally consistent, but schema v2 does not "
-        "independently freeze the broker minimum and sizing inputs",
+    numeric_names = (
+        "equity", "risk_pct", "stop_dist", "trade_tick_size", "trade_tick_value",
+        "volume_min", "volume_step", "volume_max", "computed_raw_lot",
+        "sizer_output_lot",
+    )
+    numbers = {}
+    for name in numeric_names:
+        value = evidence.get(name)
+        numbers[name] = None if isinstance(value, bool) else _finite_number(value)
+    positive_names = set(numeric_names) - {"sizer_output_lot"}
+    if (any(numbers[name] is None or numbers[name] <= 0 for name in positive_names) or
+            numbers["sizer_output_lot"] is None or
+            numbers["sizer_output_lot"] != 0.0):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT sizing receipt has invalid numeric inputs or a nonzero sizer output",
+        )
+    if (str(evidence.get("canonical_symbol", "")) !=
+            str(signal_row.get("canonical_symbol", "")) or
+            str(evidence.get("broker_symbol", "")) !=
+            str(signal_row.get("broker_symbol", "")) or
+            str(evidence.get("sizer_reason", "")) != legacy_reason.strip()):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT sizing receipt is not bound to this signal or its sizer reason",
+        )
+    if (numbers["volume_max"] < numbers["volume_min"] or
+            numbers["volume_step"] > numbers["volume_max"]):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT broker volume limits are internally inconsistent",
+        )
+
+    risk_money = numbers["equity"] * numbers["risk_pct"] / 100.0
+    risk_per_lot = (
+        numbers["stop_dist"] * numbers["trade_tick_value"] /
+        numbers["trade_tick_size"]
+    )
+    computed_raw = risk_money / risk_per_lot
+    if (not math.isclose(
+            computed_raw, numbers["computed_raw_lot"], rel_tol=1e-12, abs_tol=1e-15,
+        ) or computed_raw >= numbers["volume_min"]):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "frozen sizing inputs do not independently prove computed lot below broker min",
+        )
+
+    printed = {name: _finite_number(text) for name, text in match.groupdict().items()}
+    if any(value is None for value in printed.values()):
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT legacy reason has non-finite numeric telemetry",
+        )
+    rounded_consistent = (
+        math.isclose(printed["raw"], computed_raw, rel_tol=0.0, abs_tol=0.500001e-6)
+        and math.isclose(
+            printed["minimum"], numbers["volume_min"], rel_tol=1e-12, abs_tol=1e-15,
+        )
+        and math.isclose(
+            printed["risk_money"], risk_money, rel_tol=0.0, abs_tol=0.005001,
+        )
+        and math.isclose(
+            printed["risk_per_lot"], risk_per_lot, rel_tol=0.0, abs_tol=0.500001e-6,
+        )
+    )
+    if not rounded_consistent:
+        return False, (
+            "SKIP_MIN_LOT_ECONOMICS_INCONSISTENT",
+            "MIN_LOT legacy reason disagrees with the frozen full-precision inputs",
+        )
+    return True, (
+        "SKIP_MIN_LOT_ECONOMICS_CORROBORATED",
+        "frozen sizing inputs independently prove the computed lot is below broker minimum",
     )
 
 
@@ -981,7 +1046,6 @@ def compare_signal_to_live(
 
     accepted_by_signal = defaultdict(list)
     cut_signal_keys = set()
-    matched_attempts = set(reserved_unique_attempts)
     for entry_key, entry_rows in ordered_entries:
         context = entry_key[0]
         pid = str(entry_rows[0].get("position_id", ""))
@@ -1010,7 +1074,6 @@ def compare_signal_to_live(
                     ))
             allocated = entry_to_intent.get(entry_key)
             if allocated is not None:
-                matched_attempts.add(allocated)
                 allocated_aid = allocated[1]
                 if unresolved_kind.get(entry_key) == "AMBIGUOUS_ID":
                     code = "AMBIGUOUS_SIGNAL_FILL_JOIN"
@@ -1122,7 +1185,6 @@ def compare_signal_to_live(
                 attempt_id=aid, position_id=pid,
             ))
             continue
-        matched_attempts.add((context, aid))
         sid = str(intent.get("signal_id", ""))
         signal_key = (context, sid)
         actual = {
@@ -1316,7 +1378,7 @@ def compare_signal_to_live(
             certification = None
             if head_code == "SKIP_MIN_LOT":
                 certification = _certify_min_lot(
-                    lifecycle_head.get("reason_detail", ""),
+                    lifecycle_head,
                     intents_by_signal.get(signal_key, ()),
                 )
             elif head_code == "SKIP_EXISTING":
@@ -1332,7 +1394,7 @@ def compare_signal_to_live(
             elif head_code == "DRY_RUN_NO_SEND":
                 certification = (False, (
                     "DRY_RUN_DISPOSITION_IN_DEMO_CONTEXT",
-                    "DRY_RUN_NO_SEND cannot certify a no-fill inside a DEMO parity ledger",
+                    "DRY_RUN_NO_SEND is inconsistent with a DEMO engine context",
                 ))
 
             if certification is not None and not certification[0]:
