@@ -16,10 +16,19 @@ The alerter reads:
 - `order_intents.csv` for the frozen signal/attempt identity used before send;
 - `order_results.csv` for broker order/deal/position identifiers; and
 - MT5 `history_deals_get` plus `positions_get`, restricted to this desk's magics, for broker truth.
-- a contemporaneous MT5 tick for broker/host clock alignment. Current-position and recorded
-  symbols are preferred; configured broker-mapped `BTCUSD` and `EURUSD` clock-only candidates
-  keep an otherwise empty ledger measurable. The freshest usable tick wins, so BTC can anchor a
-  weekend run when FX is closed. A missing or stale tick remains a coverage failure.
+- a contemporaneous MT5 tick for broker/host clock alignment. MT5 exposes BlackBull tick and deal
+  epochs in broker-server wall time, so the collector does not assume they are UTC. It derives the
+  server-to-UTC candidate from a liquid `BTCUSD` or `EURUSD` reference to the nearest 15 minutes,
+  then requires it to equal BlackBull's documented calendar value: UTC+2 in winter or UTC+3 during
+  US DST. The season is selected from trusted host UTC at the exact New York transition instants,
+  not from the untrusted broker timestamp. One shared offset normalizes every candidate before the
+  unchanged 300-second freshness test; the full offset is retained separately for history queries
+  and deal-time alignment.
+  Current-position and recorded symbols are preferred, while the broker-mapped BTC/EUR clock-only
+  candidates keep an otherwise empty ledger measurable. BTC can therefore anchor a weekend run
+  when FX is closed. A briefly unchanged but recent tick remains usable; a stale, calendar-
+  inconsistent, implausibly offset, or missing reference remains a coverage failure rather than
+  calibrating itself as another timezone.
 - the atomic demo `logs/last_acted.json` watermark, captured before and after the collector's
   source cut, solely to corroborate `SKIP_STALE`. Certification is per `(symbol, timeframe)`:
   unrelated books may advance, but a missing or changed relevant key is never trusted.

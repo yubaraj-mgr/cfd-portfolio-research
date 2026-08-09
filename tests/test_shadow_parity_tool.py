@@ -321,18 +321,25 @@ def test_owned_open_on_otherwise_quiet_run_is_high_extra_and_alerts(
     source_cut = tool.dt.datetime(
         2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
     )
+    server_offset = tool.dt.timedelta(hours=3)
+    source_receipt = _complete_source_receipt(source_cut, activation)
+    source_receipt["broker_time_adjustment_seconds"] = server_offset.total_seconds()
     monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
         "signals": [],
         "intents": [],
         "results": [],
         "close_intents": [],
         "close_results": [],
-        "deals": [_broker_open(source_cut - tool.dt.timedelta(minutes=10))],
+        # MT5 stores this BlackBull opening deal on the +3h server clock. The
+        # parity tool must align it without losing the HIGH EXTRA conclusion.
+        "deals": [_broker_open(
+            source_cut - tool.dt.timedelta(minutes=10) + server_offset,
+        )],
         "source_cut": source_cut,
         "activation": activation,
         "coverage_complete": True,
         "coverage_errors": [],
-        "source_receipt": _complete_source_receipt(source_cut, activation),
+        "source_receipt": source_receipt,
     })
     sent = []
     monkeypatch.setattr(tool, "_send_telegram", lambda chunks: sent.extend(chunks) or True)
@@ -344,6 +351,9 @@ def test_owned_open_on_otherwise_quiet_run_is_high_extra_and_alerts(
     assert saved["quiet_window_certified"] is False
     assert saved["extra"][0]["code"] == "LIVE_OPEN_WITHOUT_MODEL_SIGNAL"
     assert saved["extra"][0]["priority"] == "HIGH"
+    assert saved["extra"][0]["broker_time"] == (
+        source_cut - tool.dt.timedelta(minutes=10)
+    ).isoformat()
     assert any("EXTRA |" in chunk for chunk in sent)
 
 

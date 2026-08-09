@@ -70,6 +70,12 @@ CLOCK_WATERMARK_TOLERANCE_SECONDS = 300
 # ticking through the FX weekend; EURUSD is the ordinary-session fallback.  The
 # values are resolved through the authoritative broker map before any MT5 read.
 CLOCK_FALLBACK_CANONICAL_SYMBOLS = ("BTCUSD.a", "EURUSD.a")
+CLOCK_OFFSET_QUANTUM_SECONDS = 15 * 60
+# BlackBull documents UTC+2 winter / UTC+3 summer server time and follows the
+# US DST calendar. Both are possible over a year, but only the value expected
+# at the trusted host-UTC query time is accepted. Using raw broker wall time to
+# choose the season creates a several-hour transition ambiguity.
+CLOCK_BLACKBULL_SEASONAL_OFFSETS_SECONDS = (2 * 60 * 60, 3 * 60 * 60)
 
 
 def _path(value, default):
@@ -390,13 +396,67 @@ def _validated_account(client, stage, expected=None):
     return account, actual
 
 
+def _tick_wall_time(tick):
+    """Decode MT5's broker-server wall-clock epoch without claiming it is UTC."""
+    msc = getattr(tick, "time_msc", None)
+    sec = getattr(tick, "time", None)
+    try:
+        return dt.datetime.fromtimestamp(
+            float(msc) / 1000.0 if msc not in (None, "", 0) else float(sec),
+            tz=dt.timezone.utc,
+        )
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+
+
+def _clock_utc_now():
+    """Patchable contemporaneous host clock used only by this read-only probe."""
+    return dt.datetime.now(dt.timezone.utc)
+
+
+def _nth_sunday_utc(year, month, occurrence, hour):
+    first = dt.datetime(year, month, 1, hour, tzinfo=dt.timezone.utc)
+    first_sunday = 1 + ((6 - first.weekday()) % 7)
+    return first.replace(day=first_sunday + 7 * (occurrence - 1))
+
+
+def _blackbull_server_utc_offset_seconds(host_utc):
+    """Return BlackBull's expected +2 winter / +3 NY-DST offset.
+
+    New York enters DST at 02:00 EST (07:00 UTC) and leaves at 02:00 EDT
+    (06:00 UTC). The trusted host clock chooses the season; the untrusted broker
+    tick is then tested against it. This avoids accepting a delayed tick as the
+    other seasonal offset during a transition window.
+    """
+    start = _nth_sunday_utc(host_utc.year, 3, 2, 7)
+    end = _nth_sunday_utc(host_utc.year, 11, 1, 6)
+    return 3 * 60 * 60 if start <= host_utc < end else 2 * 60 * 60
+
+
 def _broker_clock_receipt(client, symbols, expected_context):
-    """Use a recent broker tick as an independent server/host clock watermark."""
+    """Normalize a calendar-validated broker-server tick before UTC freshness."""
     symbols = sorted({str(symbol) for symbol in symbols if symbol})
+    reference_symbols = [
+        to_broker(symbol) for symbol in CLOCK_FALLBACK_CANONICAL_SYMBOLS
+        if to_broker(symbol) in symbols
+    ]
     receipt = {
         "symbols_checked": symbols,
+        "broker_clock_raw_watermark": None,
         "broker_clock_watermark": None,
         "broker_clock_watermark_symbol": None,
+        "broker_clock_offset_reference_symbol": None,
+        "broker_clock_offset_method": "blackbull_us_dst_nearest_15m",
+        "broker_clock_offset_quantum_seconds": CLOCK_OFFSET_QUANTUM_SECONDS,
+        "broker_clock_allowed_server_utc_offsets_seconds": list(
+            CLOCK_BLACKBULL_SEASONAL_OFFSETS_SECONDS
+        ),
+        "broker_clock_expected_server_utc_offset_seconds": None,
+        "broker_server_utc_offset_candidate_seconds": None,
+        "broker_server_utc_offset_seconds": None,
+        "broker_clock_raw_skew_seconds": None,
+        "broker_clock_normalized_skew_seconds": None,
+        "broker_time_adjustment_seconds": None,
         "broker_clock_host_query_started": None,
         "broker_clock_host_query_completed": None,
         "broker_clock_host_midpoint": None,
@@ -408,23 +468,20 @@ def _broker_clock_receipt(client, symbols, expected_context):
     if not symbols or not hasattr(client.mt5, "symbol_info_tick"):
         return receipt
     _validated_account(client, "before broker clock query", expected_context)
-    host_started = dt.datetime.now(dt.timezone.utc)
-    times = []
+    if "blackbull" not in str(expected_context[0]).casefold():
+        receipt["broker_clock_reason"] = (
+            "no broker clock policy is configured for this non-BlackBull server"
+        )
+        return receipt
+    host_started = _clock_utc_now()
+    times = {}
     for symbol in symbols:
         tick = client.mt5.symbol_info_tick(symbol)
-        if tick is None:
-            continue
-        msc = getattr(tick, "time_msc", None)
-        sec = getattr(tick, "time", None)
-        try:
-            when = dt.datetime.fromtimestamp(
-                float(msc) / 1000.0 if msc not in (None, "", 0) else float(sec),
-                tz=dt.timezone.utc,
-            )
-        except (TypeError, ValueError, OverflowError, OSError):
-            continue
-        times.append((symbol, when))
-    host_completed = dt.datetime.now(dt.timezone.utc)
+        when = _tick_wall_time(tick) if tick is not None else None
+        if when is not None:
+            times[symbol] = when
+
+    host_completed = _clock_utc_now()
     _validated_account(client, "after broker clock query", expected_context)
     midpoint = host_started + (host_completed - host_started) / 2
     uncertainty = (host_completed - host_started).total_seconds() / 2
@@ -437,23 +494,92 @@ def _broker_clock_receipt(client, symbols, expected_context):
     if not times:
         receipt["broker_clock_reason"] = "broker tick query returned no usable timestamp"
         return receipt
-    watermark_symbol, watermark = max(times, key=lambda item: (item[1], item[0]))
-    # Compare broker time to the host clock surrounding the tick call itself.
-    # Using the earlier history source-cut here would mislabel slow MT5 history /
-    # positions calls as broker clock skew and corrupt every latency adjustment.
-    skew = (watermark - midpoint).total_seconds()
-    within_tolerance = (
-        abs(skew) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
+
+    valid_references = []
+    reference_diagnostics = []
+    expected_offset = _blackbull_server_utc_offset_seconds(midpoint)
+    for symbol in reference_symbols:
+        raw_time = times.get(symbol)
+        if raw_time is None:
+            continue
+        raw_skew = (raw_time - midpoint).total_seconds()
+        offset = int(round(raw_skew / CLOCK_OFFSET_QUANTUM_SECONDS)) * (
+            CLOCK_OFFSET_QUANTUM_SECONDS
+        )
+        residual = raw_skew - offset
+        valid = bool(
+            offset == expected_offset
+            and abs(residual) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
+        )
+        reference_diagnostics.append({
+            "symbol": symbol,
+            "raw_tick": raw_time.isoformat(),
+            "raw_skew_seconds": raw_skew,
+            "rounded_server_utc_offset_seconds": offset,
+            "expected_server_utc_offset_seconds": expected_offset,
+            "normalized_residual_seconds": residual,
+            "valid": valid,
+        })
+        if valid:
+            valid_references.append((raw_time, symbol, offset, expected_offset))
+    receipt["broker_clock_offset_reference_candidates"] = sorted(
+        reference_diagnostics, key=lambda row: row["symbol"],
     )
+    if not valid_references:
+        freshest_symbol, freshest = max(
+            times.items(), key=lambda item: (item[1], item[0]),
+        )
+        raw_skew = (freshest - midpoint).total_seconds()
+        receipt.update({
+            "broker_clock_raw_watermark": freshest.isoformat(),
+            "broker_clock_watermark_symbol": freshest_symbol,
+            "broker_clock_raw_skew_seconds": raw_skew,
+            "broker_server_utc_offset_candidate_seconds": (
+                int(round(raw_skew / CLOCK_OFFSET_QUANTUM_SECONDS))
+                * CLOCK_OFFSET_QUANTUM_SECONDS
+            ),
+            "broker_clock_reason": (
+                "no liquid reference produced a fresh, calendar-consistent "
+                "BlackBull server-to-UTC offset"
+            ),
+        })
+        return receipt
+
+    _anchor_raw, anchor_symbol, server_offset, expected_offset = max(valid_references)
+    normalized_times = [
+        (symbol, raw_time, raw_time - dt.timedelta(seconds=server_offset))
+        for symbol, raw_time in times.items()
+    ]
+    watermark_symbol, raw_watermark, watermark = max(
+        normalized_times, key=lambda item: (item[2], item[0]),
+    )
+    # Freshness uses the normalized residual. The full broker timestamp
+    # adjustment remains separate for deal chronology/history query boundaries.
+    raw_skew = (raw_watermark - midpoint).total_seconds()
+    normalized_skew = (watermark - midpoint).total_seconds()
+    within_tolerance = (
+        abs(normalized_skew) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
+    )
+    timestamp_adjustment = server_offset + max(0.0, normalized_skew)
     receipt.update({
+        "broker_clock_raw_watermark": raw_watermark.isoformat(),
         "broker_clock_watermark": watermark.isoformat(),
         "broker_clock_watermark_symbol": watermark_symbol,
-        "broker_host_skew_seconds": skew,
+        "broker_clock_offset_reference_symbol": anchor_symbol,
+        "broker_server_utc_offset_candidate_seconds": server_offset,
+        "broker_server_utc_offset_seconds": server_offset,
+        "broker_clock_expected_server_utc_offset_seconds": expected_offset,
+        "broker_clock_raw_skew_seconds": raw_skew,
+        "broker_clock_normalized_skew_seconds": normalized_skew,
+        # Backward-compatible downstream contract: shadow_compare currently
+        # consumes this as the non-negative broker timestamp adjustment.
+        "broker_host_skew_seconds": timestamp_adjustment,
+        "broker_time_adjustment_seconds": timestamp_adjustment,
         "broker_clock_watermark_ok": within_tolerance,
         "broker_clock_reason": (
-            "broker tick and contemporaneous host query clock are within tolerance"
+            "server-offset-normalized broker tick and host query are within tolerance"
             if within_tolerance else
-            f"broker tick/host skew exceeds {CLOCK_WATERMARK_TOLERANCE_SECONDS}s"
+            f"normalized broker tick/host skew exceeds {CLOCK_WATERMARK_TOLERANCE_SECONDS}s"
         ),
     })
     return receipt
@@ -853,8 +979,17 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                     in fallback_clock_symbols
                 ),
             })
+            logger.info(
+                "broker clock reference=%s server_utc_offset=%s normalized_skew=%s "
+                "timestamp_adjustment=%s watermark_ok=%s",
+                clock_receipt.get("broker_clock_offset_reference_symbol"),
+                clock_receipt.get("broker_server_utc_offset_seconds"),
+                clock_receipt.get("broker_clock_normalized_skew_seconds"),
+                clock_receipt.get("broker_time_adjustment_seconds"),
+                clock_receipt.get("broker_clock_watermark_ok"),
+            )
             history_to = source_cut
-            positive_skew = clock_receipt.get("broker_host_skew_seconds")
+            positive_skew = clock_receipt.get("broker_time_adjustment_seconds")
             uncertainty = float(clock_receipt.get("broker_clock_uncertainty_seconds") or 0.0)
             if (deals_api_succeeded and
                     clock_receipt.get("broker_clock_watermark_ok") and
