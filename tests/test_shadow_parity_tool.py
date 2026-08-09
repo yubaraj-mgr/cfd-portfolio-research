@@ -374,7 +374,7 @@ def test_owned_open_on_otherwise_quiet_run_is_high_extra_and_alerts(
     assert saved["extra"][0]["broker_time"] == (
         source_cut - tool.dt.timedelta(minutes=10)
     ).isoformat()
-    assert any("EXTRA |" in chunk for chunk in sent)
+    assert any("Unexpected live trade" in chunk for chunk in sent)
 
 
 def test_run_build_report_glue_end_to_end(tmp_path, monkeypatch):
@@ -444,13 +444,13 @@ def test_telegram_uses_ops_and_failure_overrides_findings_to_three(tmp_path, mon
 
     monkeypatch.setattr(tool, "_send_telegram", fail_send)
     assert tool.run(_args(tmp_path, telegram=True)) == 3
-    assert any("EXTRA |" in chunk for chunk in sent)
+    assert any("Unexpected live trade" in chunk for chunk in sent)
     saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
     assert saved["status"] == "FINDINGS_AND_COVERAGE_INCOMPLETE"
     assert saved["coverage"][-1]["code"] == "TELEGRAM_DELIVERY_FAILED"
 
 
-def test_missed_telegram_line_has_exact_operator_format():
+def test_missed_telegram_line_is_plain_english():
     report = _report("CLEAN")
     report["status"] = "FINDINGS"
     report["counts"]["missed"] = 1
@@ -462,12 +462,11 @@ def test_missed_telegram_line_has_exact_operator_format():
         "reason_detail": "lot calculation failed",
     }]
 
-    lines = "\n".join(tool.render_telegram(report)).splitlines()
-    assert (
-        "MISSED | GBPJPY_BOS_Long | GBPJPY.a | bar=2026-08-06T09:00:00 | "
-        "disposition=SKIP_INVALID_SIZE | reason=lot calculation failed | "
-        "no broker open after 300s"
-    ) in lines
+    text = "\n".join(tool.render_telegram(report))
+    assert "A planned trade did not open" in text
+    assert "GBP/JPY" in text
+    assert "signalled 6 Aug 09:00" in text
+    assert "no trade appeared after 5 min" in text
 
 
 def test_render_telegram_failure_is_operational_exit_three(tmp_path, monkeypatch):
@@ -589,8 +588,8 @@ def test_stale_skip_stays_clean_during_unrelated_watermark_churn(tmp_path, monke
     assert report["explained"][0]["evidence_code"] == (
         "SKIP_STALE_WATERMARK_CORROBORATED"
     )
-    assert any("PARITY OK" in chunk for chunk in sent)
-    assert not any("COVERAGE FAILURE" in chunk for chunk in sent)
+    assert any("All good" in chunk for chunk in sent)
+    assert not any("❗" in chunk for chunk in sent)
 
 
 def test_report_write_failure_still_sends_operational_failure(tmp_path, monkeypatch):
@@ -606,7 +605,7 @@ def test_report_write_failure_still_sends_operational_failure(tmp_path, monkeypa
     monkeypatch.setattr(tool, "_send_telegram", lambda chunks: sent.extend(chunks) or True)
 
     assert tool.run(_args(tmp_path, telegram=True)) == 3
-    assert any("REPORT_WRITE_FAILED" in chunk and "disk full" in chunk for chunk in sent)
+    assert any("could not run" in chunk and "disk full" in chunk for chunk in sent)
 
 
 def test_logging_bootstrap_failure_is_operational_exit_three(tmp_path, monkeypatch):

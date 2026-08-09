@@ -944,12 +944,11 @@ def test_dry_run_disposition_can_never_explain_a_demo_signal():
 def test_telegram_contract_and_chunk_limit():
     clean = _compare()
     clean_message = render_telegram(clean)
-    assert clean_message == [
-        f"✅ SIGNAL↔LIVE PARITY OK | DEMO | cut={clean['source_cut']} | "
-        "signals=0 | broker_opens=0 | EXTRA=0 | MISSED=0"
-    ]
+    clean_text = "\n".join(clean_message)
+    assert "✅ All good" in clean_text
+    assert "your live trades match the strategy" in clean_text
 
     findings = _compare(deals=[_deal(token="")])
     chunks = render_telegram(findings, max_chars=256)
     assert all(len(chunk) <= 256 for chunk in chunks)
-    assert "EXTRA |" in "\n".join(chunks)
+    assert "Unexpected live trade" in "\n".join(chunks)

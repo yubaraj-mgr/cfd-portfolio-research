@@ -1551,45 +1551,137 @@ def _chunk_lines(lines, max_chars=3500, continued_header="SIGNAL↔LIVE PARITY (
     return chunks
 
 
+_TELEGRAM_MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
+                    "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+_TELEGRAM_SYMBOL_NAMES = {
+    "XAUUSD": "Gold", "XAGUSD": "Silver", "BTCUSD": "Bitcoin", "ETHUSD": "Ethereum",
+    "US500": "US 500", "SPX500": "US 500", "USTEC": "US Tech 100", "NAS100": "US Tech 100",
+    "US30": "US 30", "WTI": "Crude Oil", "XTIUSD": "Crude Oil", "USOIL": "Crude Oil",
+    "XBRUSD": "Brent Oil",
+}
+_TELEGRAM_COVERAGE_REASONS = {
+    "UNCLEAN_PREVIOUS_INSTANCE": "the recorder was interrupted before it finished writing",
+    "SOURCE_COVERAGE_INCOMPLETE": "some of the trade records could not be read",
+    "TELEGRAM_DELIVERY_FAILED": "a message could not be delivered",
+}
+
+
+def _friendly_symbol(symbol):
+    """Turn a broker symbol (XAUUSD.a) into something a person reads (Gold (XAUUSD))."""
+    base = str(symbol or "").split(".")[0].strip().upper()
+    if not base:
+        return "a market"
+    if base in _TELEGRAM_SYMBOL_NAMES:
+        return f"{_TELEGRAM_SYMBOL_NAMES[base]} ({base})"
+    if len(base) == 6 and base.isalpha():           # an FX pair -> AAA/BBB
+        return f"{base[:3]}/{base[3:]}"
+    return base
+
+
+def _friendly_when(value):
+    """Turn an ISO timestamp into '6 Aug 09:00' / '6 Aug 2026'; degrade gracefully."""
+    text = str(value or "").strip()
+    if not text or text.upper() == "UNKNOWN":
+        return "time unknown"
+    stamp = re.match(r"(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})", text)
+    if stamp:
+        _y, month, day, hour, minute = stamp.groups()
+        return f"{int(day)} {_TELEGRAM_MONTHS[int(month) - 1]} {hour}:{minute}"
+    date = re.match(r"(\d{4})-(\d{2})-(\d{2})", text)
+    if date:
+        year, month, day = date.groups()
+        return f"{int(day)} {_TELEGRAM_MONTHS[int(month) - 1]} {year}"
+    return text
+
+
+def _coverage_reason(cov):
+    code = str((cov or {}).get("code", "")).upper()
+    if code in _TELEGRAM_COVERAGE_REASONS:
+        return _TELEGRAM_COVERAGE_REASONS[code]
+    return str((cov or {}).get("message", "") or "the check could not be completed")
+
+
 def render_telegram(report, max_chars=3500):
+    """Plain-English, phone-friendly parity message. Machine detail lives in the
+    saved JSON/Markdown report; this is what a person reads at a glance."""
     counts = report.get("counts", {})
-    cut = report.get("source_cut", "UNKNOWN")
+    when = _friendly_when(report.get("source_cut"))
     status = report.get("status", "UNKNOWN")
+    extra = report.get("extra", []) or []
+    missed = report.get("missed", []) or []
+    coverage = report.get("coverage", []) or []
+
     if status == "CLEAN":
         return _chunk_lines([
-            "✅ SIGNAL↔LIVE PARITY OK | DEMO | "
-            f"cut={cut} | signals={counts.get('signals', 0)} | "
-            f"broker_opens={counts.get('broker_opens', 0)} | EXTRA=0 | MISSED=0"
-        ], max_chars)
+            "✅ All good — your live trades match the strategy",
+            f"Today: {counts.get('signals', 0)} signal(s) and "
+            f"{counts.get('broker_opens', 0)} live trade(s). Everything lines up — "
+            "nothing for you to do.",
+            f"— demo account · {when}",
+        ], max_chars, continued_header="(continued)")
 
     lines = []
-    if report.get("coverage"):
-        first = report["coverage"][0]
+    if extra:
+        lines.append("🚨 Unexpected live trade" + ("s" if len(extra) > 1 else ""))
         lines.append(
-            "❌ SIGNAL↔LIVE PARITY COVERAGE FAILURE | DEMO | "
-            f"stage={first.get('code', 'UNKNOWN')} | {first.get('message', '')} | "
-            "no clean parity conclusion"
+            "Your bot is in "
+            + (f"{len(extra)} trades" if len(extra) > 1 else "a trade")
+            + " the strategy never asked for:"
         )
-    if report.get("extra") or report.get("missed"):
-        lines.append(
-            "🚨 SIGNAL↔LIVE PARITY | DEMO | "
-            f"cut={cut} | EXTRA={counts.get('extra', 0)} | MISSED={counts.get('missed', 0)}"
-        )
-    for item in report.get("extra", []):
-        lines.append(
-            "EXTRA | {module} | {symbol} | bar={bar_dt} | magic={magic} | "
-            "position={position_id} | deal={deal_ticket} | {message}".format(**item)
-        )
-    for item in report.get("missed", []):
-        lines.append(
-            "MISSED | {module} | {symbol} | bar={bar_dt} | disposition={disposition} | "
-            "reason={reason_detail} | no broker open after {grace:.0f}s".format(
-                grace=float(report.get("grace_seconds", 0.0)), **item,
+        for item in extra:
+            ticket = item.get("position_id") or item.get("deal_ticket") or "?"
+            lines.append(
+                f"• {_friendly_symbol(item.get('symbol'))} — opened "
+                f"{_friendly_when(item.get('bar_dt') or item.get('broker_time'))}"
             )
+            lines.append(f"   find it in MT5 · ticket #{ticket}")
+        lines.append(
+            "What to do: open MT5 and check "
+            + ("these trades" if len(extra) > 1 else "this trade")
+            + " — the bot should not be in "
+            + ("them." if len(extra) > 1 else "it.")
         )
+
+    if missed:
+        if lines:
+            lines.append("")
+        lines.append("🚨 A planned trade did not open" if len(missed) == 1
+                     else "🚨 Some planned trades did not open")
+        minutes = max(1, round(float(report.get("grace_seconds", 0.0) or 0.0) / 60.0))
+        lines.append(
+            "The strategy wanted "
+            + ("this trade" if len(missed) == 1 else "these trades")
+            + ", but nothing opened on the broker:"
+        )
+        for item in missed:
+            lines.append(
+                f"• {_friendly_symbol(item.get('symbol'))} — signalled "
+                f"{_friendly_when(item.get('bar_dt'))}"
+            )
+            lines.append(f"   sent, but no trade appeared after {minutes} min")
+        lines.append("What to do: check why it did not fill (spread, margin, or timing).")
+
+    if coverage:
+        if lines:
+            lines.append("")
+        if extra or missed:
+            lines.append("❗ Also: some checks could not be confirmed")
+            lines.append(f"Reason: {_coverage_reason(coverage[0])}")
+        else:
+            lines.append("❗ Tonight's trade check could not run")
+            lines.append(f"Reason: {_coverage_reason(coverage[0])}")
+            lines.append(
+                "So there is no clean all-clear this time. This is not necessarily a "
+                "trade problem — it just could not be verified."
+            )
+
     if not lines:
-        lines.append("❌ SIGNAL↔LIVE PARITY COVERAGE FAILURE | DEMO | stage=UNKNOWN | no parity conclusion")
-    return _chunk_lines(lines, max_chars)
+        lines.append("❗ Tonight's trade check could not run — no clear result. "
+                     "Please check the engine.")
+
+    lines.append("")
+    lines.append(f"— demo account · {when}")
+    return _chunk_lines(lines, max_chars, continued_header="(continued)")
 
 
 def _atomic_text(path, text):
