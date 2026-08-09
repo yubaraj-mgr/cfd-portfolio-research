@@ -471,8 +471,18 @@ def _broker_time(row, adjustment_seconds=0.0):
             return None
     if not math.isfinite(seconds) or seconds <= 0:
         return None
+    recorded_adjustment = row.get(
+        "broker_time_adjustment_seconds_at_collection", ""
+    )
+    try:
+        recorded_adjustment = float(recorded_adjustment)
+    except (TypeError, ValueError):
+        recorded_adjustment = None
+    if (recorded_adjustment is None or not math.isfinite(recorded_adjustment) or
+            recorded_adjustment < 0):
+        recorded_adjustment = float(adjustment_seconds)
     return dt.datetime.fromtimestamp(
-        seconds - float(adjustment_seconds), tz=dt.timezone.utc,
+        seconds - recorded_adjustment, tz=dt.timezone.utc,
     )
 
 

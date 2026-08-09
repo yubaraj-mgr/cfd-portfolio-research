@@ -4,6 +4,7 @@ import csv
 import json
 import os
 import shutil
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -62,6 +63,17 @@ def _economics():
         "trade_tick_value": 0.10,
         "volume_step": 0.01,
     }
+
+
+def _seal_cycle(observer, *, sequence=1, epoch_id=None):
+    epoch_id = epoch_id or f"epoch-{sequence}"
+    observer.record_cycle_started(
+        epoch_id=epoch_id, accepted_sequence=sequence,
+    )
+    observer.record_cycle_completed(
+        epoch_id=epoch_id, deferred_queue_depth=0, pending_drop_count=0,
+    )
+    return epoch_id
 
 
 def test_source_receipt_ignores_outputs_but_changes_with_runtime_source(
@@ -486,6 +498,161 @@ def test_unclean_previous_observer_instance_is_permanent_coverage(tmp_path):
     assert rows[0]["record_key"] == "instance-a"
 
 
+def test_hard_stop_between_sealed_cycles_recovers_with_full_integrity_proof(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    first.record_decision(
+        _signal(), "HOLD_CLOSED", terminal=True, fill_expected=False,
+    )
+    _seal_cycle(first)
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    assert restarted.coverage.read() == []
+    liveness = json.loads(
+        (tmp_path / sj.LIVENESS_FILENAME).read_text(encoding="utf-8")
+    )
+    proof = liveness["previous_instance_recovery"]
+    assert proof["code"] == "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED"
+    assert proof["previous_engine_instance_id"] == "instance-a"
+    assert proof["prior_liveness_state"] == "CYCLE_COMPLETED"
+    assert proof["deferred_queue_depth_at_seal"] == 0
+    assert proof["pending_drop_count_at_seal"] == 0
+    assert proof["deferred_queue_drained"] is True
+    assert proof["consistent_at_rest"] is True
+    assert proof["all_journals_consistent"] is True
+    assert set(proof["journals"]) == {spec[0] for spec in sj.ENGINE_JOURNAL_SPECS}
+    for journal in proof["journals"].values():
+        assert journal["fingerprint_matches"] is True
+        assert journal["row_count_matches"] is True
+        assert journal["schema_valid"] is True
+        assert journal["segment_shape_valid"] is True
+        assert journal["no_stranded_temp"] is True
+        assert journal["all_buckets_committed"] is True
+        assert journal["no_orphans"] is True
+        assert journal["consistent"] is True
+
+
+def test_runtime_epoch_seals_reuse_clean_family_integrity_cache(tmp_path, monkeypatch):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    real_fingerprint = sj._rows_fingerprint
+    calls = []
+
+    def counted(rows, fields):
+        calls.append(tuple(fields))
+        return real_fingerprint(rows, fields)
+
+    monkeypatch.setattr(sj, "_rows_fingerprint", counted)
+    _seal_cycle(observer, sequence=1)
+    assert len(calls) == len(sj.ENGINE_JOURNAL_SPECS)
+
+    calls.clear()
+    _seal_cycle(observer, sequence=2)
+    assert calls == []
+
+    observer.record_decision(
+        _signal(), "HOLD_CLOSED", terminal=True, fill_expected=False,
+    )
+    calls.clear()
+    _seal_cycle(observer, sequence=3)
+    assert calls == [tuple(sj.SIGNAL_FIELDS)]
+
+
+def test_new_cycle_wins_while_prior_seal_hashes_without_blocking_producer(
+    tmp_path, monkeypatch,
+):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    observer.record_cycle_started(epoch_id="epoch-1", accepted_sequence=1)
+    scan_started = threading.Event()
+    release_scan = threading.Event()
+    second_started = threading.Event()
+    real_integrity = sj._all_journal_integrity
+
+    def slow_integrity(*args, **kwargs):
+        scan_started.set()
+        assert release_scan.wait(2.0)
+        return real_integrity(*args, **kwargs)
+
+    monkeypatch.setattr(sj, "_all_journal_integrity", slow_integrity)
+    completion = threading.Thread(
+        target=observer.record_cycle_completed,
+        kwargs={"epoch_id": "epoch-1"},
+    )
+    completion.start()
+    assert scan_started.wait(1.0)
+
+    next_cycle = threading.Thread(
+        target=lambda: (
+            observer.record_cycle_started(epoch_id="epoch-2", accepted_sequence=2),
+            second_started.set(),
+        ),
+    )
+    next_cycle.start()
+    assert second_started.wait(1.0), "journal hashing blocked the next engine cycle"
+
+    release_scan.set()
+    completion.join(2.0)
+    next_cycle.join(2.0)
+    assert not completion.is_alive() and not next_cycle.is_alive()
+    epoch = json.loads(observer.epoch_path.read_text(encoding="utf-8"))
+    liveness = json.loads(observer.liveness_path.read_text(encoding="utf-8"))
+    assert epoch["state"] == "IN_PROGRESS"
+    assert epoch["epoch_id"] == "epoch-2"
+    assert liveness["state"] == "OBSERVER_INITIALIZED"
+
+
+def test_mid_cycle_hard_stop_remains_fatal_and_is_not_recovered(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    _seal_cycle(first, sequence=1)
+    first.record_cycle_started(epoch_id="epoch-2", accepted_sequence=2)
+    first.record_decision(
+        _signal(), "HOLD_CLOSED", terminal=True, fill_expected=False,
+    )
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    rows = restarted.coverage.read()
+    assert rows[-1]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
+    assert "not a sealed" in rows[-1]["error_detail"]
+    liveness = json.loads(
+        (tmp_path / sj.LIVENESS_FILENAME).read_text(encoding="utf-8")
+    )
+    assert "previous_instance_recovery" not in liveness
+
+
+def test_stranded_temp_or_post_seal_fingerprint_change_blocks_recovery(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    _seal_cycle(first)
+    temp = sj.event_segment_dir(first.signals.path) / ".interrupted.csv.tmp"
+    temp.write_text("partial", encoding="utf-8")
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    rows = restarted.coverage.read()
+    assert rows[-1]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
+    assert "stranded journal temp" in rows[-1]["error_detail"]
+
+
+def test_collector_owned_broker_temp_does_not_poison_engine_epoch_seal(tmp_path):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    broker_segments = sj.event_segment_dir(tmp_path / "broker_deals.csv")
+    broker_segments.mkdir(parents=True)
+    (broker_segments / ".collector-in-progress.csv.tmp").write_text(
+        "collector-owned", encoding="utf-8",
+    )
+
+    _seal_cycle(observer)
+
+    epoch = json.loads(observer.epoch_path.read_text(encoding="utf-8"))
+    assert epoch["state"] == "SEALED"
+    assert epoch["all_journals_consistent"] is True
+
+
 def test_restart_publishes_new_instance_unhealthy_before_context_changes(
     tmp_path, monkeypatch
 ):
@@ -542,6 +709,25 @@ def test_tampered_clean_epoch_cannot_suppress_unclean_coverage(tmp_path):
     rows = restarted.coverage.read()
     assert rows[-1]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
     assert "invalid source provenance" in rows[-1]["error_detail"]
+
+
+def test_clean_shutdown_flag_cannot_hide_post_seal_journal_loss(tmp_path):
+    first = sj.ShadowLedgerObserver(tmp_path, _context(instance="instance-a"))
+    first.record_decision(
+        _signal(), "HOLD_CLOSED", terminal=True, fill_expected=False,
+    )
+    _seal_cycle(first)
+    first.record_clean_shutdown()
+    segment = next(sj.event_segment_dir(first.signals.path).glob("*.csv"))
+    segment.unlink()
+
+    restarted = sj.ShadowLedgerObserver(
+        tmp_path, _context(instance="instance-b"),
+    )
+
+    rows = restarted.coverage.read()
+    assert rows[-1]["stage"] == "UNCLEAN_PREVIOUS_INSTANCE"
+    assert "fingerprints do not match" in rows[-1]["error_detail"]
 
 
 def test_duplicate_result_is_idempotent_but_changed_payload_collides(tmp_path, monkeypatch):

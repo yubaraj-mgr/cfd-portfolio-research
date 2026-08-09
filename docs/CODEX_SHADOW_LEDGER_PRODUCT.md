@@ -1,9 +1,10 @@
 # Codex Shadow Ledger - Final Isolated Review Candidate
 
-Status: **built and source-tested; default-off, branch-only, undeployed, and not yet terminal-validated**.
+Status: **the prior observer/parity baseline is running on DEMO; the restart-integrity,
+per-fact clock, and DST hardening described below is pending controlled reactivation and review**.
 
-Branch: `codex/shadow-ledger-prototype`
-Base commit: `624005a1949d79875abd89266ede9d3f4d5a18b6`
+Branch: `codex/signal-live-parity-alert`
+Final-hardening base: `776cae0c479f32007ba1968f36c4cd31e12a6e7a`
 Original design basis: `docs/SHADOW_LEDGER_DESIGN.md`
 Implementation truth: this document plus the current source. Red-team review deliberately changed
 several details from the original design.
@@ -42,13 +43,24 @@ action. It never closes, resizes, retries, throttles, or cuts a position.
   timeout-close quote and close send.
 - Signal decisions and broker results are deferred until broker-critical work finishes. Continuous
   and `--once` modes use the same single nonblocking 1,024-batch FIFO writer.
+- At the outer polling-cycle boundary, before broker work begins, the observer performs one small
+  synchronous fsync + atomic replace to mark the epoch `IN_PROGRESS`. It is not in either
+  quote-to-send path, and an exception disables a clean seal without changing the trading
+  decision. A kernel-level filesystem stall can nevertheless stall that polling cycle. This is the
+  explicit availability cost of proving that a hard kill was between cycles rather than hiding a
+  lost in-memory batch; a purely asynchronous marker cannot provide that proof.
 - Rejected background handoffs are coalesced into one bounded in-memory coverage marker with lost
   batch/receipt counters. A completed-cycle heartbeat is withheld until every evidence callback in
   its batch succeeds. A normal shutdown spends at most five seconds draining accepted work and
   persisting every residual loss generation before stopping the writer.
-- A clean shutdown seals the observer epoch only after that drain. The next process permanently
-  records `UNCLEAN_PREVIOUS_INSTANCE` if the prior process had no clean seal, so the enqueue-to-fsync
-  crash window cannot be hidden by a fresh heartbeat after restart.
+- Every broker cycle first invalidates the prior epoch seal. After all evidence callbacks succeed,
+  the writer can publish `CYCLE_COMPLETED` only with an atomic epoch receipt proving an empty queue,
+  no pending loss marker, matching accepted/drained sequences, and fingerprints for all seven
+  engine journals. On restart, a hard stop between completed cycles is independently revalidated
+  from those durable bytes and reported as the nonfatal note
+  `UNCLEAN_PREVIOUS_INSTANCE_RECOVERED`. A missing/mismatched seal, mid-cycle stop, nonempty queue,
+  stranded temp, corrupt receipt, or journal mismatch retains the fatal
+  `UNCLEAN_PREVIOUS_INSTANCE` global coverage taint.
 - Cycle-completion time is frozen by the engine before enqueue, so a stalled writer cannot make an
   old cycle look newly alive when disk I/O recovers. Reconciliation also requires liveness to match
   a stable `current_context.json` engine instance and source receipt.
@@ -59,14 +71,21 @@ action. It never closes, resizes, retries, throttles, or cuts a position.
 
 ## 3. Storage and identity
 
-The ledger uses schema v2 and requires a fresh directory; there is no in-place migration.
+The ledger uses schema v2 and requires a fresh directory; there is no in-place migration. This
+revision adds a frozen `broker_time_adjustment_seconds_at_collection` field to both reconciler-owned
+broker journals. Their old CSV headers are therefore intentionally incompatible. The already-active
+pre-revision ledger also has no durable epoch receipts and contains an immutable fatal restart row,
+so it cannot honestly be upgraded or declared clean in place. Preserve it as an archive and start a
+new empty activation directory. Do not delete, rewrite, backfill, or ask the collector to quarantine
+the old evidence as a migration.
 
 Monthly rotation is optional and default-off. With `--shadow-ledger-rotate-monthly`, the seven
 engine-written time-series journals are stored under
 `<ledger>/<journal-stem>/<YYYY>/<MM>.csv`, bucketed by `event_ts` in UTC; every month keeps the
 same atomic `.events` append contract. A root-level atomic registry records PENDING/COMMITTED
 buckets so deleting an entire old month or family cannot look like an empty clean history.
-Activation, liveness, contexts, and other singleton receipts remain at their fixed root paths.
+Activation, liveness, `observer_epoch.json`, contexts, and other singleton receipts remain at their
+fixed root paths.
 Readers merge any legacy flat rows and open only rotated months intersecting the requested window.
 If a rotated append fails, that writer epoch latches the coverage failure and rejects later observer
 appends without repeatedly rescanning the full family. A restart revalidates durable storage before
@@ -88,9 +107,10 @@ receipt binds the 40-character Git HEAD to a SHA-256 of the top-level live entry
 every Python file under `src/`; generated ledgers/reports cannot invalidate it, while changed
 runtime source does. Missing or `UNKNOWN` provenance fails coverage.
 Positions use MT5 `POSITION_IDENTIFIER`; mutable tickets remain separate. `activation.json` is an
-immutable first-coverage boundary. `observer_liveness.json` is an atomic current-state receipt: only
-a fresh `CYCLE_COMPLETED` heartbeat from the same exact source and current engine instance can
-support a clean report; initialization alone cannot.
+immutable first-coverage boundary. `observer_epoch.json` binds the exact drained cycle to all seven
+journal receipts. `observer_liveness.json` names that epoch and proof hash: only a fresh,
+independently revalidated `CYCLE_COMPLETED` pair from the same exact source and current engine
+instance can support a clean report; initialization or a bare self-reported heartbeat cannot.
 
 The reconciler uses one nonblocking OS lock per normalized ledger path. Its hashed lock file lives
 beside, not inside, the ledger, so an early collector run cannot poison first activation.
@@ -111,10 +131,14 @@ reserved/header-only in this integration. The engine does not make a post-fill o
 
 Reconciler-written broker journals:
 
-- `broker_deals.csv`: immutable entry/exit deals by broker deal ticket.
+- `broker_deals.csv`: immutable entry/exit deals by broker deal ticket. Each fact freezes the
+  broker-to-host timestamp adjustment measured when that fact was first collected; later DST
+  changes cannot rewrite its chronology.
 - `position_snapshots.csv`: every complete collection writes present current positions with volume,
-  entry, SL, TP, and accrued swap. A complete empty/current query writes one identity-only absence
-  tombstone for a previously present position. Failed or incomplete queries never invent absence.
+  entry, SL, TP, accrued swap, and that collection's broker-time adjustment. A complete
+  empty/current query writes one identity-only absence tombstone for a previously present position
+  and carries forward the prior fact's adjustment. Failed or incomplete queries never invent
+  absence.
 
 The reconciler also atomically replaces Markdown and JSON reports. A failed run replaces any stale
 last-good report with a fresh failure receipt.
@@ -145,10 +169,14 @@ The comparator additionally detects or quarantines:
 - stale attempts and missing signal dispositions.
 
 A tombstone observed after the deal-history cut defers the missing-exit judgment until the next
-collection. Broker/host chronology uses a contemporaneous tick/host midpoint. Positive broker-ahead
-skew expands and repeats the history query before timestamps are aligned; negative last-tick lag is
-reported but not used to shift facts forward. Account identity is validated around every MT5 query,
-including the final broker-native cash-risk calculations.
+collection. Broker/host chronology uses a contemporaneous tick/host midpoint. The nearest-15-minute
+derived offset is accepted only when it is one of BlackBull's observed values, UTC+2 or UTC+3, and
+the normalized residual remains within 300 seconds. The NY-DST calendar is a soft cross-check:
+disagreement is persisted as `BROKER_CLOCK_CALENDAR_OFFSET_DISAGREEMENT` with severity `NOTE`, never
+a false coverage failure. Positive broker-ahead adjustment expands and repeats the history query;
+each persisted fact then retains its own adjustment so a later seasonal change cannot move old
+deals across activation, grace, or quiet-window boundaries. Account identity is validated around
+every MT5 query, including the final broker-native cash-risk calculations.
 
 ## 6. B, P, A, and cost truth
 
@@ -203,23 +231,37 @@ they are never blended into one flattering or alarming number.
 
 ## 8. Operation and exit semantics
 
-Proposed demo launch for review:
+Controlled demo reactivation must use a new empty ledger directory:
 
 ```powershell
-python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger_v2
+python run_portfolio_live.py --mode demo --shadow-ledger-dir <fresh-ledger-dir>
 ```
 
 Optional monthly storage (same observer behavior, different journal layout):
 
 ```powershell
-python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger_v2 --shadow-ledger-rotate-monthly
+python run_portfolio_live.py --mode demo --shadow-ledger-dir <fresh-ledger-dir> --shadow-ledger-rotate-monthly
 ```
 
 Proposed read-only collection/report command:
 
 ```powershell
-python tools/shadow_reconcile.py --ledger-dir logs/shadow_ledger_v2
+python tools/shadow_reconcile.py --ledger-dir <fresh-ledger-dir>
 ```
+
+Cutover is deliberately manual and fail-loud:
+
+1. Stop the nightly parity task and stop the DEMO engine cleanly where possible.
+2. Rename the entire existing ledger directory to a timestamped, read-only archive. Never merge its
+   CSVs into the new directory and never delete it as part of deployment.
+3. Deploy the observer and collector from the same exact source commit.
+4. Start the DEMO engine with one new empty directory and the intended rotation flag.
+5. Wait for a sealed `CYCLE_COMPLETED` heartbeat, then run the reconciler without Telegram.
+6. Enable the scheduled parity task only after that fresh-activation report is complete.
+
+There is no automatic migration, activation reset, fatal-row suppression, or old-header backfill.
+Running the new collector against the old directory is an operational mistake: strict headers fail,
+and its general corruption recovery may quarantine broker files while still returning exit 3.
 
 The collector must run recurrently while the demo engine runs. Default liveness grace is 300
 seconds. All grace inputs must be finite and non-negative. CLI exit codes are strict:
@@ -240,11 +282,13 @@ observer flag and collector, so the product is **NOT ACTIVE** and a restart woul
 
 Current isolated-source receipt:
 
-- Dedicated eight-file shadow suite: **280 passed**.
+- Dedicated nine-file shadow suite (including the production-day simulation):
+  **329 passed**.
 - Full maintained test directory excluding the separately receipted golden-master test:
-  **509 passed, 13 skipped**.
-- Data-enabled golden-master outputs matched all frozen fingerprints in a disposable output folder
-  (about 313.5 seconds).
+  **558 passed, 13 skipped**.
+- The data-dependent golden-master rerun skipped in this isolated clone because its two gitignored
+  MT5 candle directories are absent. The three checked-in artifacts independently match the frozen
+  fingerprints below, and both live-book parity tests pass.
 - `portfolio_backtest_full.py` and `tests/test_regression.py` have no diff.
 
 Frozen hashes:
@@ -262,17 +306,17 @@ Compile, CLI, diff, and secret-scan receipts are recorded in `CODEX_FINDINGS.md`
 - No terminal-connected demo lifecycle has been run in this environment.
 - A-open/initial-SL state is unverified by design; periodic snapshots prove only observed current
   state.
-- A hard process kill can lose queued intents, results, or decision-only evidence before fsync. A
-  missing fill/intention is detected from broker facts where possible, and every unclean restart is
-  permanently coverage-incomplete; a rejected/no-fill attempt cannot silently inherit a clean
-  epoch.
+- A hard process kill during a broker cycle, while a write is queued, or with any unsealed/mismatched
+  durable state remains permanently coverage-incomplete. Only a hard stop proven to be between
+  fully sealed cycles is recovered as a note; the proof is byte- and queue-bound, not time-based.
 - Observer initialization failure deliberately preserves trading and disables the observer; the
   collector/liveness check exposes the missing current observer while that gap remains current.
-- Because capture is default-off and is forbidden from blocking trading, the ledger cannot prove
-  that no separate, sequential engine process ran without `--shadow-ledger-dir` between a prior
-  clean seal and a later opt-in start. A clean report certifies the active observed epoch, not
-  launcher/watchdog continuity. Deployment adoption or an independent process monitor is required
-  for that stronger claim.
+- Capture is default-off. Except for the outer-cycle `IN_PROGRESS` durability marker, observer work
+  stays off the engine thread and every observer exception fails open. The marker can delay a poll
+  if the filesystem itself stalls; this is the deliberate proof/availability tradeoff above, not a
+  claimed zero-latency path. The ledger also cannot prove that no separate sequential engine ran
+  without `--shadow-ledger-dir`; launcher/watchdog continuity still needs deployment control or an
+  independent process monitor.
 - Demo fills validate plumbing, not real-money slippage.
 - Retired sleeve/wind-down lifecycle instrumentation remains outside this comparison.
 

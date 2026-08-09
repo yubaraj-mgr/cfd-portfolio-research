@@ -16,6 +16,7 @@ import json
 import math
 import os
 import sys
+import time
 import uuid
 from pathlib import Path
 
@@ -38,6 +39,9 @@ from src.execution.shadow_compare import (
 )
 from src.execution.shadow_ledger import (
     ACTIVATION_FILENAME,
+    EPOCH_FILENAME,
+    EPOCH_PROOF_VERSION,
+    ENGINE_JOURNAL_SPECS,
     LIVENESS_FILENAME,
     ROTATION_FILENAME,
     CLOSE_INTENT_FIELDS,
@@ -60,21 +64,23 @@ from src.execution.shadow_ledger import (
     valid_source_receipt,
     validate_activation_timestamp,
     validate_rotated_activation,
+    _all_journal_integrity,
 )
 from src.strategy.module_meta import OUR_MAGICS
 
 
 MAX_SNAPSHOT_ATTEMPTS = 3
+LIFECYCLE_SETTLE_ATTEMPTS = 20
+LIFECYCLE_SETTLE_INTERVAL_SECONDS = 0.25
 CLOCK_WATERMARK_TOLERANCE_SECONDS = 300
 # Clock-only candidates for a healthy but inactive engine.  BTC normally keeps
 # ticking through the FX weekend; EURUSD is the ordinary-session fallback.  The
 # values are resolved through the authoritative broker map before any MT5 read.
 CLOCK_FALLBACK_CANONICAL_SYMBOLS = ("BTCUSD.a", "EURUSD.a")
 CLOCK_OFFSET_QUANTUM_SECONDS = 15 * 60
-# BlackBull documents UTC+2 winter / UTC+3 summer server time and follows the
-# US DST calendar. Both are possible over a year, but only the value expected
-# at the trusted host-UTC query time is accepted. Using raw broker wall time to
-# choose the season creates a several-hour transition ambiguity.
+# BlackBull's observed server clock is UTC+2 or UTC+3.  The derived, normalized
+# tick offset is authoritative for freshness; the US/NY calendar is only a soft
+# diagnostic because the broker can change transition rules independently.
 CLOCK_BLACKBULL_SEASONAL_OFFSETS_SECONDS = (2 * 60 * 60, 3 * 60 * 60)
 
 
@@ -262,6 +268,330 @@ def _read_observer_liveness(root, expected_context, *, now=None, grace_seconds=3
     return payload
 
 
+def _read_json_object(path, label):
+    path = Path(path)
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except FileNotFoundError as exc:
+        raise JournalError(f"missing {label} {path}") from exc
+    except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        raise JournalError(f"invalid {label} {path}: {exc}") from exc
+    if not isinstance(payload, dict):
+        raise JournalError(f"invalid {label} {path}: expected JSON object")
+    return payload
+
+
+def _receipt_proof_hash(payload):
+    clean = {key: value for key, value in payload.items() if key != "proof_hash"}
+    encoded = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _singleton_fingerprint(path):
+    path = Path(path)
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.exists() else "MISSING"
+
+
+def _validate_observer_epoch_binding(
+        liveness, epoch, expected_context, *, expected_source_commit=None,
+        expected_engine_instance_id=None):
+    """Prove a completed heartbeat names the exact durable, drained epoch seal."""
+    epoch_markers = {
+        "epoch_id", "epoch_proof_hash", "deferred_queue_depth_at_seal",
+        "pending_drop_count_at_seal", "deferred_queue_drained",
+    }
+    if epoch is None:
+        declared = sorted(epoch_markers.intersection(liveness))
+        suffix = f" (liveness fields present: {', '.join(declared)})" if declared else ""
+        raise JournalError(
+            "CYCLE_COMPLETED observer liveness has no durable epoch seal" + suffix
+        )
+
+    if epoch.get("schema_version") != SCHEMA_VERSION:
+        raise JournalError("invalid observer epoch schema")
+    if epoch.get("proof_version") != EPOCH_PROOF_VERSION:
+        raise JournalError("unsupported observer epoch proof version")
+    if epoch.get("state") != "SEALED":
+        raise JournalError(
+            f"observer epoch is not sealed (state={epoch.get('state')!r})"
+        )
+
+    expected_tuple = tuple(str(value) for value in expected_context)
+    epoch_context = tuple(str(epoch.get(key, "")) for key in (
+        "server", "account_login", "engine_mode", "account_currency",
+    ))
+    if epoch_context != expected_tuple:
+        raise JournalError(
+            f"observer epoch context {epoch_context!r} != connected {expected_tuple!r}"
+        )
+    epoch_source = str(epoch.get("source_commit", ""))
+    if not valid_source_receipt(epoch_source):
+        raise JournalError(f"observer epoch has invalid source receipt {epoch_source!r}")
+    if expected_source_commit is not None and epoch_source != str(expected_source_commit):
+        raise JournalError(
+            f"observer epoch source {epoch_source!r} != reconciler source "
+            f"{str(expected_source_commit)!r}"
+        )
+
+    instance_id = str(epoch.get("engine_instance_id", ""))
+    if not instance_id:
+        raise JournalError("observer epoch is missing engine_instance_id")
+    if (expected_engine_instance_id is not None and
+            instance_id != str(expected_engine_instance_id)):
+        raise JournalError(
+            f"observer epoch instance {instance_id!r} != current context instance "
+            f"{str(expected_engine_instance_id)!r}"
+        )
+    if instance_id != str(liveness.get("engine_instance_id", "")):
+        raise JournalError("observer epoch and liveness instances do not match")
+
+    epoch_id = str(epoch.get("epoch_id", ""))
+    proof_hash = str(epoch.get("proof_hash", ""))
+    if not epoch_id or not proof_hash:
+        raise JournalError("observer epoch is missing epoch_id/proof_hash")
+    if proof_hash != _receipt_proof_hash(epoch):
+        raise JournalError("observer epoch proof hash does not verify")
+    if str(liveness.get("epoch_id", "")) != epoch_id:
+        raise JournalError("observer liveness is not bound to the sealed epoch_id")
+    if str(liveness.get("epoch_proof_hash", "")) != proof_hash:
+        raise JournalError("observer liveness is not bound to the sealed proof hash")
+
+    try:
+        accepted = int(epoch.get("accepted_sequence"))
+        drained = int(epoch.get("drained_sequence"))
+        epoch_depth = int(epoch.get("deferred_queue_depth_at_seal"))
+        epoch_drops = int(epoch.get("pending_drop_count_at_seal"))
+        live_depth = int(liveness.get("deferred_queue_depth_at_seal"))
+        live_drops = int(liveness.get("pending_drop_count_at_seal"))
+    except (TypeError, ValueError) as exc:
+        raise JournalError("observer epoch/liveness queue proof is invalid") from exc
+    numeric_proof_values = (
+        epoch.get("accepted_sequence"), epoch.get("drained_sequence"),
+        epoch.get("deferred_queue_depth_at_seal"),
+        epoch.get("pending_drop_count_at_seal"),
+        liveness.get("deferred_queue_depth_at_seal"),
+        liveness.get("pending_drop_count_at_seal"),
+    )
+    if any(isinstance(value, bool) for value in numeric_proof_values):
+        raise JournalError("observer epoch/liveness queue proof is invalid")
+    if accepted < 1:
+        raise JournalError("observer epoch accepted_sequence is invalid")
+    if accepted != drained:
+        raise JournalError("observer epoch accepted/drained sequences do not match")
+    if epoch_depth != 0 or epoch_drops != 0:
+        raise JournalError("observer epoch was sealed with pending writes or drops")
+    if live_depth != epoch_depth or live_drops != epoch_drops:
+        raise JournalError("observer liveness queue proof does not match the epoch seal")
+    if (epoch.get("deferred_queue_drained") is not True or
+            liveness.get("deferred_queue_drained") is not True):
+        raise JournalError("observer epoch/liveness does not prove a drained queue")
+    if (epoch.get("all_journals_consistent") is not True or
+            epoch.get("no_torn_or_partial_receipt") is not True or
+            not isinstance(epoch.get("journals"), dict) or not epoch["journals"]):
+        raise JournalError("observer epoch does not contain a complete journal seal")
+    try:
+        sealed_at = parse_aware_utc(epoch.get("sealed_at"))
+        observed_at = parse_aware_utc(liveness.get("observed_at"))
+    except ValueError as exc:
+        raise JournalError(f"invalid observer epoch binding time: {exc}") from exc
+    if sealed_at != observed_at:
+        raise JournalError("observer liveness timestamp does not match the epoch seal")
+
+    return {
+        "mode": "SEALED_EPOCH",
+        "epoch_enabled": True,
+        "binding_valid": True,
+        "engine_instance_id": instance_id,
+        "epoch_id": epoch_id,
+        "epoch_proof_hash": proof_hash,
+        "accepted_sequence": accepted,
+        "drained_sequence": drained,
+        "deferred_queue_depth_at_seal": epoch_depth,
+        "pending_drop_count_at_seal": epoch_drops,
+        "deferred_queue_drained": True,
+    }
+
+
+def _verify_sealed_journals(root, epoch):
+    """Recompute every engine journal receipt from disk without writer caches."""
+    expected_keys = {key for key, _filename, _fields in ENGINE_JOURNAL_SPECS}
+    sealed = epoch.get("journals")
+    if not isinstance(sealed, dict) or set(sealed) != expected_keys:
+        raise JournalError(
+            "observer epoch journal seal does not contain the exact engine family set"
+        )
+    # No journal objects are passed: this always performs a fresh, full disk
+    # validation in the nightly collector rather than trusting writer caches.
+    actual = _all_journal_integrity(Path(root))
+    if set(actual) != expected_keys:
+        raise JournalError(
+            "recomputed observer journal proof does not contain the exact family set"
+        )
+
+    flag_names = (
+        "schema_valid", "segment_shape_valid", "no_stranded_temp",
+        "rotation_receipt_valid", "all_buckets_committed", "no_orphans",
+    )
+    comparisons = {}
+    for key in sorted(expected_keys):
+        expected = sealed.get(key)
+        observed = actual.get(key)
+        if not isinstance(expected, dict) or not isinstance(observed, dict):
+            raise JournalError(f"observer epoch journal proof is invalid for {key}")
+        if any(expected.get(flag) is not True for flag in flag_names):
+            raise JournalError(
+                f"observer epoch journal seal has a failed integrity flag for {key}"
+            )
+        if any(observed.get(flag) is not True for flag in flag_names):
+            raise JournalError(
+                f"recomputed journal receipt has a failed integrity flag for {key}"
+            )
+        expected_fingerprint = str(expected.get("sealed_fingerprint", ""))
+        observed_fingerprint = str(observed.get("sealed_fingerprint", ""))
+        try:
+            expected_rows = int(expected.get("row_count"))
+            observed_rows = int(observed.get("row_count"))
+        except (TypeError, ValueError) as exc:
+            raise JournalError(
+                f"observer epoch journal row count is invalid for {key}"
+            ) from exc
+        if (isinstance(expected.get("row_count"), bool) or
+                isinstance(observed.get("row_count"), bool) or
+                expected_rows < 0 or observed_rows < 0):
+            raise JournalError(
+                f"observer epoch journal row count is invalid for {key}"
+            )
+        fingerprint_valid = (
+            len(expected_fingerprint) == 64 and
+            len(observed_fingerprint) == 64 and
+            all(char in "0123456789abcdef" for char in expected_fingerprint.lower()) and
+            all(char in "0123456789abcdef" for char in observed_fingerprint.lower())
+        )
+        if not fingerprint_valid:
+            raise JournalError(
+                f"observer epoch journal fingerprint is invalid for {key}"
+            )
+        matches = expected == observed
+        comparisons[key] = {
+            "sealed_fingerprint": expected_fingerprint,
+            "recomputed_fingerprint": observed_fingerprint,
+            "sealed_row_count": expected_rows,
+            "recomputed_row_count": observed_rows,
+            "integrity_flags": {flag: observed.get(flag) for flag in flag_names},
+            "match": matches,
+        }
+        if not matches:
+            raise JournalError(
+                f"recomputed journal receipt does not match sealed epoch for {key}"
+            )
+    return comparisons
+
+
+def _read_bound_observer_lifecycle(
+        root, expected_context, *, grace_seconds=300,
+        expected_source_commit=None, expected_engine_instance_id=None,
+        settle_attempts=LIFECYCLE_SETTLE_ATTEMPTS,
+        settle_interval_seconds=LIFECYCLE_SETTLE_INTERVAL_SECONDS):
+    """Read one stable liveness/epoch pair, waiting briefly for an active cycle."""
+    root = Path(root)
+    liveness_path = root / LIVENESS_FILENAME
+    epoch_path = root / EPOCH_FILENAME
+    try:
+        attempts = int(settle_attempts)
+        interval = float(settle_interval_seconds)
+    except (TypeError, ValueError) as exc:
+        raise JournalError("observer lifecycle settle policy is invalid") from exc
+    if attempts < 1 or not math.isfinite(interval) or interval < 0:
+        raise JournalError("observer lifecycle settle policy is invalid")
+
+    last_unsettled = ""
+    for attempt in range(1, attempts + 1):
+        before = {
+            "observer_liveness": _singleton_fingerprint(liveness_path),
+            "observer_epoch": _singleton_fingerprint(epoch_path),
+        }
+        epoch = None
+        if epoch_path.exists():
+            epoch = _read_json_object(epoch_path, "observer epoch receipt")
+            if epoch.get("state") == "IN_PROGRESS":
+                last_unsettled = (
+                    f"observer epoch {epoch.get('epoch_id')!r} is still IN_PROGRESS"
+                )
+                if attempt < attempts:
+                    time.sleep(interval)
+                    continue
+                break
+
+        try:
+            liveness = _read_observer_liveness(
+                root, expected_context, now=dt.datetime.now(dt.timezone.utc),
+                grace_seconds=grace_seconds,
+                expected_source_commit=expected_source_commit,
+                expected_engine_instance_id=expected_engine_instance_id,
+            )
+        except JournalError as exc:
+            # record_cycle_completed publishes SEALED and then CYCLE_COMPLETED
+            # as two atomic replaces. The first-ever cycle can therefore expose
+            # SEALED + OBSERVER_INITIALIZED for one tiny transition window.
+            raw_liveness = _read_json_object(
+                liveness_path, "observer liveness receipt",
+            )
+            if (epoch is not None and epoch.get("state") == "SEALED" and
+                    raw_liveness.get("state") == "OBSERVER_INITIALIZED"):
+                last_unsettled = str(exc)
+                if attempt < attempts:
+                    time.sleep(interval)
+                    continue
+                break
+            raise
+        try:
+            binding = _validate_observer_epoch_binding(
+                liveness, epoch, expected_context,
+                expected_source_commit=expected_source_commit,
+                expected_engine_instance_id=expected_engine_instance_id,
+            )
+        except JournalError as exc:
+            # The seal and heartbeat are two atomic replaces. A collector can
+            # legitimately observe the new seal with the previous heartbeat for
+            # a few microseconds; retry only binding mismatches, not bad economics.
+            if epoch is not None and any(token in str(exc) for token in (
+                    "not bound", "instances do not match", "timestamp does not match")):
+                last_unsettled = str(exc)
+                if attempt < attempts:
+                    time.sleep(interval)
+                    continue
+                break
+            raise
+        journal_error = None
+        journal_comparisons = None
+        if epoch is not None:
+            try:
+                journal_comparisons = _verify_sealed_journals(root, epoch)
+            except JournalError as exc:
+                journal_error = exc
+        after = {
+            "observer_liveness": _singleton_fingerprint(liveness_path),
+            "observer_epoch": _singleton_fingerprint(epoch_path),
+        }
+        if before == after:
+            if journal_error is not None:
+                raise journal_error
+            binding.update({
+                "journal_family_count": len(journal_comparisons or {}),
+                "journal_integrity_match": True,
+                "journals": journal_comparisons,
+            })
+            binding.update(after)
+            return liveness, epoch, binding
+        last_unsettled = "observer liveness/epoch changed while being validated"
+        if attempt < attempts:
+            time.sleep(interval)
+
+    raise JournalError(
+        f"observer lifecycle did not settle after {attempts} attempts: {last_unsettled}"
+    )
+
+
 def _source_family_fingerprint(path, *, window_start=None, window_end=None):
     """Hash a main CSV plus every sidecar entry, including stranded temps."""
     path = Path(path)
@@ -312,6 +642,12 @@ def _snapshot_fingerprints(root, specs, *, window_start=None, window_end=None):
     values["current_context"] = (
         hashlib.sha256(current_context.read_bytes()).hexdigest()
         if current_context.exists() else "MISSING"
+    )
+    values["observer_liveness"] = _singleton_fingerprint(
+        Path(root) / LIVENESS_FILENAME
+    )
+    values["observer_epoch"] = _singleton_fingerprint(
+        Path(root) / EPOCH_FILENAME
     )
     rotation = Path(root) / ROTATION_FILENAME
     if rotation.exists():
@@ -421,12 +757,11 @@ def _nth_sunday_utc(year, month, occurrence, hour):
 
 
 def _blackbull_server_utc_offset_seconds(host_utc):
-    """Return BlackBull's expected +2 winter / +3 NY-DST offset.
+    """Return the desk calendar's expected +2 winter / +3 NY-DST offset.
 
     New York enters DST at 02:00 EST (07:00 UTC) and leaves at 02:00 EDT
-    (06:00 UTC). The trusted host clock chooses the season; the untrusted broker
-    tick is then tested against it. This avoids accepting a delayed tick as the
-    other seasonal offset during a transition window.
+    (06:00 UTC). This is a soft diagnostic only: the broker's fresh derived
+    allowed offset remains authoritative if its transition calendar differs.
     """
     start = _nth_sunday_utc(host_utc.year, 3, 2, 7)
     end = _nth_sunday_utc(host_utc.year, 11, 1, 6)
@@ -434,7 +769,13 @@ def _blackbull_server_utc_offset_seconds(host_utc):
 
 
 def _broker_clock_receipt(client, symbols, expected_context):
-    """Normalize a calendar-validated broker-server tick before UTC freshness."""
+    """Normalize a derived BlackBull server tick before UTC freshness.
+
+    The host/tick delta is rounded to the nearest quarter-hour.  A fresh tick is
+    accepted when that derived offset is one of BlackBull's observed seasonal
+    values and its normalized residual remains inside the unchanged freshness
+    tolerance.  The calendar expectation is receipt-only evidence, never a gate.
+    """
     symbols = sorted({str(symbol) for symbol in symbols if symbol})
     reference_symbols = [
         to_broker(symbol) for symbol in CLOCK_FALLBACK_CANONICAL_SYMBOLS
@@ -446,12 +787,15 @@ def _broker_clock_receipt(client, symbols, expected_context):
         "broker_clock_watermark": None,
         "broker_clock_watermark_symbol": None,
         "broker_clock_offset_reference_symbol": None,
-        "broker_clock_offset_method": "blackbull_us_dst_nearest_15m",
+        "broker_clock_offset_method": "blackbull_derived_allowed_nearest_15m",
         "broker_clock_offset_quantum_seconds": CLOCK_OFFSET_QUANTUM_SECONDS,
         "broker_clock_allowed_server_utc_offsets_seconds": list(
             CLOCK_BLACKBULL_SEASONAL_OFFSETS_SECONDS
         ),
         "broker_clock_expected_server_utc_offset_seconds": None,
+        "broker_clock_calendar_expected_server_utc_offset_seconds": None,
+        "broker_clock_calendar_agreement": None,
+        "broker_clock_calendar_note": None,
         "broker_server_utc_offset_candidate_seconds": None,
         "broker_server_utc_offset_seconds": None,
         "broker_clock_raw_skew_seconds": None,
@@ -498,6 +842,10 @@ def _broker_clock_receipt(client, symbols, expected_context):
     valid_references = []
     reference_diagnostics = []
     expected_offset = _blackbull_server_utc_offset_seconds(midpoint)
+    receipt.update({
+        "broker_clock_expected_server_utc_offset_seconds": expected_offset,
+        "broker_clock_calendar_expected_server_utc_offset_seconds": expected_offset,
+    })
     for symbol in reference_symbols:
         raw_time = times.get(symbol)
         if raw_time is None:
@@ -507,16 +855,22 @@ def _broker_clock_receipt(client, symbols, expected_context):
             CLOCK_OFFSET_QUANTUM_SECONDS
         )
         residual = raw_skew - offset
-        valid = bool(
-            offset == expected_offset
-            and abs(residual) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
+        offset_allowed = offset in CLOCK_BLACKBULL_SEASONAL_OFFSETS_SECONDS
+        residual_fresh = bool(
+            abs(residual) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
         )
+        calendar_agreement = offset == expected_offset
+        valid = bool(offset_allowed and residual_fresh)
         reference_diagnostics.append({
             "symbol": symbol,
             "raw_tick": raw_time.isoformat(),
             "raw_skew_seconds": raw_skew,
             "rounded_server_utc_offset_seconds": offset,
             "expected_server_utc_offset_seconds": expected_offset,
+            "calendar_expected_server_utc_offset_seconds": expected_offset,
+            "calendar_agreement": calendar_agreement,
+            "offset_allowed": offset_allowed,
+            "normalized_residual_within_tolerance": residual_fresh,
             "normalized_residual_seconds": residual,
             "valid": valid,
         })
@@ -530,17 +884,19 @@ def _broker_clock_receipt(client, symbols, expected_context):
             times.items(), key=lambda item: (item[1], item[0]),
         )
         raw_skew = (freshest - midpoint).total_seconds()
+        candidate_offset = (
+            int(round(raw_skew / CLOCK_OFFSET_QUANTUM_SECONDS))
+            * CLOCK_OFFSET_QUANTUM_SECONDS
+        )
         receipt.update({
             "broker_clock_raw_watermark": freshest.isoformat(),
             "broker_clock_watermark_symbol": freshest_symbol,
             "broker_clock_raw_skew_seconds": raw_skew,
-            "broker_server_utc_offset_candidate_seconds": (
-                int(round(raw_skew / CLOCK_OFFSET_QUANTUM_SECONDS))
-                * CLOCK_OFFSET_QUANTUM_SECONDS
-            ),
+            "broker_server_utc_offset_candidate_seconds": candidate_offset,
+            "broker_clock_calendar_agreement": candidate_offset == expected_offset,
             "broker_clock_reason": (
-                "no liquid reference produced a fresh, calendar-consistent "
-                "BlackBull server-to-UTC offset"
+                "no liquid reference produced a fresh, allowed BlackBull "
+                "server-to-UTC offset"
             ),
         })
         return receipt
@@ -561,6 +917,14 @@ def _broker_clock_receipt(client, symbols, expected_context):
         abs(normalized_skew) + uncertainty <= CLOCK_WATERMARK_TOLERANCE_SECONDS
     )
     timestamp_adjustment = server_offset + max(0.0, normalized_skew)
+    calendar_agreement = server_offset == expected_offset
+    calendar_note = None
+    if not calendar_agreement:
+        calendar_note = (
+            f"derived BlackBull server offset {server_offset:+d}s differs from "
+            f"calendar expectation {expected_offset:+d}s; derived fresh allowed "
+            "offset was accepted"
+        )
     receipt.update({
         "broker_clock_raw_watermark": raw_watermark.isoformat(),
         "broker_clock_watermark": watermark.isoformat(),
@@ -569,6 +933,9 @@ def _broker_clock_receipt(client, symbols, expected_context):
         "broker_server_utc_offset_candidate_seconds": server_offset,
         "broker_server_utc_offset_seconds": server_offset,
         "broker_clock_expected_server_utc_offset_seconds": expected_offset,
+        "broker_clock_calendar_expected_server_utc_offset_seconds": expected_offset,
+        "broker_clock_calendar_agreement": calendar_agreement,
+        "broker_clock_calendar_note": calendar_note,
         "broker_clock_raw_skew_seconds": raw_skew,
         "broker_clock_normalized_skew_seconds": normalized_skew,
         # Backward-compatible downstream contract: shadow_compare currently
@@ -877,6 +1244,7 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 f"account changed during connect: {_account_tuple(connected)} -> {actual_context}"
             )
 
+        reconciler_commit = source_commit(ROOT)
         stable = None
         for snapshot_attempt in range(1, MAX_SNAPSHOT_ATTEMPTS + 1):
             source_cut = dt.datetime.now(dt.timezone.utc)
@@ -891,6 +1259,45 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                     window_start=activation, window_end=source_cut,
                 )
             )
+            frozen_context = _read_current_context_receipt(
+                ledger_dir, actual_context,
+                expected_source_commit=reconciler_commit,
+            )
+            if frozen_context != _before_context:
+                logger.warning(
+                    "observer context changed while taking source cut; retrying (%d/%d)",
+                    snapshot_attempt, MAX_SNAPSHOT_ATTEMPTS,
+                )
+                continue
+            lifecycle_error = ""
+            frozen_liveness = None
+            frozen_epoch = None
+            lifecycle_binding = None
+            try:
+                frozen_liveness, frozen_epoch, lifecycle_binding = (
+                    _read_bound_observer_lifecycle(
+                        ledger_dir, actual_context,
+                        grace_seconds=getattr(
+                            args, "observer_heartbeat_grace_seconds", 300,
+                        ),
+                        expected_source_commit=reconciler_commit,
+                        expected_engine_instance_id=frozen_context[
+                            "engine_instance_id"
+                        ],
+                    )
+                )
+            except JournalError as exc:
+                lifecycle_error = str(exc)
+            lifecycle_fingerprints = _snapshot_fingerprints(
+                ledger_dir, engine_specs,
+                window_start=activation, window_end=source_cut,
+            )
+            if lifecycle_fingerprints != before_fingerprints:
+                logger.warning(
+                    "observer lifecycle changed while taking source cut; retrying (%d/%d)",
+                    snapshot_attempt, MAX_SNAPSHOT_ATTEMPTS,
+                )
+                continue
             history_from = _validate_activation_order(activation, loaded, source_cut)
 
             broker_state = {}
@@ -981,11 +1388,12 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             })
             logger.info(
                 "broker clock reference=%s server_utc_offset=%s normalized_skew=%s "
-                "timestamp_adjustment=%s watermark_ok=%s",
+                "timestamp_adjustment=%s calendar_agreement=%s watermark_ok=%s",
                 clock_receipt.get("broker_clock_offset_reference_symbol"),
                 clock_receipt.get("broker_server_utc_offset_seconds"),
                 clock_receipt.get("broker_clock_normalized_skew_seconds"),
                 clock_receipt.get("broker_time_adjustment_seconds"),
+                clock_receipt.get("broker_clock_calendar_agreement"),
                 clock_receipt.get("broker_clock_watermark_ok"),
             )
             history_to = source_cut
@@ -1039,6 +1447,10 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 "activation_context": activation_context,
                 "activation": activation,
                 "current_context": current_context,
+                "observer_liveness": frozen_liveness,
+                "observer_epoch": frozen_epoch,
+                "observer_lifecycle_binding": lifecycle_binding,
+                "observer_lifecycle_error": lifecycle_error,
                 "history_from": history_from,
                 "history_to": history_to,
                 "query_started": query_started,
@@ -1150,29 +1562,20 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             "quarantines": quarantines,
             **stable["clock_receipt"],
         }
-        reconciler_commit = source_commit(ROOT)
-        try:
-            current_context = _read_current_context_receipt(
-                ledger_dir, actual_context,
-                expected_source_commit=reconciler_commit,
-            )
-            if current_context != stable["current_context"]:
-                raise JournalError(
-                    "current observer context changed after the stable source cut"
-                )
-            liveness = _read_observer_liveness(
-                ledger_dir, actual_context,
-                grace_seconds=getattr(args, "observer_heartbeat_grace_seconds", 300),
-                expected_source_commit=reconciler_commit,
-                expected_engine_instance_id=current_context["engine_instance_id"],
-            )
-            source_receipt["current_observer_context"] = current_context
-            source_receipt["observer_liveness"] = liveness
-            source_receipt["observer_liveness_ok"] = True
-        except JournalError as exc:
-            source_receipt["observer_liveness"] = {"error": str(exc)}
+        source_receipt["current_observer_context"] = stable["current_context"]
+        if stable["observer_lifecycle_error"]:
+            source_receipt["observer_liveness"] = {
+                "error": stable["observer_lifecycle_error"],
+            }
             source_receipt["observer_liveness_ok"] = False
-            read_errors.append(str(exc))
+            read_errors.append(stable["observer_lifecycle_error"])
+        else:
+            source_receipt["observer_liveness"] = stable["observer_liveness"]
+            source_receipt["observer_epoch"] = stable["observer_epoch"]
+            source_receipt["observer_lifecycle_binding"] = stable[
+                "observer_lifecycle_binding"
+            ]
+            source_receipt["observer_liveness_ok"] = True
 
         context = LedgerContext(
             account_login=actual_context[1],
@@ -1231,8 +1634,26 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 id(deal) in malformed_deal_ids or
                 id(deal) in owned_magic_deal_ids)
         ]
+        current_time_adjustment = stable["clock_receipt"].get(
+            "broker_time_adjustment_seconds"
+        )
+        existing_deal_adjustments = {
+            str(row.get("deal_ticket", "")): row.get(
+                "broker_time_adjustment_seconds_at_collection", ""
+            )
+            for row in loaded.get("deals", ())
+            if str(row.get("deal_ticket", ""))
+        }
         deal_records = [
-            deal_record(context, deal, client.mt5) for deal in relevant_deals
+            deal_record(
+                context, deal, client.mt5,
+                broker_time_adjustment_seconds_at_collection=(
+                    existing_deal_adjustments.get(
+                        str(getattr(deal, "ticket", "")), ""
+                    ) or current_time_adjustment
+                ),
+            )
+            for deal in relevant_deals
         ]
         source_receipt["unparseable_magic_deals_observed"] = len(malformed_magic_deals)
         prior_owned_position_ids = {
@@ -1241,7 +1662,10 @@ def _run_locked(args, logger, ledger_dir, report_dir):
         }
         observed_at = _next_position_observed_at(prior_position_records)
         present_position_records = [
-            position_record(context, position, client.mt5, observed_at=observed_at)
+            position_record(
+                context, position, client.mt5, observed_at=observed_at,
+                broker_time_adjustment_seconds_at_collection=current_time_adjustment,
+            )
             for position in positions
             if (getattr(position, "magic", None) in OUR_MAGICS or
                 str(_raw_position_id(position)) in prior_owned_position_ids)
@@ -1354,6 +1778,39 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             grace_seconds=args.grace_seconds,
             open_snapshot_grace_seconds=args.open_snapshot_grace_seconds,
         )
+        if source_receipt.get("broker_clock_calendar_agreement") is False:
+            report.setdefault("notes", []).append({
+                "code": "BROKER_CLOCK_CALENDAR_OFFSET_DISAGREEMENT",
+                "severity": "NOTE",
+                "message": source_receipt.get("broker_clock_calendar_note") or (
+                    "derived BlackBull server offset differs from the calendar "
+                    "cross-check; the fresh allowed derived offset was accepted"
+                ),
+                "attempt_id": "",
+                "position_id": "",
+                "metric": "broker_server_utc_offset_seconds",
+                "value": source_receipt.get("broker_server_utc_offset_seconds"),
+            })
+        recovery = (
+            source_receipt.get("observer_liveness", {})
+            .get("previous_instance_recovery")
+        )
+        if (isinstance(recovery, dict) and
+                recovery.get("code") == "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED" and
+                recovery.get("consistent_at_rest") is True):
+            report.setdefault("notes", []).append({
+                "code": "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED",
+                "severity": "NOTE",
+                "message": (
+                    "The previous observer was hard-stopped between cycles; its sealed "
+                    "epoch, empty deferred queue, and all seven durable journal "
+                    "fingerprints were independently revalidated at startup."
+                ),
+                "attempt_id": "",
+                "position_id": "",
+                "metric": "consistent_at_rest",
+                "value": True,
+            })
         _validated_account(
             client, "immediately after deterministic comparison", actual_context,
         )

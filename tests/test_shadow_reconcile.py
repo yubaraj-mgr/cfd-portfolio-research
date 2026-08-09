@@ -257,6 +257,7 @@ def _deal(
     commission=0.0,
     swap=0.0,
     fee=0.0,
+    collected_adjustment="",
 ):
     return {
         **_common(f"deal-{ticket}", seconds),
@@ -265,6 +266,7 @@ def _deal(
         "position_id": position,
         "broker_time": int((T0 + dt.timedelta(seconds=seconds)).timestamp()),
         "time_msc": _msc(seconds),
+        "broker_time_adjustment_seconds_at_collection": collected_adjustment,
         "entry_kind": entry,
         "type_kind": side,
         "reason_kind": reason,
@@ -667,5 +669,49 @@ def test_close_attempt_state_progresses_partial_then_flat():
 
     # A position-level final state is not enough: each attempt must say how much risk
     # remained immediately after that broker fill.
+    assert by_id["c1"]["state"] == "PARTIAL"
+    assert by_id["c2"]["state"] == "FLAT"
+
+
+def test_close_ordering_uses_each_facts_collection_offset_across_dst_fallback():
+    entry = _deal(601, collected_adjustment=10_800)
+    first_out = _deal(
+        701, entry="OUT", side="SELL", order=801, seconds=100,
+        token="", volume=0.4, price=101.0, reason="EXPERT",
+        collected_adjustment=10_800,
+    )
+    second_out = _deal(
+        702, entry="OUT", side="SELL", order=802, seconds=200,
+        token="", volume=0.6, price=103.0, reason="EXPERT",
+        collected_adjustment=7_200,
+    )
+    # Encode broker-server wall epochs. Raw time goes backward by 3,500s even
+    # though the host chronology advances by 100s across the seasonal rollback.
+    entry["broker_time"] += 10_800
+    entry["time_msc"] += 10_800_000
+    first_out["broker_time"] += 10_800
+    first_out["time_msc"] += 10_800_000
+    second_out["broker_time"] += 7_200
+    second_out["time_msc"] += 7_200_000
+    close_intents = [
+        _close_intent("c1", "ctok1", volume=0.4, request=102.0,
+                      model_ref=103.0, seconds=90),
+        _close_intent("c2", "ctok2", volume=0.6, request=104.0,
+                      model_ref=105.0, seconds=190),
+    ]
+    close_results = [
+        _close_result("c1", "ctok1", deal=701, order=801, seconds=101),
+        _close_result("c2", "ctok2", deal=702, order=802, seconds=201),
+    ]
+
+    report = _reconcile(
+        deals=[entry, first_out, second_out],
+        close_intents=close_intents,
+        close_results=close_results,
+        broker_host_skew_seconds=7_200,
+    )
+    by_id = {row["close_attempt_id"]: row for row in report["closes"]}
+
+    assert first_out["broker_time"] > second_out["broker_time"]
     assert by_id["c1"]["state"] == "PARTIAL"
     assert by_id["c2"]["state"] == "FLAT"

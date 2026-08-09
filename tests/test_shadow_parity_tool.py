@@ -157,6 +157,26 @@ def _broker_open(when):
     }
 
 
+def test_quiet_window_uses_fact_time_adjustment_across_dst_change():
+    # The deal was collected while BlackBull was +3h, but the current run is in
+    # the +2h season. Applying the current offset would move this 02:00 UTC deal
+    # to 03:00 and incorrectly exclude real activity from this quiet window.
+    start = tool.dt.datetime(2026, 10, 31, 1, 30, tzinfo=tool.dt.timezone.utc)
+    end = tool.dt.datetime(2026, 10, 31, 2, 30, tzinfo=tool.dt.timezone.utc)
+    raw_server_time = tool.dt.datetime(
+        2026, 10, 31, 5, 0, tzinfo=tool.dt.timezone.utc,
+    )
+    deal = _broker_open(raw_server_time)
+    deal["broker_time_adjustment_seconds_at_collection"] = str(3 * 60 * 60)
+
+    assert tool._deal_in_window(
+        deal, start, end, adjustment_seconds=2 * 60 * 60,
+    ) is True
+    assert tool._broker_deal_time(
+        deal, adjustment_seconds=2 * 60 * 60,
+    ) == tool.dt.datetime(2026, 10, 31, 2, 0, tzinfo=tool.dt.timezone.utc)
+
+
 def test_run_writes_clean_reports_and_returns_zero(tmp_path, monkeypatch):
     report = _report("CLEAN")
     monkeypatch.setattr(tool, "build_report", lambda args: (report, tmp_path / "report"))

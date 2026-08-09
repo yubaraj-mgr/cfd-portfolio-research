@@ -33,6 +33,15 @@ def _account_context(account="912225"):
     return ("BlackBull-Demo", account, "demo", "USD")
 
 
+def _seal_cycle(observer, epoch_id="test-cycle"):
+    observer.record_cycle_started(
+        epoch_id=epoch_id, accepted_sequence=1, pending_drop_count=0,
+    )
+    observer.record_cycle_completed(
+        epoch_id=epoch_id, deferred_queue_depth=0, pending_drop_count=0,
+    )
+
+
 def _current_blackbull_offset_seconds():
     host_now = dt.datetime.now(UTC)
     return sr._blackbull_server_utc_offset_seconds(host_now)
@@ -241,7 +250,7 @@ def test_observer_liveness_is_current_and_stale_restart_fails_closed(tmp_path):
             root, _account_context(), now=current, grace_seconds=300,
         )
 
-    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    _seal_cycle(observer, "liveness-first")
     receipt = sr._read_observer_liveness(
         root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
         expected_source_commit="a" * 40,
@@ -262,7 +271,7 @@ def test_observer_liveness_is_current_and_stale_restart_fails_closed(tmp_path):
             root, _account_context(), now=current, grace_seconds=300,
         )
 
-    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    _seal_cycle(observer, "liveness-refreshed")
     refreshed = sr._read_observer_liveness(
         root, _account_context(), now=dt.datetime.now(UTC), grace_seconds=300,
     )
@@ -278,7 +287,7 @@ def test_observer_liveness_is_current_and_stale_restart_fails_closed(tmp_path):
 def test_liveness_must_match_stable_current_context_instance(tmp_path):
     root = tmp_path / "ledger"
     observer = sj.ShadowLedgerObserver(root, _context(instance="engine-a"))
-    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    _seal_cycle(observer, "instance-binding")
     path = root / "current_context.json"
     current_context = json.loads(path.read_text(encoding="utf-8"))
     current_context["engine_instance_id"] = "engine-b"
@@ -301,12 +310,198 @@ def test_observer_liveness_rejects_unknown_source_on_both_sides(tmp_path):
             **{**_context().__dict__, "source_commit": "UNKNOWN"},
         ),
     )
-    observer.record_heartbeat(state="CYCLE_COMPLETED")
+    _seal_cycle(observer, "unknown-source")
 
     with pytest.raises(sj.JournalError, match="invalid source receipt"):
         sr._read_observer_liveness(
             root, _account_context(), expected_source_commit="UNKNOWN",
         )
+
+
+def test_bound_lifecycle_requires_and_verifies_the_exact_epoch_seal(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    _seal_cycle(observer, "bound-cycle")
+
+    liveness, epoch, binding = sr._read_bound_observer_lifecycle(
+        root, _account_context(), expected_source_commit="a" * 40,
+        expected_engine_instance_id="engine-one",
+        settle_attempts=1, settle_interval_seconds=0,
+    )
+
+    assert binding["mode"] == "SEALED_EPOCH"
+    assert binding["binding_valid"] is True
+    assert binding["epoch_id"] == "bound-cycle"
+    assert binding["epoch_proof_hash"] == epoch["proof_hash"]
+    assert liveness["epoch_proof_hash"] == epoch["proof_hash"]
+    assert binding["accepted_sequence"] == binding["drained_sequence"] == 1
+    assert binding["deferred_queue_depth_at_seal"] == 0
+    assert binding["pending_drop_count_at_seal"] == 0
+    assert binding["deferred_queue_drained"] is True
+    assert binding["journal_family_count"] == len(sj.ENGINE_JOURNAL_SPECS) == 7
+    assert binding["journal_integrity_match"] is True
+    assert set(binding["journals"]) == {
+        key for key, _filename, _fields in sj.ENGINE_JOURNAL_SPECS
+    }
+    assert all(
+        family["match"] is True
+        and family["sealed_fingerprint"] == family["recomputed_fingerprint"]
+        and family["sealed_row_count"] == family["recomputed_row_count"]
+        and all(family["integrity_flags"].values())
+        for family in binding["journals"].values()
+    )
+
+    corrupt = dict(epoch)
+    corrupt["drained_sequence"] = 2
+    with pytest.raises(sj.JournalError, match="proof hash does not verify"):
+        sr._validate_observer_epoch_binding(
+            liveness, corrupt, _account_context(),
+            expected_source_commit="a" * 40,
+            expected_engine_instance_id="engine-one",
+        )
+
+    undrained = dict(epoch)
+    undrained["deferred_queue_depth_at_seal"] = 1
+    undrained["deferred_queue_drained"] = False
+    undrained["proof_hash"] = sr._receipt_proof_hash(undrained)
+    undrained_liveness = {
+        **liveness,
+        "epoch_proof_hash": undrained["proof_hash"],
+        "deferred_queue_depth_at_seal": 1,
+        "deferred_queue_drained": False,
+    }
+    with pytest.raises(sj.JournalError, match="pending writes or drops"):
+        sr._validate_observer_epoch_binding(
+            undrained_liveness, undrained, _account_context(),
+            expected_source_commit="a" * 40,
+            expected_engine_instance_id="engine-one",
+        )
+
+
+def test_bound_lifecycle_rejects_journal_tamper_after_epoch_seal(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    _seal_cycle(observer, "pre-tamper")
+
+    # This deliberately violates the lifecycle protocol: a durable engine row
+    # appears after SEALED without first publishing a new IN_PROGRESS epoch.
+    observer.record_coverage_error("TEST", "out-of-protocol", "tampered after seal")
+
+    with pytest.raises(
+        sj.JournalError,
+        match="recomputed journal receipt does not match sealed epoch for coverage",
+    ):
+        sr._read_bound_observer_lifecycle(
+            root, _account_context(), expected_source_commit="a" * 40,
+            expected_engine_instance_id="engine-one",
+            settle_attempts=1, settle_interval_seconds=0,
+        )
+
+
+def test_bound_lifecycle_rejects_missing_journal_family_after_seal(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    _seal_cycle(observer, "pre-delete")
+    (root / "order_results.csv").unlink()
+
+    with pytest.raises(sj.JournalError, match="journal header is missing"):
+        sr._read_bound_observer_lifecycle(
+            root, _account_context(), expected_source_commit="a" * 40,
+            expected_engine_instance_id="engine-one",
+            settle_attempts=1, settle_interval_seconds=0,
+        )
+
+
+def test_bound_lifecycle_rejects_incomplete_sealed_family_set(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    _seal_cycle(observer, "incomplete-seal")
+    epoch = json.loads((root / sj.EPOCH_FILENAME).read_text(encoding="utf-8"))
+    epoch["journals"].pop("coverage_errors")
+
+    with pytest.raises(sj.JournalError, match="exact engine family set"):
+        sr._verify_sealed_journals(root, epoch)
+
+
+def test_bare_cycle_completed_heartbeat_is_not_accepted_without_epoch(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    observer.record_heartbeat(state="CYCLE_COMPLETED")
+
+    with pytest.raises(sj.JournalError, match="has no durable epoch seal"):
+        sr._read_bound_observer_lifecycle(
+            root, _account_context(), expected_source_commit="a" * 40,
+            expected_engine_instance_id="engine-one",
+            settle_attempts=1, settle_interval_seconds=0,
+        )
+
+
+def test_bound_lifecycle_waits_for_in_progress_cycle_to_seal(tmp_path, monkeypatch):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    observer.record_cycle_started(
+        epoch_id="active-cycle", accepted_sequence=7, pending_drop_count=0,
+    )
+    sleeps = []
+
+    def finish_cycle(seconds):
+        sleeps.append(seconds)
+        observer.record_cycle_completed(
+            epoch_id="active-cycle", deferred_queue_depth=0, pending_drop_count=0,
+        )
+
+    monkeypatch.setattr(sr.time, "sleep", finish_cycle)
+    liveness, epoch, binding = sr._read_bound_observer_lifecycle(
+        root, _account_context(), expected_source_commit="a" * 40,
+        expected_engine_instance_id="engine-one",
+        settle_attempts=2, settle_interval_seconds=0.01,
+    )
+
+    assert sleeps == [0.01]
+    assert liveness["state"] == "CYCLE_COMPLETED"
+    assert epoch["state"] == "SEALED"
+    assert binding["accepted_sequence"] == binding["drained_sequence"] == 7
+
+
+def test_bound_lifecycle_retries_seal_to_heartbeat_publish_window(
+    tmp_path, monkeypatch,
+):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    liveness_path = root / sj.LIVENESS_FILENAME
+    initialized = liveness_path.read_text(encoding="utf-8")
+    _seal_cycle(observer, "published-seal")
+    completed = liveness_path.read_text(encoding="utf-8")
+    liveness_path.write_text(initialized, encoding="utf-8")
+
+    def publish_heartbeat(_seconds):
+        liveness_path.write_text(completed, encoding="utf-8")
+
+    monkeypatch.setattr(sr.time, "sleep", publish_heartbeat)
+    _liveness, epoch, binding = sr._read_bound_observer_lifecycle(
+        root, _account_context(), expected_source_commit="a" * 40,
+        expected_engine_instance_id="engine-one",
+        settle_attempts=2, settle_interval_seconds=0,
+    )
+
+    assert epoch["state"] == "SEALED"
+    assert binding["epoch_id"] == "published-seal"
+
+
+def test_snapshot_fingerprint_binds_liveness_and_epoch_receipts(tmp_path):
+    root = tmp_path / "ledger"
+    observer = sj.ShadowLedgerObserver(root, _context())
+    _seal_cycle(observer, "fingerprint-a")
+    specs = {"coverage": ("coverage_errors.csv", sj.COVERAGE_FIELDS)}
+
+    first = sr._snapshot_fingerprints(root, specs)
+    assert first["observer_liveness"] != "MISSING"
+    assert first["observer_epoch"] != "MISSING"
+
+    _seal_cycle(observer, "fingerprint-b")
+    second = sr._snapshot_fingerprints(root, specs)
+    assert second["observer_liveness"] != first["observer_liveness"]
+    assert second["observer_epoch"] != first["observer_epoch"]
 
 
 def test_reconciler_lock_rejects_an_overlapping_run(tmp_path):
@@ -455,9 +650,10 @@ def _args(ledger, reports, *, telegram=False):
     context_payload = json.loads(
         (ledger / "current_context.json").read_text(encoding="utf-8")
     )
-    sj.ShadowLedgerObserver(
+    observer = sj.ShadowLedgerObserver(
         ledger, sj.LedgerContext(**context_payload),
-    ).record_heartbeat(state="CYCLE_COMPLETED")
+    )
+    _seal_cycle(observer)
     return SimpleNamespace(
         ledger_dir=str(ledger),
         report_dir=str(reports),
@@ -543,6 +739,19 @@ def test_alive_empty_run_uses_fallback_clock_and_is_complete(
     assert receipt["source_coverage"]["positions"] is True
     assert receipt["broker_clock_watermark_ok"] is True
     assert receipt["observer_liveness_ok"] is True
+    assert receipt["observer_lifecycle_binding"]["binding_valid"] is True
+    assert (
+        receipt["observer_lifecycle_binding"]["observer_liveness"]
+        == receipt["engine_source_fingerprints"]["observer_liveness"]
+    )
+    assert (
+        receipt["observer_lifecycle_binding"]["observer_epoch"]
+        == receipt["engine_source_fingerprints"]["observer_epoch"]
+    )
+    assert (
+        receipt["observer_liveness"]["epoch_proof_hash"]
+        == receipt["observer_epoch"]["proof_hash"]
+    )
     assert receipt["broker_clock_watermark_symbol"] in {"BTCUSD", "EURUSD"}
     assert set(receipt["broker_clock_configured_fallback_symbols"]) == {
         "BTCUSD", "EURUSD",
@@ -592,6 +801,15 @@ def test_fresh_blackbull_server_clock_is_normalized_without_losing_adjustment(
         receipt["broker_clock_expected_server_utc_offset_seconds"]
         == server_offset_seconds
     )
+    assert (
+        receipt["broker_clock_calendar_expected_server_utc_offset_seconds"]
+        == server_offset_seconds
+    )
+    assert receipt["broker_clock_calendar_agreement"] is True
+    assert receipt["broker_clock_calendar_note"] is None
+    assert receipt["broker_clock_allowed_server_utc_offsets_seconds"] == [
+        2 * 60 * 60, 3 * 60 * 60,
+    ]
     assert receipt["broker_clock_normalized_skew_seconds"] == pytest.approx(0.0, abs=2.0)
     assert receipt["broker_time_adjustment_seconds"] == pytest.approx(
         server_offset_seconds, abs=2.0,
@@ -601,11 +819,13 @@ def test_fresh_blackbull_server_clock_is_normalized_without_losing_adjustment(
     )
 
 
-def test_fall_transition_does_not_accept_one_hour_delayed_summer_feed(
+def test_calendar_disagreement_is_soft_when_derived_offset_is_fresh_and_allowed(
     monkeypatch,
 ):
     # At 03:00 UTC the US fall-back has not happened yet (it occurs at 06:00
-    # UTC), so BlackBull is still +3. A +2 tick is one hour delayed, not winter.
+    # UTC), but the broker is allowed to transition independently. A fresh +2
+    # server tick is therefore accepted and the calendar mismatch is retained
+    # as a soft diagnostic rather than a false coverage failure.
     host_utc = dt.datetime(2026, 11, 1, 3, 0, tzinfo=UTC)
     client = _FakeClient(
         tick_now=True,
@@ -618,15 +838,82 @@ def test_fall_transition_does_not_accept_one_hour_delayed_summer_feed(
         client, {"BTCUSD", "EURUSD"}, _account_context(),
     )
 
-    assert receipt["broker_clock_watermark_ok"] is False
-    assert receipt["broker_server_utc_offset_seconds"] is None
+    assert receipt["broker_clock_watermark_ok"] is True
+    assert receipt["broker_server_utc_offset_seconds"] == 2 * 60 * 60
     assert receipt["broker_server_utc_offset_candidate_seconds"] == 2 * 60 * 60
+    assert receipt["broker_clock_calendar_expected_server_utc_offset_seconds"] == 3 * 60 * 60
+    assert receipt["broker_clock_calendar_agreement"] is False
+    assert "differs from calendar expectation" in receipt["broker_clock_calendar_note"]
     assert all(
         row["expected_server_utc_offset_seconds"] == 3 * 60 * 60
         and row["rounded_server_utc_offset_seconds"] == 2 * 60 * 60
-        and row["valid"] is False
+        and row["offset_allowed"] is True
+        and row["normalized_residual_within_tolerance"] is True
+        and row["calendar_agreement"] is False
+        and row["valid"] is True
         for row in receipt["broker_clock_offset_reference_candidates"]
     )
+
+
+def test_calendar_disagreement_is_emitted_as_nonfatal_report_note(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    observer = sj.ShadowLedgerObserver(ledger, _context())
+    _seal_cycle(observer, "calendar-note")
+    host_utc = dt.datetime.now(UTC)
+    expected = sr._blackbull_server_utc_offset_seconds(host_utc)
+    derived = ({2 * 60 * 60, 3 * 60 * 60} - {expected}).pop()
+    client = _FakeClient(
+        tick_now=True, tick_offset_seconds=derived, tick_base_utc=host_utc,
+    )
+    _install_client(monkeypatch, client)
+    monkeypatch.setattr(sr, "_clock_utc_now", lambda: host_utc)
+
+    assert sr.run(_args(ledger, reports)) == 0
+
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    receipt = report["source_receipt"]
+    assert report["status"] == "NO_DETERMINISTIC_FINDINGS"
+    assert receipt["broker_server_utc_offset_seconds"] == derived
+    assert receipt["broker_clock_calendar_expected_server_utc_offset_seconds"] == expected
+    assert receipt["broker_clock_calendar_agreement"] is False
+    notes = [
+        row for row in report["notes"]
+        if row["code"] == "BROKER_CLOCK_CALENDAR_OFFSET_DISAGREEMENT"
+    ]
+    assert len(notes) == 1
+    assert notes[0]["severity"] == "NOTE"
+    assert notes[0]["value"] == derived
+
+
+@pytest.mark.parametrize("invalid_offset", [60 * 60, 4 * 60 * 60])
+def test_fresh_but_unallowed_server_offset_remains_fatal(
+    monkeypatch, invalid_offset,
+):
+    host_utc = dt.datetime(2026, 8, 9, 2, 0, tzinfo=UTC)
+    client = _FakeClient(
+        tick_now=True, tick_offset_seconds=invalid_offset, tick_base_utc=host_utc,
+    )
+    monkeypatch.setattr(sr, "_clock_utc_now", lambda: host_utc)
+
+    receipt = sr._broker_clock_receipt(
+        client, {"BTCUSD", "EURUSD"}, _account_context(),
+    )
+
+    assert receipt["broker_clock_watermark_ok"] is False
+    assert receipt["broker_server_utc_offset_seconds"] is None
+    assert receipt["broker_server_utc_offset_candidate_seconds"] == invalid_offset
+    assert receipt["broker_clock_calendar_expected_server_utc_offset_seconds"] == 3 * 60 * 60
+    assert receipt["broker_clock_calendar_agreement"] is False
+    assert all(
+        row["offset_allowed"] is False and row["valid"] is False
+        for row in receipt["broker_clock_offset_reference_candidates"]
+    )
+    assert "allowed BlackBull" in receipt["broker_clock_reason"]
 
 
 @pytest.mark.parametrize("server_offset_seconds", [2 * 60 * 60, 3 * 60 * 60])
@@ -652,7 +939,7 @@ def test_frozen_six_hour_stale_tick_cannot_self_calibrate_as_timezone(
     assert report["status"] == "COVERAGE_INCOMPLETE"
     assert receipt["broker_clock_watermark_ok"] is False
     assert receipt["broker_server_utc_offset_seconds"] is None
-    assert "calendar-consistent" in receipt["broker_clock_reason"]
+    assert "allowed BlackBull" in receipt["broker_clock_reason"]
 
 
 def test_advancing_but_six_hour_delayed_clock_cannot_alias_another_timezone(
@@ -869,6 +1156,25 @@ def test_corrupt_broker_store_is_quarantined_and_replaces_stale_report(
     assert report["source_receipt"]["quarantines"]
     assert list((ledger / "quarantine").glob("*/broker_deals.csv"))
     assert sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS) == []
+
+
+@pytest.mark.parametrize("name, current_fields", [
+    ("broker_deals.csv", sr.BROKER_DEAL_FIELDS),
+    ("position_snapshots.csv", sr.POSITION_SNAPSHOT_FIELDS),
+])
+def test_legacy_broker_fact_header_requires_fresh_activation(
+    tmp_path, name, current_fields,
+):
+    path = tmp_path / name
+    legacy_fields = [
+        field for field in current_fields
+        if field != "broker_time_adjustment_seconds_at_collection"
+    ]
+    path.write_text(",".join(legacy_fields) + "\n", encoding="utf-8")
+    sj.event_segment_dir(path).mkdir()
+
+    with pytest.raises(sj.JournalError, match="schema mismatch"):
+        sj.read_csv_records(path, current_fields)
 
 
 def _deal(price):

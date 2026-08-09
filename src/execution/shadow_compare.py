@@ -32,6 +32,7 @@ from src.execution.shadow_ledger import (
 
 BROKER_DEAL_FIELDS = COMMON_FIELDS + [
     "deal_ticket", "order_ticket", "position_id", "broker_time", "time_msc",
+    "broker_time_adjustment_seconds_at_collection",
     "entry_kind", "type_kind", "reason_kind", "broker_symbol", "canonical_symbol",
     "magic", "comment", "volume", "price", "profit", "commission", "swap", "fee",
 ]
@@ -39,6 +40,7 @@ BROKER_DEAL_FIELDS = COMMON_FIELDS + [
 POSITION_SNAPSHOT_FIELDS = COMMON_FIELDS + [
     "snapshot_key", "observed_at", "is_present",
     "broker_open_time_msc", "broker_update_time_msc",
+    "broker_time_adjustment_seconds_at_collection",
     "position_id", "position_ticket",
     "broker_symbol", "canonical_symbol", "magic", "side", "volume", "price_open",
     "sl", "tp", "swap", "risk_usd_at_snapshot", "risk_method", "comment",
@@ -170,7 +172,8 @@ def _common(context: LedgerContext, event_id: str, event_ts=None) -> dict:
     return record
 
 
-def deal_record(context: LedgerContext, deal, mt5) -> dict:
+def deal_record(context: LedgerContext, deal, mt5, *,
+                broker_time_adjustment_seconds_at_collection="") -> dict:
     """Normalize one immutable MT5 deal without guessing absent fields."""
     entry_map = {
         getattr(mt5, "DEAL_ENTRY_IN", 0): "IN",
@@ -200,6 +203,9 @@ def deal_record(context: LedgerContext, deal, mt5) -> dict:
         "position_id": getattr(deal, "position_id", ""),
         "broker_time": getattr(deal, "time", ""),
         "time_msc": getattr(deal, "time_msc", ""),
+        "broker_time_adjustment_seconds_at_collection": (
+            broker_time_adjustment_seconds_at_collection
+        ),
         "entry_kind": entry_map.get(getattr(deal, "entry", None), "UNKNOWN"),
         "type_kind": type_map.get(getattr(deal, "type", None), "UNKNOWN"),
         "reason_kind": reason_map.get(getattr(deal, "reason", None), "UNKNOWN"),
@@ -217,7 +223,8 @@ def deal_record(context: LedgerContext, deal, mt5) -> dict:
     return record
 
 
-def position_record(context: LedgerContext, position, mt5, *, observed_at=None) -> dict:
+def position_record(context: LedgerContext, position, mt5, *, observed_at=None,
+                    broker_time_adjustment_seconds_at_collection="") -> dict:
     ptype = getattr(position, "type", None)
     buy = getattr(mt5, "POSITION_TYPE_BUY", 0)
     sell = getattr(mt5, "POSITION_TYPE_SELL", 1)
@@ -242,6 +249,9 @@ def position_record(context: LedgerContext, position, mt5, *, observed_at=None) 
         "broker_open_time_msc": (getattr(position, "time_msc", "") or
                                  (getattr(position, "time", 0) or 0) * 1000),
         "broker_update_time_msc": getattr(position, "time_update_msc", ""),
+        "broker_time_adjustment_seconds_at_collection": (
+            broker_time_adjustment_seconds_at_collection
+        ),
         # POSITION_IDENTIFIER is stable for the lifecycle; POSITION_TICKET can
         # change when the broker reopens a position for service operations.
         "position_id": position_id,
@@ -291,6 +301,9 @@ def position_absence_record(context: LedgerContext, previous_snapshot: dict, *, 
         "is_present": False,
         "broker_open_time_msc": prior.get("broker_open_time_msc", ""),
         "broker_update_time_msc": "",
+        "broker_time_adjustment_seconds_at_collection": prior.get(
+            "broker_time_adjustment_seconds_at_collection", ""
+        ),
         "position_id": position_id,
         "position_ticket": prior.get("position_ticket", ""),
         "broker_symbol": prior.get("broker_symbol", ""),
@@ -476,9 +489,14 @@ def _observation_sort_key(row):
 def _host_aligned_broker_time(row, adjustment_seconds):
     """Convert a broker fact timestamp onto the host clock when alignment is known."""
     raw = _broker_time(row)
-    if raw is None or adjustment_seconds is None:
+    fact_adjustment = _nonnegative(
+        row.get("broker_time_adjustment_seconds_at_collection")
+    )
+    if fact_adjustment is None:
+        fact_adjustment = adjustment_seconds
+    if raw is None or fact_adjustment is None:
         return None
-    return raw - dt.timedelta(seconds=adjustment_seconds)
+    return raw - dt.timedelta(seconds=fact_adjustment)
 
 
 def systematic_slippage(values, window=20):
@@ -607,6 +625,11 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
     broker_time_adjustment = (
         max(0.0, signed_clock_skew) if signed_clock_skew is not None else None
     )
+
+    def deal_chronology_time(row):
+        """Host-align each immutable broker fact before ordering lifecycles."""
+        aligned = _host_aligned_broker_time(row, broker_time_adjustment)
+        return aligned if aligned is not None else _broker_time(row)
     if signed_clock_skew is None:
         coverage.append(_finding(
             "BROKER_HOST_CLOCK_ALIGNMENT_UNAVAILABLE", "COVERAGE",
@@ -927,8 +950,15 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
         if open_msc is not None and open_msc > 0:
             try:
                 opened = dt.datetime.fromtimestamp(open_msc / 1000.0, tz=dt.timezone.utc)
-                if broker_time_adjustment is not None:
-                    opened -= dt.timedelta(seconds=broker_time_adjustment)
+                fact_adjustment = _nonnegative(
+                    present_snaps[0].get(
+                        "broker_time_adjustment_seconds_at_collection"
+                    )
+                )
+                if fact_adjustment is None:
+                    fact_adjustment = broker_time_adjustment
+                if fact_adjustment is not None:
+                    opened -= dt.timedelta(seconds=fact_adjustment)
             except (OverflowError, OSError, ValueError):
                 opened = None
         if broker_time_adjustment is None and activation.get(context) is not None:
@@ -1014,8 +1044,12 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
         return sorted(plausible)
 
     for (context, pid), pos_deals in sorted(
-            deal_groups.items(), key=lambda item: min(_broker_time(r) for r in item[1])):
-        pos_deals.sort(key=lambda r: (_broker_time(r), str(r.get("deal_ticket", ""))))
+            deal_groups.items(), key=lambda item: min(
+                deal_chronology_time(row) for row in item[1]
+            )):
+        pos_deals.sort(key=lambda row: (
+            deal_chronology_time(row), str(row.get("deal_ticket", "")),
+        ))
         entry_deals = [row for row in pos_deals if row.get("entry_kind") == "IN"]
         out_deals = [row for row in pos_deals if row.get("entry_kind") in {"OUT", "OUT_BY"}]
         if not entry_deals:
@@ -1632,7 +1666,11 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                 attempt_id=attempt_id, position_id=pid,
             ))
         if slip_r_p is not None:
-            slippage_observations.append((first_entry_time, slip_r_p))
+            if first_entry_time_host is not None:
+                # Broker epochs are server-wall timestamps.  Around the DST
+                # fall-back, their raw order can run backwards by an hour; use
+                # the adjustment frozen with each fact for rolling windows.
+                slippage_observations.append((first_entry_time_host, slip_r_p))
             severity = _tail_severity(slip_r_p)
             if severity:
                 findings.append(_finding(
@@ -1895,12 +1933,14 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                 ))
             out_vol, exit_vwap = _volume_vwap(rows)
             event_end_key = max(
-                (_broker_time(row), str(row.get("deal_ticket", ""))) for row in rows
+                (deal_chronology_time(row), str(row.get("deal_ticket", "")))
+                for row in rows
             )
             cumulative_exit = sum(
                 _positive(row.get("volume")) or 0.0
                 for row in out_deals
-                if (_broker_time(row), str(row.get("deal_ticket", ""))) <= event_end_key
+                if (deal_chronology_time(row), str(row.get("deal_ticket", "")))
+                <= event_end_key
             )
             event_remaining = (
                 actual_volume - cumulative_exit if actual_volume is not None else None

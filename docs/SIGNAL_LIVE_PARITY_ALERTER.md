@@ -19,16 +19,22 @@ The alerter reads:
 - a contemporaneous MT5 tick for broker/host clock alignment. MT5 exposes BlackBull tick and deal
   epochs in broker-server wall time, so the collector does not assume they are UTC. It derives the
   server-to-UTC candidate from a liquid `BTCUSD` or `EURUSD` reference to the nearest 15 minutes,
-  then requires it to equal BlackBull's documented calendar value: UTC+2 in winter or UTC+3 during
-  US DST. The season is selected from trusted host UTC at the exact New York transition instants,
-  not from the untrusted broker timestamp. One shared offset normalizes every candidate before the
-  unchanged 300-second freshness test; the full offset is retained separately for history queries
-  and deal-time alignment.
+  then accepts it only when it is one of BlackBull's observed values, UTC+2 or UTC+3, and the
+  normalized residual remains within the unchanged 300-second freshness limit. The New York DST
+  calendar is only a soft cross-check because the broker can use a different transition rule. A
+  fresh allowed offset wins; disagreement is persisted as the nonfatal
+  `BROKER_CLOCK_CALENDAR_OFFSET_DISAGREEMENT` note. An offset outside +2/+3 or a stale residual still
+  fails coverage. One shared current offset normalizes the clock candidates and expands the history
+  query boundary.
+  Every newly persisted broker deal and position snapshot also freezes
+  `broker_time_adjustment_seconds_at_collection`. Downstream chronology and quiet-window bucketing
+  prefer that per-fact value, as do the rolling execution-slippage windows, so a later DST
+  transition cannot reinterpret or reorder an old broker timestamp using tonight's offset.
   Current-position and recorded symbols are preferred, while the broker-mapped BTC/EUR clock-only
   candidates keep an otherwise empty ledger measurable. BTC can therefore anchor a weekend run
-  when FX is closed. A briefly unchanged but recent tick remains usable; a stale, calendar-
-  inconsistent, implausibly offset, or missing reference remains a coverage failure rather than
-  calibrating itself as another timezone.
+  when FX is closed. A briefly unchanged but recent tick remains usable; a stale, implausibly
+  offset, or missing reference remains a coverage failure rather than calibrating itself as another
+  timezone. Calendar disagreement alone is a note, not a failure.
 - the atomic demo `logs/last_acted.json` watermark, captured before and after the collector's
   source cut, solely to corroborate `SKIP_STALE`. Certification is per `(symbol, timeframe)`:
   unrelated books may advance, but a missing or changed relevant key is never trusted.
@@ -68,6 +74,15 @@ arrays caused by a stale observer, read failure, failed broker API, or unusable 
 never take this path; they remain `COVERAGE_INCOMPLETE`. An owned broker entry without a model
 signal remains an `EXTRA`, including on an otherwise quiet run.
 
+A routine hard stop between polls can remain clean only when the new observer independently proves
+the prior `CYCLE_COMPLETED` epoch was sealed at rest: queue empty, accepted and drained sequences
+equal, no pending drop, no stranded temporary file, and matching fingerprints for all seven engine
+journals. The report then carries `UNCLEAN_PREVIOUS_INSTANCE_RECOVERED` as a NOTE. Any missing or
+failed proof retains the fatal global coverage error; no time/age heuristic suppresses it.
+The nightly collector independently re-reads all seven engine journal families and compares their
+row counts, fingerprints, schema/shape, temp-file, rotation-registry, committed-bucket, and orphan
+flags with the exact epoch named by liveness. It does not accept the writer's self-report alone.
+
 ## Telegram format
 
 Clean runs that contain audited activity send one line to the existing `ops` channel. A fully
@@ -104,6 +119,15 @@ python tools/shadow_parity_alert.py --telegram
 
 The default input is the canonical active observer directory, `logs/shadow_ledger_v2`.
 
+The restart-integrity and per-fact clock revision is **not an in-place migration** of an already
+populated directory. The two broker-journal headers changed, old activations have no epoch seal, and
+an existing fatal `UNCLEAN_PREVIOUS_INSTANCE` row is immutable. For the controlled rollout, stop
+the DEMO engine and scheduled task, rename the whole existing directory to a timestamped read-only
+archive, and start both observer and collector against one new empty configured directory. Wait for
+a sealed completed cycle and run once without `--telegram` before enabling the task. Never copy old
+CSV rows into the new activation, silently reset activation, or let quarantine act as a schema
+migration.
+
 Monthly journal rotation is optional and remains off by default. To enable it for the observer:
 
 ```powershell
@@ -114,7 +138,8 @@ The seven engine-written time-series families then use
 `<ledger>/<journal-stem>/<YYYY>/<MM>.csv` with each month's atomic `.events` sidecars. Activation,
 liveness, context, and other singleton receipts stay at the ledger root. The collector merges
 legacy flat journals with rotated buckets and opens only months intersecting the reconciliation
-window. A durable bucket registry makes deletion of a previously created month a coverage failure.
+window. `observer_epoch.json` remains a fixed root singleton beside activation/liveness/context.
+A durable bucket registry makes deletion of a previously created month a coverage failure.
 After a rotated append failure, that writer epoch stays coverage-incomplete and fails subsequent
 observer appends immediately; it does not rescan the full journal family for every live event.
 

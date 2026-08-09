@@ -31,7 +31,7 @@ def _common(event_id, seconds=0):
     return {**CTX, "event_id": event_id, "event_ts": _iso(seconds)}
 
 
-def _single_fill_report(slip_r):
+def _single_fill_report(slip_r, broker_host_skew_seconds=0.0):
     """One otherwise-perfect fill whose entry slippage is exactly ``slip_r``."""
     planned = 1.0
     intent = {
@@ -121,6 +121,7 @@ def _single_fill_report(slip_r):
         source_coverage={name: True for name in sc.SOURCE_NAMES},
         risk_calculator=lambda *_args: planned,
         now=T0 + dt.timedelta(hours=1),
+        broker_host_skew_seconds=broker_host_skew_seconds,
     )
 
 
@@ -193,6 +194,156 @@ def test_systematic_threshold_requires_sample_size_and_two_005r_windows():
     assert exact_red_line["warn"] is True
     assert exact_red_line["immediate"] is True
     assert exact_red_line["immediate_window_lower_95"] == pytest.approx([0.05, 0.05])
+
+
+def test_single_fill_tail_survives_missing_clock_alignment():
+    report = _single_fill_report(0.25, broker_host_skew_seconds=None)
+
+    tails = [row for row in report["findings"] if row["code"] == "ENTRY_SLIPPAGE_TAIL"]
+    assert len(tails) == 1
+    assert tails[0]["severity"] == "IMMEDIATE"
+    assert report["systematic_slippage"]["n"] == 0
+    assert "BROKER_HOST_CLOCK_ALIGNMENT_UNAVAILABLE" in {
+        row["code"] for row in report["coverage"]
+    }
+
+
+def test_systematic_slippage_windows_use_per_fact_time_across_dst_fallback():
+    """A broker wall-clock rollback must not reorder the rolling 20-fill window."""
+    intents, results, deals, snapshots = [], [], [], []
+    raw_observations = []
+
+    def add_fill(index, host_time, server_offset, slip_r):
+        attempt = f"dst-{index}"
+        token = f"dsttok{index}"
+        position = f"dst-pos-{index}"
+        order = 10_000 + index
+        deal_ticket = 20_000 + index
+        raw_time = host_time + dt.timedelta(seconds=server_offset)
+        event_ts = host_time.isoformat().replace("+00:00", "Z")
+        raw_observations.append((raw_time, slip_r))
+        intents.append({
+            **CTX,
+            "event_id": f"intent-{attempt}",
+            "event_ts": event_ts,
+            "signal_id": f"signal-{attempt}",
+            "attempt_id": attempt,
+            "attempt_token": token,
+            "module": "DST_Slippage_Test",
+            "magic": 990001,
+            "canonical_symbol": "TEST.a",
+            "broker_symbol": "TEST.a",
+            "side": "long",
+            "tf": "H1",
+            "bar_dt": (host_time - dt.timedelta(hours=1)).isoformat(),
+            "equity_at_decision": 100.0,
+            "risk_pct_at_booking": 1.0,
+            "requested_lot": 1.0,
+            "budget_usd": 1.0,
+            "planned_risk_usd": 1.0,
+            "presend_bid": 99.99,
+            "presend_ask": 100.0,
+            "requested_price": 100.0,
+            "model_sl": 99.0,
+            "model_tp": 103.0,
+            "stop_dist": 1.0,
+            "trade_tick_size": 1.0,
+            "trade_tick_value": 1.0,
+            "volume_step": 0.01,
+            "modeled_spread_price": 0.01,
+            "modeled_commission_per_lot": 0.0,
+            "modeled_swap_frac_night": 0.0,
+            "profit_currency": "USD",
+        })
+        results.append({
+            **CTX,
+            "event_id": f"result-{attempt}",
+            "event_ts": (host_time + dt.timedelta(seconds=1)).isoformat(),
+            "signal_id": f"signal-{attempt}",
+            "attempt_id": attempt,
+            "attempt_token": token,
+            "result_phase": "RAW",
+            "disposition": "DONE",
+            "retcode": 10009,
+            "order_ticket": order,
+            "deal_ticket": deal_ticket,
+            "position_id": position,
+        })
+        deals.append({
+            **CTX,
+            "event_id": f"deal-{deal_ticket}",
+            "event_ts": (host_time + dt.timedelta(seconds=1)).isoformat(),
+            "deal_ticket": deal_ticket,
+            "order_ticket": order,
+            "position_id": position,
+            "broker_time": int(raw_time.timestamp()),
+            "time_msc": int(raw_time.timestamp() * 1000),
+            "broker_time_adjustment_seconds_at_collection": server_offset,
+            "entry_kind": "IN",
+            "type_kind": "BUY",
+            "reason_kind": "EXPERT",
+            "broker_symbol": "TEST.a",
+            "canonical_symbol": "TEST.a",
+            "magic": 990001,
+            "comment": f"SL:{token}:test",
+            "volume": 1.0,
+            "price": 100.0 + slip_r,
+            "profit": 0.0,
+            "commission": 0.0,
+            "swap": 0.0,
+            "fee": 0.0,
+        })
+        snapshots.append({
+            **CTX,
+            "event_id": f"snapshot-{position}",
+            "event_ts": (host_time + dt.timedelta(seconds=2)).isoformat(),
+            "snapshot_key": f"snapshot-{position}",
+            "attempt_id": attempt,
+            "attempt_token": token,
+            "join_method": "ENGINE_POST_FILL",
+            "observed_at": (host_time + dt.timedelta(seconds=2)).isoformat(),
+            "is_present": True,
+            "broker_update_time_msc": int((raw_time + dt.timedelta(seconds=2)).timestamp() * 1000),
+            "position_id": position,
+            "broker_symbol": "TEST.a",
+            "canonical_symbol": "TEST.a",
+            "magic": 990001,
+            "side": "long",
+            "volume": 1.0,
+            "price_open": 100.0 + slip_r,
+            "sl": 99.0,
+            "tp": 103.0,
+            "swap": 0.0,
+            "comment": f"SL:{token}:test",
+        })
+
+    # Before the fallback: adverse fills.  After it: clean fills.  Raw +3/+2
+    # server epochs put the later clean block before the earlier adverse block.
+    before = dt.datetime(2025, 11, 2, 5, 20, tzinfo=UTC)
+    after = dt.datetime(2025, 11, 2, 6, 0, tzinfo=UTC)
+    for index in range(20):
+        add_fill(index, before + dt.timedelta(minutes=index), 10_800, 0.06)
+    for index in range(20, 40):
+        add_fill(index, after + dt.timedelta(minutes=index - 20), 7_200, 0.0)
+
+    # This proves the fixture would false-WARN if the raw server clock were used.
+    raw_order = [value for _when, value in sorted(raw_observations)]
+    assert sc.systematic_slippage(raw_order)["warn"] is True
+
+    report = sc.reconcile(
+        intents, results, deals, snapshots,
+        source_coverage={name: True for name in sc.SOURCE_NAMES},
+        risk_calculator=lambda *_args: 1.0,
+        now=after + dt.timedelta(hours=1),
+        broker_host_skew_seconds=7_200,
+    )
+
+    assert report["systematic_slippage"]["n"] == 40
+    assert report["systematic_slippage"]["warn"] is False
+    assert report["systematic_slippage"]["immediate"] is False
+    assert "SYSTEMATIC_ENTRY_SLIPPAGE" not in {
+        row["code"] for row in report["findings"]
+    }
 
 
 def test_markdown_keeps_demo_unverified_banner_and_coverage_status():
