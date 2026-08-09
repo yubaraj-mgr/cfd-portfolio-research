@@ -30,7 +30,8 @@ STALE_S = 300                      # 10 polls at 30s -> definitely wrong
 ALERT_DEDUPE_S = 1800              # same-condition Telegram at most every 30 min
 ENGINE_MARKER = "run_portfolio_live"
 ENGINE_ARGS = ["run_portfolio_live.py", "--mode", "demo", "--poll", "30",
-               "--shadow-ledger-dir", "logs/shadow_ledger"]  # keep recording on watchdog relaunch
+               "--shadow-ledger-dir", "logs/shadow_ledger",
+               "--shadow-ledger-rotate-monthly"]  # keep recording + rotation on watchdog relaunch
 
 
 def send(msg, dedupe_key=None):

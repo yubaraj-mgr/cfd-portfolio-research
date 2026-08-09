@@ -15,7 +15,7 @@ timeout /t 60 /nobreak >nul
 :loop
 echo.
 echo [%date% %time%] starting live engine...
-python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger
+python run_portfolio_live.py --mode demo --shadow-ledger-dir logs/shadow_ledger --shadow-ledger-rotate-monthly
 echo [%date% %time%] engine exited (code %errorlevel%). Restarting in 20s...
 echo (To stop for good: close this window now.)
 timeout /t 20 /nobreak

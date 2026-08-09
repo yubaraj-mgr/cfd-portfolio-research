@@ -12,7 +12,7 @@ echo.
 echo  Starting the live demo engine on BlackBull...
 echo  (close this window or press Ctrl+C to stop - trades stay open)
 echo.
-python run_portfolio_live.py --mode demo --poll 30 --shadow-ledger-dir logs/shadow_ledger
+python run_portfolio_live.py --mode demo --poll 30 --shadow-ledger-dir logs/shadow_ledger --shadow-ledger-rotate-monthly
 echo.
 echo  Engine stopped. Press any key to close this window.
 pause >nul
