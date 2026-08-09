@@ -16,6 +16,10 @@ The alerter reads:
 - `order_intents.csv` for the frozen signal/attempt identity used before send;
 - `order_results.csv` for broker order/deal/position identifiers; and
 - MT5 `history_deals_get` plus `positions_get`, restricted to this desk's magics, for broker truth.
+- a contemporaneous MT5 tick for broker/host clock alignment. Current-position and recorded
+  symbols are preferred; configured broker-mapped `BTCUSD` and `EURUSD` clock-only candidates
+  keep an otherwise empty ledger measurable. The freshest usable tick wins, so BTC can anchor a
+  weekend run when FX is closed. A missing or stale tick remains a coverage failure.
 - the atomic demo `logs/last_acted.json` watermark, captured before and after the collector's
   source cut, solely to corroborate `SKIP_STALE`. Certification is per `(symbol, timeframe)`:
   unrelated books may advance, but a missing or changed relevant key is never trusted.
@@ -43,9 +47,22 @@ It joins a signal to a broker open using durable broker identifiers and the ledg
 
 If a trend gate prevents a signal from firing, there is no signal row and therefore no MISSED alert. That is correct: this tool compares recorded signals with broker opens; it does not judge whether a builder should have signalled.
 
+A scheduled interval is certified quiet only when there has been no engine order activity and no
+owned broker deal since the prior durable **CLEAN** parity cut (the first run uses observer
+activation). The full comparator still audits everything from activation, so this notification
+cursor cannot hide an older EXTRA/MISSED or a missed scheduled run. A corrupt, incompatible, or
+non-clean prior report disables silence and the next clean recovery is published.
+
+Quiet certification also requires the current observer heartbeat, every journal read, both broker
+APIs, and broker/host clock alignment to pass. That result is CLEAN and sends no Telegram. Empty
+arrays caused by a stale observer, read failure, failed broker API, or unusable clock tick can
+never take this path; they remain `COVERAGE_INCOMPLETE`. An owned broker entry without a model
+signal remains an `EXTRA`, including on an otherwise quiet run.
+
 ## Telegram format
 
-Clean runs send one line to the existing `ops` channel:
+Clean runs that contain audited activity send one line to the existing `ops` channel. A fully
+certified no-activity window writes its Markdown/JSON receipt but deliberately sends no Telegram:
 
 ```text
 ✅ SIGNAL↔LIVE PARITY OK | DEMO | cut=<UTC> | signals=<N> | broker_opens=<N> | EXTRA=0 | MISSED=0

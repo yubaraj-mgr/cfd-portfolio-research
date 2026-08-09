@@ -47,6 +47,7 @@ from tools import shadow_reconcile
 MAX_SNAPSHOT_ATTEMPTS = 3
 DEFAULT_LEDGER_DIR = "logs/shadow_ledger_v2"
 DEFAULT_REPORT_DIR = "reports/shadow_parity"
+PARITY_REPORT_FILENAME = "shadow_parity_report.json"
 
 
 class OperationalArgumentParser(argparse.ArgumentParser):
@@ -236,6 +237,172 @@ def _receipt_complete(receipt, source_coverage):
     )
 
 
+def _read_prior_parity_report(report_dir):
+    """Read the last durable parity cut without turning UX state into coverage."""
+    path = Path(report_dir) / PARITY_REPORT_FILENAME
+    captured_at = utc_now_iso()
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None, {
+            "path": str(path), "exists": False, "valid": False,
+            "sha256": "", "captured_at": captured_at, "error": "",
+        }
+    except OSError as exc:
+        return None, {
+            "path": str(path), "exists": True, "valid": False,
+            "sha256": "", "captured_at": captured_at, "error": str(exc),
+        }
+    try:
+        payload = json.loads(raw.decode("utf-8"))
+        if not isinstance(payload, dict):
+            raise ValueError("expected a JSON object")
+    except (UnicodeError, ValueError, TypeError, json.JSONDecodeError) as exc:
+        return None, {
+            "path": str(path), "exists": True, "valid": False,
+            "sha256": hashlib.sha256(raw).hexdigest(),
+            "captured_at": captured_at, "error": str(exc),
+        }
+    return payload, {
+        "path": str(path), "exists": True, "valid": True,
+        "sha256": hashlib.sha256(raw).hexdigest(),
+        "captured_at": captured_at, "error": "",
+    }
+
+
+def _quiet_window_boundary(prior_report, prior_snapshot, inputs):
+    """Return the prior clean cut used only for notification quietness.
+
+    Full-history comparison still starts at ledger activation.  An unusable
+    previous report merely disables Telegram suppression for this run; it never
+    changes the parity verdict or weakens source coverage.
+    """
+    activation = inputs["activation"]
+    source_cut = inputs["source_cut"]
+    receipt = {
+        "eligible": False,
+        "basis": "unavailable",
+        "start": None,
+        "end": source_cut.isoformat(),
+        "include_start": False,
+        "prior_report": prior_snapshot,
+        "reason": "",
+    }
+    if not prior_snapshot.get("exists"):
+        receipt.update({
+            "eligible": True,
+            "basis": "first_run_activation",
+            "start": activation.isoformat(),
+            "include_start": True,
+            "reason": "no prior parity report; activation is the first audit boundary",
+        })
+        return activation, receipt
+    if prior_report is None or not prior_snapshot.get("valid"):
+        receipt["reason"] = (
+            "prior parity report is unreadable; quiet suppression is disabled"
+        )
+        return None, receipt
+    if str(prior_report.get("status", "")) != "CLEAN":
+        receipt["reason"] = (
+            "prior parity report was not CLEAN; publish the next clean recovery"
+        )
+        return None, receipt
+    for collection in ("extra", "missed", "coverage"):
+        value = prior_report.get(collection)
+        if not isinstance(value, list) or value:
+            receipt["reason"] = (
+                "prior CLEAN report is structurally inconsistent with its findings"
+            )
+            return None, receipt
+    prior_receipt = prior_report.get("source_receipt")
+    if not isinstance(prior_receipt, dict) or not _receipt_complete(
+            prior_receipt, dict(prior_receipt.get("source_coverage") or {})):
+        receipt["reason"] = (
+            "prior CLEAN report lacks a complete source receipt"
+        )
+        return None, receipt
+    try:
+        prior_cut = parse_aware_utc(prior_report.get("source_cut"))
+        prior_activation = parse_aware_utc(prior_report.get("activation_ts"))
+        receipt_cut = parse_aware_utc(prior_receipt.get("source_cut"))
+        receipt_activation = parse_aware_utc(prior_receipt.get("activation_ts"))
+    except ValueError:
+        receipt["reason"] = "prior parity boundary timestamps are invalid"
+        return None, receipt
+    if prior_cut != receipt_cut or prior_activation != receipt_activation:
+        receipt["reason"] = (
+            "prior parity boundary disagrees with its authoritative source receipt"
+        )
+        return None, receipt
+    if prior_activation != activation:
+        receipt["reason"] = "prior parity report belongs to a different activation"
+        return None, receipt
+    if prior_cut < activation or prior_cut >= source_cut:
+        receipt["reason"] = "prior parity source cut is outside the current audit interval"
+        return None, receipt
+
+    context_keys = ("server", "account_login", "engine_mode", "account_currency")
+    prior_connected = prior_receipt.get("connected_context") or {}
+    current_connected = inputs["source_receipt"].get("connected_context") or {}
+    if tuple(str(prior_connected.get(key, "")) for key in context_keys) != tuple(
+            str(current_connected.get(key, "")) for key in context_keys):
+        receipt["reason"] = "prior parity report belongs to a different account context"
+        return None, receipt
+    prior_commit = str(
+        (prior_receipt.get("current_observer_context") or {}).get("source_commit", "")
+    )
+    current_commit = str(
+        (inputs["source_receipt"].get("current_observer_context") or {}).get(
+            "source_commit", ""
+        )
+    )
+    if not prior_commit or prior_commit != current_commit:
+        receipt["reason"] = "prior parity report belongs to a different source lineage"
+        return None, receipt
+    receipt.update({
+        "eligible": True,
+        "basis": "prior_clean_parity_cut",
+        "start": prior_cut.isoformat(),
+        "include_start": False,
+        "reason": "prior durable CLEAN parity cut",
+    })
+    return prior_cut, receipt
+
+
+def _event_in_window(row, start, end, *, include_start=False):
+    try:
+        when = parse_aware_utc(row.get("event_ts"))
+    except ValueError:
+        return True  # malformed evidence can never help certify silence
+    lower_ok = when >= start if include_start else when > start
+    return lower_ok and when <= end
+
+
+def _broker_deal_time(row, adjustment_seconds):
+    try:
+        msc = float(row.get("time_msc"))
+    except (TypeError, ValueError):
+        msc = 0.0
+    try:
+        seconds = msc / 1000.0 if math.isfinite(msc) and msc > 0 else float(
+            row.get("broker_time")
+        )
+        if not math.isfinite(seconds) or seconds <= 0:
+            return None
+        when = dt.datetime.fromtimestamp(seconds, tz=dt.timezone.utc)
+    except (TypeError, ValueError, OverflowError, OSError):
+        return None
+    return when - dt.timedelta(seconds=max(0.0, float(adjustment_seconds)))
+
+
+def _deal_in_window(row, start, end, adjustment_seconds, *, include_start=False):
+    when = _broker_deal_time(row, adjustment_seconds)
+    if when is None:
+        return True  # malformed broker activity blocks a quiet certification
+    lower_ok = when >= start if include_start else when > start
+    return lower_ok and when <= end
+
+
 def _collector_coverage_errors(collector_exit, collector):
     if int(collector_exit) != 3:
         return []
@@ -375,7 +542,8 @@ def _collect_stable_inputs(args, ledger_dir, collector_report_dir):
         source_errors = list(read_errors)
         source_errors.extend(_collector_coverage_errors(collector_exit, collector))
         post_read_complete = all(read_coverage.get(name, False) for name in (
-            "signals", "intents", "results", "coverage",
+            "signals", "intents", "results", "close_intents", "close_results",
+            "coverage", "engine_positions",
         ))
         if not post_read_complete:
             source_errors.append("post-collector engine source read was incomplete")
@@ -391,6 +559,8 @@ def _collect_stable_inputs(args, ledger_dir, collector_report_dir):
             "signals": _at_or_before(loaded["signals"], source_cut),
             "intents": _at_or_before(loaded["intents"], source_cut),
             "results": _at_or_before(loaded["results"], source_cut),
+            "close_intents": _at_or_before(loaded["close_intents"], source_cut),
+            "close_results": _at_or_before(loaded["close_results"], source_cut),
             "deals": broker_deals,
             "source_cut": source_cut,
             "activation": activation,
@@ -421,6 +591,7 @@ def build_report(args):
     ledger_dir = _path(args.ledger_dir, config.PROJECT_ROOT / DEFAULT_LEDGER_DIR)
     report_dir = _path(args.report_dir, config.PROJECT_ROOT / DEFAULT_REPORT_DIR)
     collector_report_dir = report_dir / "collector_receipt"
+    prior_report, prior_report_snapshot = _read_prior_parity_report(report_dir)
     dedupe_state_path = _path(
         getattr(args, "dedupe_state", None),
         config.PROJECT_ROOT / "logs" / "last_acted.json",
@@ -451,6 +622,50 @@ def build_report(args):
         ),
         dedupe_watermarks=dedupe_watermarks,
     )
+    quiet_start, quiet_boundary = _quiet_window_boundary(
+        prior_report, prior_report_snapshot, inputs,
+    )
+    activity_sources = (
+        "signals", "intents", "results", "close_intents", "close_results",
+    )
+    if quiet_start is None:
+        activity_counts = {name: None for name in activity_sources}
+        activity_counts["broker_deals"] = None
+    else:
+        include_start = bool(quiet_boundary["include_start"])
+        activity_counts = {
+            name: sum(
+                _event_in_window(
+                    row, quiet_start, inputs["source_cut"],
+                    include_start=include_start,
+                )
+                for row in inputs.get(name, ())
+            )
+            for name in activity_sources
+        }
+        activity_counts["broker_deals"] = sum(
+            _deal_in_window(
+                row, quiet_start, inputs["source_cut"], adjustment,
+                include_start=include_start,
+            )
+            for row in inputs.get("deals", ())
+        )
+    quiet_window_certified = bool(
+        report.get("status") == "CLEAN"
+        and inputs.get("coverage_complete")
+        and quiet_boundary.get("eligible") is True
+        and inputs["source_receipt"].get("observer_liveness_ok") is True
+        and all(value == 0 for value in activity_counts.values())
+    )
+    inputs["source_receipt"]["parity_activity_counts"] = activity_counts
+    inputs["source_receipt"]["quiet_window"] = quiet_boundary
+    inputs["source_receipt"]["quiet_window_certified"] = quiet_window_certified
+    report["quiet_window_certified"] = quiet_window_certified
+    if quiet_window_certified:
+        report.setdefault("notes", []).append(
+            "No activity to reconcile; observer, broker APIs, journals, and "
+            "broker/host clock alignment were all certified healthy."
+        )
     report["source_receipt"] = inputs["source_receipt"]
     return report, report_dir
 
@@ -498,7 +713,16 @@ def run(args):
         return 3
 
     telegram_failed = False
-    if getattr(args, "telegram", False):
+    suppress_quiet_telegram = bool(
+        report.get("quiet_window_certified") is True
+        and report.get("status") == "CLEAN"
+        and not report.get("extra")
+        and not report.get("missed")
+        and not report.get("coverage")
+    )
+    if getattr(args, "telegram", False) and suppress_quiet_telegram:
+        logger.info("certified quiet window: Telegram suppressed")
+    elif getattr(args, "telegram", False):
         telegram_failed = not _deliver_telegram(report)
         if telegram_failed:
             logger.error("signal/live parity Telegram delivery failed")

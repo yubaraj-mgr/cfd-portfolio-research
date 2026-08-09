@@ -89,6 +89,74 @@ def _recorded_signal(*, disposition="EMITTED", seconds=0):
     }
 
 
+def _complete_source_receipt(source_cut, activation):
+    source_commit = "a" * 40
+    return {
+        "source_cut": source_cut.isoformat(),
+        "activation_ts": activation.isoformat(),
+        "connected_context": {
+            "server": "BlackBull-Demo",
+            "account_login": "912225",
+            "engine_mode": "demo",
+            "account_currency": "USD",
+        },
+        "current_observer_context": {
+            "server": "BlackBull-Demo",
+            "account_login": "912225",
+            "engine_mode": "demo",
+            "account_currency": "USD",
+            "source_commit": source_commit,
+        },
+        "source_coverage": {
+            name: True for name in (
+                "signals", "intents", "results", "close_intents",
+                "close_results", "coverage", "engine_positions", "deals",
+                "positions",
+            )
+        },
+        "deals_api_succeeded": True,
+        "deals_query_complete": True,
+        "positions_api_succeeded": True,
+        "positions_query_complete": True,
+        "broker_clock_watermark_ok": True,
+        "observer_liveness_ok": True,
+        "broker_time_adjustment_seconds": 0.0,
+    }
+
+
+def _broker_open(when):
+    epoch = when.timestamp()
+    return {
+        "event_id": "broker-deal-77",
+        "event_ts": when.isoformat(),
+        "schema_version": "2",
+        "account_login": "912225",
+        "server": "BlackBull-Demo",
+        "account_currency": "USD",
+        "engine_mode": "demo",
+        "engine_instance_id": "reconciler-test",
+        "source_commit": "a" * 40,
+        "deal_ticket": "77",
+        "order_ticket": "66",
+        "position_id": "55",
+        "broker_time": str(int(epoch)),
+        "time_msc": str(int(epoch * 1000)),
+        "entry_kind": "IN",
+        "type_kind": "BUY",
+        "reason_kind": "EXPERT",
+        "broker_symbol": "GBPJPY",
+        "canonical_symbol": "GBPJPY.a",
+        "magic": "990031",
+        "comment": "",
+        "volume": "0.1",
+        "price": "100.0",
+        "profit": "0.0",
+        "commission": "0.0",
+        "swap": "0.0",
+        "fee": "0.0",
+    }
+
+
 def test_run_writes_clean_reports_and_returns_zero(tmp_path, monkeypatch):
     report = _report("CLEAN")
     monkeypatch.setattr(tool, "build_report", lambda args: (report, tmp_path / "report"))
@@ -97,6 +165,186 @@ def test_run_writes_clean_reports_and_returns_zero(tmp_path, monkeypatch):
     saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
     assert saved["status"] == "CLEAN"
     assert (tmp_path / "report" / "SHADOW_PARITY_REPORT.md").is_file()
+
+
+def test_certified_quiet_run_writes_clean_report_without_telegram(tmp_path, monkeypatch):
+    source_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
+    )
+    source_receipt = {
+        "quiet_window_certified": True,
+        "observer_liveness_ok": True,
+        "broker_time_adjustment_seconds": 0.0,
+        "current_observer_context": {"source_commit": "a" * 40},
+    }
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        "signals": [],
+        "intents": [],
+        "results": [],
+        "close_intents": [],
+        "close_results": [],
+        "deals": [],
+        "source_cut": source_cut,
+        "activation": source_cut - tool.dt.timedelta(hours=2),
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": source_receipt,
+    })
+    delivered = []
+    monkeypatch.setattr(
+        tool, "_deliver_telegram", lambda report: delivered.append(report) or True,
+    )
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 0
+
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "CLEAN"
+    assert saved["quiet_window_certified"] is True
+    assert saved["source_receipt"]["quiet_window_certified"] is True
+    assert "No activity to reconcile" in " ".join(saved["notes"])
+    assert delivered == []
+
+
+def test_later_quiet_run_uses_prior_clean_cut_not_lifetime_activity(
+    tmp_path, monkeypatch,
+):
+    activation = tool.dt.datetime(
+        2026, 8, 6, 8, 0, tzinfo=tool.dt.timezone.utc,
+    )
+    prior_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 5, tzinfo=tool.dt.timezone.utc,
+    )
+    source_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
+    )
+    previous = _report("CLEAN")
+    previous["source_cut"] = prior_cut.isoformat()
+    previous["activation_ts"] = activation.isoformat()
+    previous["source_receipt"] = _complete_source_receipt(prior_cut, activation)
+    write_report(previous, tmp_path / "report")
+
+    emitted = _recorded_signal()
+    held = _recorded_signal(disposition="HOLD_CLOSED", seconds=2)
+    held["reason_detail"] = "recorded market-closed hold"
+    current_receipt = _complete_source_receipt(source_cut, activation)
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        # Full-history comparison still sees yesterday's cleanly explained signal.
+        "signals": [emitted, held],
+        "intents": [],
+        "results": [],
+        "close_intents": [],
+        "close_results": [],
+        "deals": [],
+        "source_cut": source_cut,
+        "activation": activation,
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": current_receipt,
+    })
+    delivered = []
+    monkeypatch.setattr(
+        tool, "_deliver_telegram", lambda report: delivered.append(report) or True,
+    )
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 0
+
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "CLEAN"
+    assert saved["counts"]["signals"] == 1
+    assert saved["quiet_window_certified"] is True
+    quiet = saved["source_receipt"]["quiet_window"]
+    assert quiet["basis"] == "prior_clean_parity_cut"
+    assert quiet["start"] == prior_cut.isoformat()
+    assert saved["source_receipt"]["parity_activity_counts"] == {
+        "signals": 0, "intents": 0, "results": 0,
+        "close_intents": 0, "close_results": 0, "broker_deals": 0,
+    }
+    assert delivered == []
+
+
+@pytest.mark.parametrize("corruption", ["cut", "activation", "clean_with_finding"])
+def test_inconsistent_prior_clean_report_disables_quiet_suppression(
+    tmp_path, monkeypatch, corruption,
+):
+    activation = tool.dt.datetime(
+        2026, 8, 6, 8, 0, tzinfo=tool.dt.timezone.utc,
+    )
+    prior_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 5, tzinfo=tool.dt.timezone.utc,
+    )
+    source_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
+    )
+    previous = _report("CLEAN")
+    previous["source_cut"] = prior_cut.isoformat()
+    previous["activation_ts"] = activation.isoformat()
+    previous["source_receipt"] = _complete_source_receipt(prior_cut, activation)
+    if corruption == "cut":
+        previous["source_cut"] = (prior_cut + tool.dt.timedelta(minutes=1)).isoformat()
+    elif corruption == "activation":
+        previous["activation_ts"] = (
+            activation + tool.dt.timedelta(seconds=1)
+        ).isoformat()
+    else:
+        previous["extra"] = _report("FINDINGS")["extra"]
+    write_report(previous, tmp_path / "report")
+
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        "signals": [], "intents": [], "results": [],
+        "close_intents": [], "close_results": [], "deals": [],
+        "source_cut": source_cut,
+        "activation": activation,
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": _complete_source_receipt(source_cut, activation),
+    })
+    delivered = []
+    monkeypatch.setattr(
+        tool, "_deliver_telegram", lambda report: delivered.append(report) or True,
+    )
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 0
+
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "CLEAN"
+    assert saved["quiet_window_certified"] is False
+    assert saved["source_receipt"]["quiet_window"]["eligible"] is False
+    assert len(delivered) == 1
+
+
+def test_owned_open_on_otherwise_quiet_run_is_high_extra_and_alerts(
+    tmp_path, monkeypatch,
+):
+    activation = tool.dt.datetime(
+        2026, 8, 6, 8, 0, tzinfo=tool.dt.timezone.utc,
+    )
+    source_cut = tool.dt.datetime(
+        2026, 8, 6, 10, 10, tzinfo=tool.dt.timezone.utc,
+    )
+    monkeypatch.setattr(tool, "_collect_stable_inputs", lambda *_args: {
+        "signals": [],
+        "intents": [],
+        "results": [],
+        "close_intents": [],
+        "close_results": [],
+        "deals": [_broker_open(source_cut - tool.dt.timedelta(minutes=10))],
+        "source_cut": source_cut,
+        "activation": activation,
+        "coverage_complete": True,
+        "coverage_errors": [],
+        "source_receipt": _complete_source_receipt(source_cut, activation),
+    })
+    sent = []
+    monkeypatch.setattr(tool, "_send_telegram", lambda chunks: sent.extend(chunks) or True)
+
+    assert tool.run(_args(tmp_path, telegram=True)) == 2
+
+    saved = json.loads((tmp_path / "report" / "shadow_parity_report.json").read_text())
+    assert saved["status"] == "FINDINGS"
+    assert saved["quiet_window_certified"] is False
+    assert saved["extra"][0]["code"] == "LIVE_OPEN_WITHOUT_MODEL_SIGNAL"
+    assert saved["extra"][0]["priority"] == "HIGH"
+    assert any("EXTRA |" in chunk for chunk in sent)
 
 
 def test_run_build_report_glue_end_to_end(tmp_path, monkeypatch):
