@@ -347,7 +347,8 @@ def test_cli_exit_code_treats_operational_or_delivery_failure_as_coverage():
 
 class _FakeClient:
     def __init__(self, *, deals=(), positions=(), tick_now=False,
-                 tick_offset_seconds=0, on_history=None):
+                 tick_offset_seconds=0, tick_offsets_by_symbol=None,
+                 history_returns_none=False, on_history=None):
         self.account = SimpleNamespace(
             login=912225, server="BlackBull-Demo", currency="USD", trade_mode=0,
         )
@@ -355,6 +356,8 @@ class _FakeClient:
         self.positions = tuple(positions)
         self.tick_now = tick_now
         self.tick_offset_seconds = tick_offset_seconds
+        self.tick_offsets_by_symbol = tick_offsets_by_symbol
+        self.history_returns_none = history_returns_none
         self.on_history = on_history
         self.history_calls = []
         self.tick_symbols = []
@@ -371,13 +374,21 @@ class _FakeClient:
         self.history_calls.append((start, end))
         if self.on_history is not None:
             self.on_history(self)
+        if self.history_returns_none:
+            return None
         return self.deals
 
     def _symbol_info_tick(self, symbol):
         self.tick_symbols.append(symbol)
-        if not self.tick_now:
+        if self.tick_offsets_by_symbol is not None:
+            offset = self.tick_offsets_by_symbol.get(symbol)
+            if offset is None:
+                return None
+        elif self.tick_now:
+            offset = self.tick_offset_seconds
+        else:
             return None
-        now = dt.datetime.now(UTC) + dt.timedelta(seconds=self.tick_offset_seconds)
+        now = dt.datetime.now(UTC) + dt.timedelta(seconds=offset)
         return SimpleNamespace(time_msc=int(now.timestamp() * 1000), time=int(now.timestamp()))
 
     def connect(self):
@@ -446,19 +457,17 @@ def test_negative_grace_fails_before_any_broker_query(
     assert "finite non-negative" in report["coverage"][0]["message"]
 
 
-def test_no_signal_run_uses_activation_for_history_and_reports_query_receipt(
+def test_alive_empty_run_uses_fallback_clock_and_is_complete(
     tmp_path, monkeypatch
 ):
     ledger = tmp_path / "ledger"
     reports = tmp_path / "reports"
     sj.ShadowLedgerObserver(ledger, _context())
-    client = _FakeClient()
+    client = _FakeClient(tick_now=True)
     _install_client(monkeypatch, client)
     args = _args(ledger, reports)
 
-    # The broker clock watermark is unavailable, so absence/completeness cannot
-    # be certified and the CLI must fail closed with the coverage code.
-    assert sr.run(args) == 3
+    assert sr.run(args) == 0
 
     expected_activation = dt.datetime(2026, 8, 1, tzinfo=UTC)
     assert client.history_calls
@@ -481,18 +490,76 @@ def test_no_signal_run_uses_activation_for_history_and_reports_query_receipt(
     }
     assert receipt["deals_api_succeeded"] is True
     assert receipt["positions_api_succeeded"] is True
-    assert receipt["deals_query_complete"] is False
-    assert receipt["positions_query_complete"] is False
+    assert receipt["deals_query_complete"] is True
+    assert receipt["positions_query_complete"] is True
     assert receipt["raw_deals_returned"] == 0
     assert receipt["raw_open_positions_returned"] == 0
-    assert receipt["source_coverage"]["deals"] is False
-    assert receipt["source_coverage"]["positions"] is False
-    assert receipt["broker_clock_watermark_ok"] is False
+    assert receipt["source_coverage"]["deals"] is True
+    assert receipt["source_coverage"]["positions"] is True
+    assert receipt["broker_clock_watermark_ok"] is True
+    assert receipt["observer_liveness_ok"] is True
+    assert receipt["broker_clock_watermark_symbol"] in {"BTCUSD", "EURUSD"}
+    assert set(receipt["broker_clock_configured_fallback_symbols"]) == {
+        "BTCUSD", "EURUSD",
+    }
+    assert {"BTCUSD", "EURUSD"}.issubset(client.tick_symbols)
     assert set(receipt["broker_source_fingerprints"]) == {"deals", "positions"}
     assert "## Source receipt" in markdown
     assert "BlackBull-Demo/912225" in markdown
     assert receipt["history_from"] in markdown
     assert client.shutdown_called is True
+
+
+def test_weekend_clock_uses_fresh_btc_when_eurusd_tick_is_stale(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient(tick_offsets_by_symbol={
+        "EURUSD": -2 * 24 * 60 * 60,
+        "BTCUSD": 0,
+    })
+    _install_client(monkeypatch, client)
+
+    assert sr.run(_args(ledger, reports)) == 0
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    receipt = report["source_receipt"]
+    assert receipt["broker_clock_watermark_symbol"] == "BTCUSD"
+    assert receipt["broker_clock_watermark_ok"] is True
+
+
+@pytest.mark.parametrize(
+    "failure", ["missing_liveness", "stale_liveness", "deals_source"],
+)
+def test_quiet_inputs_never_hide_dead_recorder_or_failed_source(
+    tmp_path, monkeypatch, failure,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    client = _FakeClient(
+        tick_now=True,
+        history_returns_none=(failure == "deals_source"),
+    )
+    _install_client(monkeypatch, client)
+    args = _args(ledger, reports)
+    if failure == "missing_liveness":
+        (ledger / sj.LIVENESS_FILENAME).unlink()
+    elif failure == "stale_liveness":
+        path = ledger / sj.LIVENESS_FILENAME
+        payload = json.loads(path.read_text(encoding="utf-8"))
+        payload["observed_at"] = (dt.datetime.now(UTC) - dt.timedelta(hours=1)).isoformat()
+        path.write_text(json.dumps(payload), encoding="utf-8")
+
+    assert sr.run(args) == 3
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    if failure in {"missing_liveness", "stale_liveness"}:
+        assert report["source_receipt"]["observer_liveness_ok"] is False
+    else:
+        assert report["source_receipt"]["deals_api_succeeded"] is False
+        assert report["source_receipt"]["deals_query_complete"] is False
 
 
 def test_legitimate_pre_intent_skip_supplies_broker_clock_symbol(tmp_path, monkeypatch):
@@ -521,7 +588,7 @@ def test_legitimate_pre_intent_skip_supplies_broker_clock_symbol(tmp_path, monke
 
     report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
     assert report["source_receipt"]["broker_clock_watermark_ok"] is True
-    assert "GBPJPY.a" in client.tick_symbols
+    assert "GBPJPY" in client.tick_symbols
 
 
 def test_engine_change_during_query_retries_to_a_stable_source_cut(tmp_path, monkeypatch):
@@ -636,6 +703,29 @@ def _deal(price):
     )
 
 
+def test_owned_broker_deal_defeats_quiet_and_remains_a_finding(tmp_path, monkeypatch):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    deal = _deal(1.1)
+    deal.symbol = "EURUSD"
+    deal.comment = ""
+    client = _FakeClient(deals=(deal,), tick_now=True)
+    _install_client(monkeypatch, client)
+    sent = []
+    monkeypatch.setattr(sr, "_send_telegram", lambda chunks: sent.extend(chunks) or True)
+    args = _args(ledger, reports, telegram=True)
+    args.grace_seconds = 0
+
+    assert sr.run(args) == 2
+
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "FINDINGS"
+    assert report["source_receipt"]["owned_deals_observed"] == 1
+    assert any(item["code"] == "FILL_WITHOUT_INTENT" for item in report["findings"])
+    assert sent
+
+
 def test_collector_retains_unparseable_magic_for_fail_loud_parity(
     tmp_path, monkeypatch,
 ):
@@ -680,6 +770,42 @@ def test_collector_preserves_magic_zero_close_for_owned_position_lifecycle(
     rows = sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS)
     assert {row["deal_ticket"] for row in rows} == {"77", "78"}
     assert {row["entry_kind"] for row in rows} == {"IN", "OUT"}
+
+
+def test_prior_owned_position_keeps_magic_zero_broker_close_visible(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+
+    current = _FakeClient(positions=(_position(),), tick_now=True)
+    _install_client(monkeypatch, current)
+    assert sr.run(_args(ledger, reports)) == 0
+
+    closing = _deal(1.09)
+    closing.ticket = 79
+    closing.order = 68
+    closing.entry = 1
+    closing.type = 1
+    closing.magic = 0
+    closing.reason = 4
+    closed = _FakeClient(deals=(closing,), positions=(), tick_now=True)
+    _install_client(monkeypatch, closed)
+    assert sr.run(_args(ledger, reports)) == 3
+
+    rows = sj.read_csv_records(ledger / "broker_deals.csv", sr.BROKER_DEAL_FIELDS)
+    assert [row["deal_ticket"] for row in rows] == ["79"]
+    assert rows[0]["entry_kind"] == "OUT"
+    assert rows[0]["magic"] == "0"
+    report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert any(
+        item["code"] == "POSITION_WITHOUT_ENTRY_HISTORY"
+        for item in report["coverage"]
+    )
+    assert report["source_receipt"]["raw_deals_returned"] == 1
+    assert report["source_receipt"]["owned_deals_observed"] == 1
 
 
 def _position(*, position_id=55, swap=-3.25, magic=None):

@@ -24,7 +24,7 @@ sys.path.insert(0, str(ROOT))
 
 import config
 from src.execution.logging_setup import setup_logging
-from src.execution.mt5_client import MT5Client, MT5Error
+from src.execution.mt5_client import MT5Client, MT5Error, to_broker
 from src.execution.shadow_compare import (
     BROKER_DEAL_FIELDS,
     POSITION_SNAPSHOT_FIELDS,
@@ -66,6 +66,10 @@ from src.strategy.module_meta import OUR_MAGICS
 
 MAX_SNAPSHOT_ATTEMPTS = 3
 CLOCK_WATERMARK_TOLERANCE_SECONDS = 300
+# Clock-only candidates for a healthy but inactive engine.  BTC normally keeps
+# ticking through the FX weekend; EURUSD is the ordinary-session fallback.  The
+# values are resolved through the authoritative broker map before any MT5 read.
+CLOCK_FALLBACK_CANONICAL_SYMBOLS = ("BTCUSD.a", "EURUSD.a")
 
 
 def _path(value, default):
@@ -392,6 +396,7 @@ def _broker_clock_receipt(client, symbols, expected_context):
     receipt = {
         "symbols_checked": symbols,
         "broker_clock_watermark": None,
+        "broker_clock_watermark_symbol": None,
         "broker_clock_host_query_started": None,
         "broker_clock_host_query_completed": None,
         "broker_clock_host_midpoint": None,
@@ -418,7 +423,7 @@ def _broker_clock_receipt(client, symbols, expected_context):
             )
         except (TypeError, ValueError, OverflowError, OSError):
             continue
-        times.append(when)
+        times.append((symbol, when))
     host_completed = dt.datetime.now(dt.timezone.utc)
     _validated_account(client, "after broker clock query", expected_context)
     midpoint = host_started + (host_completed - host_started) / 2
@@ -432,7 +437,7 @@ def _broker_clock_receipt(client, symbols, expected_context):
     if not times:
         receipt["broker_clock_reason"] = "broker tick query returned no usable timestamp"
         return receipt
-    watermark = max(times)
+    watermark_symbol, watermark = max(times, key=lambda item: (item[1], item[0]))
     # Compare broker time to the host clock surrounding the tick call itself.
     # Using the earlier history source-cut here would mislabel slow MT5 history /
     # positions calls as broker clock skew and corrupt every latency adjustment.
@@ -442,6 +447,7 @@ def _broker_clock_receipt(client, symbols, expected_context):
     )
     receipt.update({
         "broker_clock_watermark": watermark.isoformat(),
+        "broker_clock_watermark_symbol": watermark_symbol,
         "broker_host_skew_seconds": skew,
         "broker_clock_watermark_ok": within_tolerance,
         "broker_clock_reason": (
@@ -797,32 +803,56 @@ def _run_locked(args, logger, ledger_dir, report_dir):
                 positions_error = str(exc)
             _validated_account(client, "after positions_get", actual_context)
 
-            clock_symbols = {
+            observed_clock_symbols = {
                 row.get("broker_symbol", "") for row in loaded.get("intents", ())
             }
             # A legitimate pre-intent disposition (for example below-minimum
             # lot or market closed) can leave only a signal-decision row. Its
             # frozen broker symbol is still sufficient for the read-only clock
             # watermark needed to certify that explained skip.
-            clock_symbols.update(
+            observed_clock_symbols.update(
                 row.get("broker_symbol", "") for row in loaded.get("signals", ())
             )
             # A complete empty positions response still needs a live broker clock
             # receipt.  Once the position disappears, its previous snapshot may be
             # the only remaining source of a symbol to query.
-            clock_symbols.update(
+            observed_clock_symbols.update(
                 row.get("broker_symbol", "")
                 for row in loaded.get("engine_positions", ())
             )
-            clock_symbols.update(
+            observed_clock_symbols.update(
                 row.get("broker_symbol", "")
                 for row in broker_state.get("positions", {}).get("rows", ())
             )
-            clock_symbols.update(str(getattr(deal, "symbol", "")) for deal in raw_deals)
-            clock_symbols.update(str(getattr(position, "symbol", "")) for position in positions)
+            observed_clock_symbols.update(
+                str(getattr(deal, "symbol", "")) for deal in raw_deals
+            )
+            observed_clock_symbols.update(
+                str(getattr(position, "symbol", "")) for position in positions
+            )
+            observed_clock_symbols = {
+                to_broker(str(symbol)) for symbol in observed_clock_symbols if symbol
+            }
+            fallback_clock_symbols = {
+                to_broker(symbol) for symbol in CLOCK_FALLBACK_CANONICAL_SYMBOLS
+            }
+            # Always retain the configured candidates.  An observed position can
+            # be on a market that is currently closed; the freshest usable tick
+            # across all candidates is the independent clock watermark.
+            clock_symbols = observed_clock_symbols | fallback_clock_symbols
             clock_receipt = _broker_clock_receipt(
                 client, clock_symbols, actual_context,
             )
+            clock_receipt.update({
+                "broker_clock_observed_symbols": sorted(observed_clock_symbols),
+                "broker_clock_configured_fallback_symbols": sorted(
+                    fallback_clock_symbols
+                ),
+                "broker_clock_watermark_used_configured_fallback": (
+                    clock_receipt.get("broker_clock_watermark_symbol")
+                    in fallback_clock_symbols
+                ),
+            })
             history_to = source_cut
             positive_skew = clock_receipt.get("broker_host_skew_seconds")
             uncertainty = float(clock_receipt.get("broker_clock_uncertainty_seconds") or 0.0)
@@ -1018,17 +1048,41 @@ def _run_locked(args, logger, ledger_dir, report_dir):
             source_commit=reconciler_commit,
             started_at=utc_now_iso(),
         )
+        prior_position_records = [
+            *loaded.get("engine_positions", ()),
+            *stable["broker_state"].get("positions", {}).get("rows", ()),
+        ]
+        prior_owned_position_ids = {
+            str(row.get("position_id", "")) for row in prior_position_records
+            if row.get("position_id") not in (None, "")
+            and _record_says_present(row)
+            and _broker_magic(row.get("magic")) in OUR_MAGICS
+        }
+        current_known_owned_position_ids = {
+            str(_raw_position_id(position)) for position in positions
+            if _raw_position_id(position) not in (None, "")
+            and (
+                _broker_magic(getattr(position, "magic", None)) in OUR_MAGICS
+                or str(_raw_position_id(position)) in prior_owned_position_ids
+            )
+        }
+        known_owned_position_ids = (
+            prior_owned_position_ids | current_known_owned_position_ids
+        )
         malformed_magic_deals = []
+        owned_magic_deal_ids = set()
         owned_positions = set()
         for deal in raw_deals:
             magic = _broker_magic(getattr(deal, "magic", None))
             if magic is None:
                 malformed_magic_deals.append(deal)
+            elif magic in OUR_MAGICS:
+                owned_magic_deal_ids.add(id(deal))
             if magic not in OUR_MAGICS and magic is not None:
                 continue
             position_id = getattr(deal, "position_id", None)
             if position_id not in (None, ""):
-                owned_positions.add(position_id)
+                owned_positions.add(str(position_id))
         malformed_deal_ids = {id(deal) for deal in malformed_magic_deals}
         # Preserve the complete lifecycle for every owned position. MT5 close
         # deals can carry magic=0/foreign even when the opening deal was ours;
@@ -1037,17 +1091,15 @@ def _run_locked(args, logger, ledger_dir, report_dir):
         # loud instead of dropping corrupted ownership evidence.
         relevant_deals = [
             deal for deal in raw_deals
-            if (getattr(deal, "position_id", None) in owned_positions or
-                id(deal) in malformed_deal_ids)
+            if (str(getattr(deal, "position_id", "")) in owned_positions or
+                str(getattr(deal, "position_id", "")) in known_owned_position_ids or
+                id(deal) in malformed_deal_ids or
+                id(deal) in owned_magic_deal_ids)
         ]
         deal_records = [
             deal_record(context, deal, client.mt5) for deal in relevant_deals
         ]
         source_receipt["unparseable_magic_deals_observed"] = len(malformed_magic_deals)
-        prior_position_records = [
-            *loaded.get("engine_positions", ()),
-            *stable["broker_state"].get("positions", {}).get("rows", ()),
-        ]
         prior_owned_position_ids = {
             str(row.get("position_id", "")) for row in prior_position_records
             if row.get("position_id") not in (None, "") and _record_says_present(row)
