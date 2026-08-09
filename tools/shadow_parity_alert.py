@@ -392,7 +392,16 @@ def _broker_deal_time(row, adjustment_seconds):
         when = dt.datetime.fromtimestamp(seconds, tz=dt.timezone.utc)
     except (TypeError, ValueError, OverflowError, OSError):
         return None
-    return when - dt.timedelta(seconds=max(0.0, float(adjustment_seconds)))
+    try:
+        fact_adjustment = float(
+            row.get("broker_time_adjustment_seconds_at_collection", "")
+        )
+    except (TypeError, ValueError):
+        fact_adjustment = None
+    if (fact_adjustment is None or not math.isfinite(fact_adjustment) or
+            fact_adjustment < 0):
+        fact_adjustment = max(0.0, float(adjustment_seconds))
+    return when - dt.timedelta(seconds=fact_adjustment)
 
 
 def _deal_in_window(row, start, end, adjustment_seconds, *, include_start=False):
@@ -622,6 +631,24 @@ def build_report(args):
         ),
         dedupe_watermarks=dedupe_watermarks,
     )
+    recovery = (
+        inputs.get("source_receipt", {}).get("observer_liveness", {})
+        .get("previous_instance_recovery")
+    )
+    if (isinstance(recovery, dict) and
+            recovery.get("code") == "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED" and
+            recovery.get("consistent_at_rest") is True):
+        report.setdefault("notes", []).append({
+            "code": "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED",
+            "severity": "NOTE",
+            "message": (
+                "Previous observer hard-stop recovered from a sealed, empty-queue "
+                "epoch with matching durable journal fingerprints."
+            ),
+            "previous_engine_instance_id": recovery.get(
+                "previous_engine_instance_id", ""
+            ),
+        })
     quiet_start, quiet_boundary = _quiet_window_boundary(
         prior_report, prior_report_snapshot, inputs,
     )

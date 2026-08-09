@@ -33,6 +33,7 @@ import threading
 import time
 import traceback
 import types
+import uuid
 
 import pandas as pd
 
@@ -197,6 +198,8 @@ class LivePortfolioEngine:
         self._shadow_drop_lock = threading.Lock()
         self._shadow_drop_inflight = False
         self._shadow_drop_sequence = 0
+        self._shadow_cycle_sequence = 0
+        self._shadow_cycle_epoch_id = None
         self.last_bar = None
         self._algo_ok = True        # terminal 'Algo Trading' state (demo only); False => HOLD signals
         self._algo_alert_t = 0.0    # last Algo-Trading-OFF alert time (throttle to 30 min)
@@ -296,10 +299,40 @@ class LivePortfolioEngine:
     # -- optional shadow-ledger observer -----------------------------------------
     def _shadow_batch_start(self):
         """Start an observer batch; return True only for the outermost owner."""
-        if getattr(self, "shadow", None) is None:
+        shadow = getattr(self, "shadow", None)
+        if shadow is None:
             return False
         if getattr(self, "_shadow_post_send_queue", None) is not None:
             return False
+        marker = getattr(shadow, "record_cycle_started", None)
+        self._shadow_cycle_epoch_id = None
+        if callable(marker):
+            self._shadow_cycle_sequence += 1
+            epoch_id = uuid.uuid4().hex
+            with self._shadow_drop_lock:
+                pending_drop_count = sum(
+                    int(item.get("lost_receipts", 0))
+                    for item in self._shadow_pending_drops
+                )
+            try:
+                # This is the sole synchronous observer fsync: it occurs at the
+                # outer polling-cycle boundary, before broker work. It invalidates
+                # the old seal so a hard kill cannot masquerade as a quiet stop.
+                marker(
+                    epoch_id=epoch_id,
+                    accepted_sequence=self._shadow_cycle_sequence,
+                    pending_drop_count=pending_drop_count,
+                )
+                self._shadow_cycle_epoch_id = epoch_id
+            except Exception:
+                # Trading remains fail-open, but this cycle can never publish a
+                # healthy seal. The later heartbeat failure enters the existing
+                # durable DEFERRED_WRITE_QUEUE/liveness failure path.
+                self.log.error(
+                    "SHADOW_COVERAGE_INCOMPLETE stage=OBSERVER_EPOCH_START: "
+                    "could not durably mark the engine cycle in progress",
+                    exc_info=True,
+                )
         self._shadow_post_send_queue = []
         return True
 
@@ -613,6 +646,7 @@ class LivePortfolioEngine:
             return
         writes = self._shadow_post_send_queue or []
         self._shadow_post_send_queue = None
+        self._shadow_cycle_epoch_id = None
         # Every path uses the same FIFO.  In particular, ``--once`` and direct
         # helper calls must not let a synchronous result overtake an intent that
         # is already waiting on the writer, or re-introduce disk I/O on the
@@ -655,9 +689,12 @@ class LivePortfolioEngine:
         # recovery must not timestamp an old cycle as newly completed and make a
         # dead engine look fresh.
         observed_at = dtm.datetime.now(dtm.timezone.utc).isoformat()
-        self._shadow_after_broker(self._shadow_heartbeat_now, observed_at)
+        self._shadow_after_broker(
+            self._shadow_heartbeat_now, observed_at,
+            getattr(self, "_shadow_cycle_epoch_id", None),
+        )
 
-    def _shadow_heartbeat_now(self, observed_at):
+    def _shadow_heartbeat_now(self, observed_at, epoch_id=None):
         with self._shadow_drop_lock:
             loss_pending = bool(self._shadow_pending_drops or self._shadow_drop_inflight)
         if loss_pending:
@@ -667,9 +704,29 @@ class LivePortfolioEngine:
             )
             return False
         try:
-            self.shadow.record_heartbeat(
-                state="CYCLE_COMPLETED", observed_at=observed_at,
-            )
+            seal = getattr(self.shadow, "record_cycle_completed", None)
+            if callable(seal):
+                if not epoch_id:
+                    raise RuntimeError(
+                        "cycle completion withheld because its durable start marker failed"
+                    )
+                work = getattr(self, "_shadow_writer_queue", None)
+                deferred_depth = int(work.qsize()) if work is not None else 0
+                with self._shadow_drop_lock:
+                    pending_drop_count = sum(
+                        int(item.get("lost_receipts", 0))
+                        for item in self._shadow_pending_drops
+                    )
+                seal(
+                    epoch_id=epoch_id,
+                    observed_at=observed_at,
+                    deferred_queue_depth=deferred_depth,
+                    pending_drop_count=pending_drop_count,
+                )
+            else:
+                self.shadow.record_heartbeat(
+                    state="CYCLE_COMPLETED", observed_at=observed_at,
+                )
             return True
         except Exception as exc:
             return self._shadow_coverage("OBSERVER_LIVENESS", "current-engine", exc)

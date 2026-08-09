@@ -23,6 +23,7 @@ import math
 import os
 import re
 import subprocess
+import threading
 import types
 import uuid
 from pathlib import Path
@@ -31,6 +32,8 @@ from pathlib import Path
 SCHEMA_VERSION = "2"
 ACTIVATION_FILENAME = "activation.json"
 LIVENESS_FILENAME = "observer_liveness.json"
+EPOCH_FILENAME = "observer_epoch.json"
+EPOCH_PROOF_VERSION = 1
 SEGMENT_SUFFIX = ".events"
 ROTATION_FILENAME = "journal_rotation.json"
 ROTATION_LAYOUT = "<journal>/<YYYY>/<MM>.csv"
@@ -93,6 +96,16 @@ OPEN_POSITION_FIELDS = COMMON_FIELDS + [
     "magic", "side", "volume", "price_open", "sl", "tp", "swap",
     "risk_usd_at_snapshot", "risk_method", "comment", "join_method",
 ]
+
+ENGINE_JOURNAL_SPECS = (
+    ("signals", "signal_decisions.csv", SIGNAL_FIELDS),
+    ("intents", "order_intents.csv", INTENT_FIELDS),
+    ("results", "order_results.csv", RESULT_FIELDS),
+    ("close_intents", "close_intents.csv", CLOSE_INTENT_FIELDS),
+    ("close_results", "close_results.csv", CLOSE_RESULT_FIELDS),
+    ("open_position_snapshots", "open_position_snapshots.csv", OPEN_POSITION_FIELDS),
+    ("coverage_errors", "coverage_errors.csv", COVERAGE_FIELDS),
+)
 
 
 class JournalError(RuntimeError):
@@ -367,6 +380,27 @@ def stable_id(*parts, length=32) -> str:
     return hashlib.sha256(payload).hexdigest()[:length]
 
 
+def _atomic_json_replace(path: Path, payload: dict, label: str) -> None:
+    """Durably replace one small observer receipt without changing CSV schemas."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    text = json.dumps(payload, sort_keys=True, indent=2) + "\n"
+    tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
+    try:
+        with tmp.open("w", encoding="utf-8", newline="\n") as handle:
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.replace(tmp, path)
+    except Exception as exc:
+        raise JournalError(f"{label} write failed for {path}: {exc}") from exc
+    finally:
+        try:
+            tmp.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def source_commit(project_root: Path) -> str:
     """Return a stable receipt for the exact shadow/live source family.
 
@@ -473,6 +507,8 @@ class AtomicCsvFile:
         self.segments = event_segment_dir(self.path)
         self._legacy_by_id = None
         self._legacy_by_logical = None
+        self._row_fingerprint_cache = None
+        self._integrity_receipt_cache = None
 
     def _logical_fields(self):
         if self.fields == RESULT_FIELDS:
@@ -545,6 +581,8 @@ class AtomicCsvFile:
         self._legacy_by_logical = {
             self._logical_key(row): row for row in rows if self._logical_fields()
         }
+        self._row_fingerprint_cache = None
+        self._integrity_receipt_cache = None
 
     def read(self) -> list[dict[str, str]]:
         if not self.path.exists():
@@ -671,6 +709,8 @@ class AtomicCsvFile:
                 os.fsync(f.fileno())
             os.replace(tmp, path)
             self._legacy_by_id[event_id] = clean
+            self._row_fingerprint_cache = None
+            self._integrity_receipt_cache = None
             if logical is not None:
                 self._legacy_by_logical[logical] = clean
         except Exception as exc:
@@ -832,6 +872,8 @@ class MonthlyRotatedCsvFile:
         # journal family once per live event.  A fresh observer can validate the
         # durable family at startup before writes resume.
         self._append_failure = None
+        self._row_fingerprint_cache = None
+        self._integrity_receipt_cache = None
 
     def _bucket_path(self, event_ts) -> Path:
         try:
@@ -850,6 +892,8 @@ class MonthlyRotatedCsvFile:
             logical = self._validator._logical_key(row)
             if logical is not None:
                 self._by_logical[logical] = row
+        self._row_fingerprint_cache = None
+        self._integrity_receipt_cache = None
 
     def exists(self) -> bool:
         return journal_family_exists(self.path)
@@ -931,9 +975,150 @@ class MonthlyRotatedCsvFile:
             raise
         if changed:
             self._by_id[event_id] = clean
+            self._row_fingerprint_cache = None
+            self._integrity_receipt_cache = None
             if logical is not None:
                 self._by_logical[logical] = clean
         return changed
+
+
+def _receipt_hash(payload: dict) -> str:
+    clean = {key: value for key, value in payload.items() if key != "proof_hash"}
+    encoded = json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _lifecycle_temp_paths(root: Path) -> list[Path]:
+    """List only observer-owned singleton temps, not collector broker journals."""
+    root = Path(root)
+    found = []
+    for name in (
+            ACTIVATION_FILENAME, LIVENESS_FILENAME, EPOCH_FILENAME,
+            ROTATION_FILENAME, "current_context.json"):
+        found.extend(root.glob(f".{name}.*.tmp"))
+    contexts = root / "contexts"
+    if contexts.is_dir():
+        found.extend(contexts.glob(".*.tmp"))
+    return sorted(set(found), key=lambda path: path.as_posix())
+
+
+def _rows_fingerprint(rows, fields) -> str:
+    digest = hashlib.sha256()
+    for row in sorted(rows, key=lambda item: str(item.get("event_id", ""))):
+        clean = {field: _clean(row.get(field, "")) for field in fields}
+        digest.update(
+            json.dumps(clean, sort_keys=True, separators=(",", ":")).encode("utf-8")
+        )
+        digest.update(b"\n")
+    return digest.hexdigest()
+
+
+def _journal_integrity_receipt(root: Path, name: str, fields: list[str],
+                               journal=None) -> dict:
+    """Strictly validate and fingerprint one complete engine-owned journal family.
+
+    Unlike the normal reader, this recovery-only path rejects stranded temporary
+    segments. A temp is not a committed event, but its presence proves that the
+    previous writer was interrupted and therefore cannot be certified clean at rest.
+    """
+    root = Path(root)
+    path = root / name
+    if journal is not None and getattr(journal, "_integrity_receipt_cache", None):
+        return dict(journal._integrity_receipt_cache)
+    sources = journal_csv_paths(path)
+    if not sources:
+        raise JournalError(f"journal family is missing: {path}")
+
+    temp_paths = {
+        candidate.relative_to(root).as_posix()
+        for candidate in root.glob(f".{name}.*.tmp")
+    }
+    family = rotated_journal_dir(path)
+    if family.exists():
+        temp_paths.update(
+            candidate.relative_to(root).as_posix()
+            for candidate in family.rglob("*.tmp")
+        )
+
+    source_labels = []
+    for source in sources:
+        label = source.relative_to(root).as_posix()
+        if not source.is_file():
+            raise JournalError(f"journal header is missing: {source}")
+        segments = event_segment_dir(source)
+        if not segments.is_dir():
+            raise JournalError(f"journal segment directory is missing: {segments}")
+        source_labels.append(label)
+        for child in sorted(segments.iterdir(), key=lambda item: item.name):
+            relative = child.relative_to(root).as_posix()
+            if child.name.endswith(".tmp"):
+                temp_paths.add(relative)
+                continue
+            if not child.is_file() or child.suffix != ".csv":
+                raise JournalError(f"unexpected event segment entry {child}")
+
+    if temp_paths:
+        raise JournalError(
+            "stranded journal temp file(s): " + ", ".join(sorted(temp_paths))
+        )
+    if journal is None:
+        rows = read_csv_records(path, fields)
+        row_fingerprint = _rows_fingerprint(rows, fields)
+        row_count = len(rows)
+    else:
+        rows_by_id = getattr(journal, "_legacy_by_id", None)
+        if rows_by_id is None:
+            rows_by_id = getattr(journal, "_by_id", None)
+        if rows_by_id is None:
+            raise JournalError(f"journal family has no initialized durable index: {path}")
+        cached_rows = getattr(journal, "_row_fingerprint_cache", None)
+        if cached_rows is None:
+            values = list(rows_by_id.values())
+            cached_rows = (_rows_fingerprint(values, fields), len(values))
+            journal._row_fingerprint_cache = cached_rows
+        row_fingerprint, row_count = cached_rows
+    rotation_receipt_valid = True
+    all_buckets_committed = True
+    rotation_states = "FLAT"
+    if rotation_receipt_path(path).exists():
+        rotation = _read_rotation_payload(path)
+        states = rotation["buckets"].get(path.stem, {})
+        all_buckets_committed = all(state == "COMMITTED" for state in states.values())
+        if not all_buckets_committed:
+            raise JournalError(f"journal family has an uncommitted bucket: {path.stem}")
+        rotation_states = states
+    fingerprint_payload = {
+        "rows": row_fingerprint,
+        "sources": source_labels,
+        "rotation": rotation_states,
+    }
+    receipt = {
+        "sealed_fingerprint": hashlib.sha256(
+            json.dumps(
+                fingerprint_payload, sort_keys=True, separators=(",", ":"),
+            ).encode("utf-8")
+        ).hexdigest(),
+        "row_count": row_count,
+        "schema_valid": True,
+        "segment_shape_valid": True,
+        "no_stranded_temp": True,
+        "rotation_receipt_valid": rotation_receipt_valid,
+        "all_buckets_committed": all_buckets_committed,
+        "no_orphans": True,
+    }
+    if journal is not None:
+        journal._integrity_receipt_cache = dict(receipt)
+    return receipt
+
+
+def _all_journal_integrity(root: Path, journals=None) -> dict:
+    return {
+        key: _journal_integrity_receipt(
+            root, filename, fields,
+            journal=(journals or {}).get(key),
+        )
+        for key, filename, fields in ENGINE_JOURNAL_SPECS
+    }
 
 
 class ShadowLedgerObserver:
@@ -955,7 +1140,11 @@ class ShadowLedgerObserver:
         )
         self.activation_path = self.root / ACTIVATION_FILENAME
         self.liveness_path = self.root / LIVENESS_FILENAME
+        self.epoch_path = self.root / EPOCH_FILENAME
         self.rotation_path = self.root / ROTATION_FILENAME
+        self._startup_recovery = None
+        self._current_epoch_id = None
+        self._epoch_lock = threading.RLock()
         prior_entries = list(self.root.iterdir()) if self.root.exists() else []
         activated = self.activation_path.exists()
         prior_liveness = None
@@ -1001,6 +1190,28 @@ class ShadowLedgerObserver:
                     "cannot enable monthly rotation on an incomplete legacy ledger; "
                     f"missing {', '.join(missing_legacy)}"
                 )
+        prior_instance = str((prior_liveness or {}).get("engine_instance_id", ""))
+        prior_state = str((prior_liveness or {}).get("state", ""))
+        unclean_previous_detail = ""
+        # Recovery is deliberately assessed before RotationRegistry construction,
+        # journal.ensure(), current-context replacement, or a new heartbeat can
+        # mutate the evidence left by the dead process.
+        if activated and prior_instance != self.context.engine_instance_id:
+            if prior_liveness_error:
+                unclean_previous_detail = prior_liveness_error
+            else:
+                try:
+                    previous_integrity = self._verify_previous_instance_at_rest(
+                        prior_liveness,
+                    )
+                    if prior_state == "CYCLE_COMPLETED":
+                        self._startup_recovery = previous_integrity
+                except (JournalError, OSError, ValueError, TypeError) as exc:
+                    unclean_previous_detail = (
+                        f"previous observer instance {prior_instance or 'UNKNOWN'} ended in "
+                        f"state {prior_state or 'UNKNOWN'} without a provably sealed writer "
+                        f"epoch: {exc}"
+                    )
         self.rotation_registry = (
             RotationRegistry(self.root) if self.monthly_rotation else None
         )
@@ -1034,6 +1245,9 @@ class ShadowLedgerObserver:
             self.signals, self.intents, self.results, self.close_intents,
             self.close_results, self.open_positions, self.coverage,
         )
+        self._journals_by_key = dict(zip(
+            (spec[0] for spec in ENGINE_JOURNAL_SPECS), journals,
+        ))
         if (not self.monthly_rotation and
                 (self.rotation_path.exists() or any(
                     rotated_journal_dir(journal.path).exists() for journal in journals
@@ -1080,24 +1294,161 @@ class ShadowLedgerObserver:
             self._write_context()
             self._write_activation()
         if activated:
-            prior_instance = str((prior_liveness or {}).get("engine_instance_id", ""))
-            prior_state = str((prior_liveness or {}).get("state", ""))
-            # Queue acceptance is deliberately not represented as disk durability.
-            # If the previous process did not drain the writer and seal its epoch,
-            # a crash could have lost a prepared intent or result. Preserve that
-            # uncertainty permanently before publishing this instance as alive.
-            if prior_liveness_error or (
-                    prior_instance != self.context.engine_instance_id and
-                    prior_state != "OBSERVER_STOPPED_CLEAN"):
-                detail = prior_liveness_error or (
-                    f"previous observer instance {prior_instance or 'UNKNOWN'} ended in "
-                    f"state {prior_state or 'UNKNOWN'} without a clean writer drain"
-                )
+            # If strict pre-mutation verification failed, preserve the old fatal
+            # behavior exactly. A successful proof is carried in liveness as a
+            # report NOTE; it is never written to the coverage journal.
+            if unclean_previous_detail:
                 self.record_coverage_error(
-                    "UNCLEAN_PREVIOUS_INSTANCE", prior_instance or "UNKNOWN", detail,
+                    "UNCLEAN_PREVIOUS_INSTANCE", prior_instance or "UNKNOWN",
+                    unclean_previous_detail,
                 )
         else:
             self.record_heartbeat(state="OBSERVER_INITIALIZED")
+
+    @staticmethod
+    def _read_json_receipt(path: Path, label: str) -> dict:
+        try:
+            payload = json.loads(Path(path).read_text(encoding="utf-8"))
+        except FileNotFoundError as exc:
+            raise JournalError(f"missing {label} {path}") from exc
+        except (OSError, ValueError, TypeError, json.JSONDecodeError) as exc:
+            raise JournalError(f"invalid {label} {path}: {exc}") from exc
+        if not isinstance(payload, dict):
+            raise JournalError(f"invalid {label} {path}: receipt is not an object")
+        return payload
+
+    def _receipt_file_hash(self, path: Path, label: str) -> str:
+        try:
+            return hashlib.sha256(Path(path).read_bytes()).hexdigest()
+        except OSError as exc:
+            raise JournalError(f"could not hash {label} {path}: {exc}") from exc
+
+    def _verify_previous_instance_at_rest(self, prior_liveness: dict) -> dict:
+        """Verify a dead instance's last durable cycle without trusting its claim."""
+        prior_state = str(prior_liveness.get("state", ""))
+        if prior_state not in {"CYCLE_COMPLETED", "OBSERVER_STOPPED_CLEAN"}:
+            raise JournalError(
+                f"prior liveness state {prior_state!r} has no completed durable cycle seal"
+            )
+        epoch = self._read_json_receipt(self.epoch_path, "observer epoch receipt")
+        if epoch.get("proof_version") != EPOCH_PROOF_VERSION:
+            raise JournalError("observer epoch proof is missing or uses an unsupported version")
+        if epoch.get("schema_version") != SCHEMA_VERSION or epoch.get("state") != "SEALED":
+            raise JournalError("observer epoch is not a sealed schema-v2 epoch")
+        previous_instance = str(prior_liveness.get("engine_instance_id", ""))
+        if str(epoch.get("engine_instance_id", "")) != previous_instance:
+            raise JournalError("sealed epoch is bound to a different engine instance")
+        if str(epoch.get("source_commit", "")) != str(prior_liveness.get("source_commit", "")):
+            raise JournalError("sealed epoch source receipt does not match prior liveness")
+        epoch_id = str(epoch.get("epoch_id", ""))
+        if (not epoch_id or str(prior_liveness.get("epoch_id", "")) != epoch_id or
+                str(prior_liveness.get("epoch_proof_hash", "")) != str(epoch.get("proof_hash", ""))):
+            raise JournalError("prior liveness is not bound to the sealed epoch")
+        if epoch.get("proof_hash") != _receipt_hash(epoch):
+            raise JournalError("sealed epoch proof hash is invalid")
+
+        queue_depth = epoch.get("deferred_queue_depth_at_seal")
+        pending_drops = epoch.get("pending_drop_count_at_seal")
+        accepted = epoch.get("accepted_sequence")
+        drained = epoch.get("drained_sequence")
+        if (queue_depth != 0 or pending_drops != 0 or
+                epoch.get("deferred_queue_drained") is not True or accepted != drained):
+            raise JournalError(
+                "sealed epoch does not prove an empty/drained deferred writer queue"
+            )
+
+        stranded = sorted(
+            path.relative_to(self.root).as_posix()
+            for path in _lifecycle_temp_paths(self.root)
+        )
+        if stranded:
+            raise JournalError(
+                "stranded temporary receipt/journal file(s): " + ", ".join(stranded)
+            )
+
+        context_path = self.root / "contexts" / f"{previous_instance}.json"
+        prior_context = self._read_json_receipt(context_path, "prior context receipt")
+        for key in (
+                "server", "account_login", "engine_mode", "account_currency",
+                "engine_instance_id", "source_commit"):
+            if str(prior_context.get(key, "")) != str(prior_liveness.get(key, "")):
+                raise JournalError(f"prior context/liveness mismatch for {key}")
+        if self._receipt_file_hash(context_path, "prior context receipt") != str(
+                epoch.get("context_receipt_sha256", "")):
+            raise JournalError("prior context receipt fingerprint changed after the seal")
+        if self._receipt_file_hash(self.activation_path, "activation receipt") != str(
+                epoch.get("activation_receipt_sha256", "")):
+            raise JournalError("activation receipt fingerprint changed after the seal")
+        expected_rotation = str(epoch.get("rotation_receipt_sha256", ""))
+        observed_rotation = (
+            self._receipt_file_hash(self.rotation_path, "rotation receipt")
+            if self.rotation_path.exists() else "DISABLED"
+        )
+        if expected_rotation != observed_rotation:
+            raise JournalError("rotation receipt fingerprint changed after the seal")
+
+        observed_journals = _all_journal_integrity(self.root)
+        sealed_journals = epoch.get("journals")
+        if not isinstance(sealed_journals, dict) or set(sealed_journals) != set(
+                observed_journals):
+            raise JournalError("sealed epoch does not cover all seven journal families")
+        proof_journals = {}
+        all_match = True
+        for key, observed in observed_journals.items():
+            sealed = sealed_journals.get(key)
+            if not isinstance(sealed, dict):
+                raise JournalError(f"sealed journal proof is invalid for {key}")
+            fingerprint_matches = (
+                sealed.get("sealed_fingerprint") == observed.get("sealed_fingerprint")
+            )
+            row_count_matches = sealed.get("row_count") == observed.get("row_count")
+            flags_ok = all(observed.get(flag) is True for flag in (
+                "schema_valid", "segment_shape_valid", "no_stranded_temp",
+                "rotation_receipt_valid", "all_buckets_committed", "no_orphans",
+            ))
+            matches = bool(fingerprint_matches and row_count_matches and flags_ok)
+            all_match = all_match and matches
+            proof_journals[key] = {
+                "sealed_fingerprint": sealed.get("sealed_fingerprint"),
+                "observed_fingerprint": observed.get("sealed_fingerprint"),
+                "fingerprint_matches": fingerprint_matches,
+                "sealed_row_count": sealed.get("row_count"),
+                "observed_row_count": observed.get("row_count"),
+                "row_count_matches": row_count_matches,
+                "schema_valid": observed.get("schema_valid") is True,
+                "segment_shape_valid": observed.get("segment_shape_valid") is True,
+                "no_stranded_temp": observed.get("no_stranded_temp") is True,
+                "rotation_receipt_valid": observed.get("rotation_receipt_valid") is True,
+                "all_buckets_committed": observed.get("all_buckets_committed") is True,
+                "no_orphans": observed.get("no_orphans") is True,
+                "consistent": matches,
+            }
+        if not all_match or epoch.get("all_journals_consistent") is not True:
+            raise JournalError("one or more journal fingerprints do not match the sealed epoch")
+
+        return {
+            "code": (
+                "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED"
+                if prior_state == "CYCLE_COMPLETED"
+                else "PREVIOUS_INSTANCE_CLEAN_VERIFIED"
+            ),
+            "severity": "NOTE",
+            "previous_engine_instance_id": previous_instance,
+            "prior_liveness_state": prior_state,
+            "epoch_id": epoch_id,
+            "sealed_at": epoch.get("sealed_at"),
+            "accepted_sequence": accepted,
+            "drained_sequence": drained,
+            "deferred_queue_depth_at_seal": queue_depth,
+            "pending_drop_count_at_seal": pending_drops,
+            "deferred_queue_drained": True,
+            "rotation_receipt_valid": True,
+            "no_torn_or_partial_receipt": True,
+            "journals": proof_journals,
+            "all_journals_consistent": True,
+            "consistent_at_rest": True,
+            "proof_hash": epoch.get("proof_hash"),
+        }
 
     @classmethod
     def from_client(cls, root: Path, client, mode: str, project_root: Path, *,
@@ -1226,7 +1577,153 @@ class ShadowLedgerObserver:
             except OSError:
                 pass
 
-    def record_heartbeat(self, *, state="CYCLE_COMPLETED", observed_at=None):
+    def record_cycle_started(self, *, epoch_id: str, accepted_sequence: int,
+                             observed_at=None, pending_drop_count=0):
+        """Durably invalidate the previous seal before a new broker cycle starts.
+
+        This one small fsync is intentionally on the outer cycle boundary. Without
+        it, a hard kill after accepting a later batch could leave the old completed
+        heartbeat behind and make lost in-memory receipts indistinguishable from a
+        truly quiet between-polls stop.
+        """
+        epoch_id = str(epoch_id or "")
+        if not epoch_id:
+            raise JournalError("observer cycle epoch_id is required")
+        try:
+            accepted_sequence = int(accepted_sequence)
+            pending_drop_count = int(pending_drop_count)
+        except (TypeError, ValueError) as exc:
+            raise JournalError("observer cycle sequence/drop count is invalid") from exc
+        if accepted_sequence < 1 or pending_drop_count < 0:
+            raise JournalError("observer cycle sequence/drop count must be non-negative")
+        observed_at = observed_at or utc_now_iso()
+        try:
+            parse_aware_utc(observed_at)
+        except ValueError as exc:
+            raise JournalError(f"invalid observer cycle start time: {exc}") from exc
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "proof_version": EPOCH_PROOF_VERSION,
+            "state": "IN_PROGRESS",
+            "epoch_id": epoch_id,
+            "started_at": observed_at,
+            "accepted_sequence": accepted_sequence,
+            "pending_drop_count_at_start": pending_drop_count,
+            "account_login": self.context.account_login,
+            "server": self.context.server,
+            "account_currency": self.context.account_currency,
+            "engine_mode": self.context.engine_mode,
+            "engine_instance_id": self.context.engine_instance_id,
+            "source_commit": self.context.source_commit,
+        }
+        with self._epoch_lock:
+            _atomic_json_replace(self.epoch_path, payload, "observer epoch")
+            self._current_epoch_id = epoch_id
+        return epoch_id
+
+    def record_cycle_completed(self, *, epoch_id: str, observed_at=None,
+                               deferred_queue_depth=0, pending_drop_count=0):
+        """Seal an outer engine cycle only after its deferred writer is drained."""
+        epoch_id = str(epoch_id or "")
+        try:
+            queue_depth = int(deferred_queue_depth)
+            pending_drops = int(pending_drop_count)
+        except (TypeError, ValueError) as exc:
+            raise JournalError("observer seal queue/drop count is invalid") from exc
+        if queue_depth < 0 or pending_drops < 0:
+            raise JournalError("observer seal queue/drop count must be non-negative")
+        with self._epoch_lock:
+            current = self._read_json_receipt(self.epoch_path, "observer epoch receipt")
+            if (current.get("state") != "IN_PROGRESS" or
+                    str(current.get("engine_instance_id", "")) !=
+                    self.context.engine_instance_id or
+                    str(current.get("epoch_id", "")) != epoch_id):
+                # A newer outer cycle can invalidate this one before its queued writer
+                # callback executes. The newer IN_PROGRESS marker remains authoritative;
+                # this stale completion must never overwrite it or create a false loss.
+                return True
+            if queue_depth or pending_drops:
+                current.update({
+                    "deferred_queue_depth_observed": queue_depth,
+                    "pending_drop_count_observed": pending_drops,
+                    "deferred_queue_drained": False,
+                })
+                _atomic_json_replace(self.epoch_path, current, "observer epoch")
+                return True
+            current = dict(current)
+
+        observed_at = observed_at or utc_now_iso()
+        try:
+            parse_aware_utc(observed_at)
+        except ValueError as exc:
+            raise JournalError(f"invalid observer cycle completion time: {exc}") from exc
+        stranded = sorted(
+            path.relative_to(self.root).as_posix()
+            for path in _lifecycle_temp_paths(self.root)
+        )
+        if stranded:
+            raise JournalError(
+                "cannot seal while temporary receipt/journal files exist: " +
+                ", ".join(stranded)
+            )
+        journals = _all_journal_integrity(self.root, self._journals_by_key)
+        accepted_sequence = current.get("accepted_sequence")
+        context_path = self.root / "contexts" / f"{self.context.engine_instance_id}.json"
+        payload = {
+            "schema_version": SCHEMA_VERSION,
+            "proof_version": EPOCH_PROOF_VERSION,
+            "state": "SEALED",
+            "epoch_id": epoch_id,
+            "started_at": current.get("started_at"),
+            "sealed_at": observed_at,
+            "accepted_sequence": accepted_sequence,
+            "drained_sequence": accepted_sequence,
+            "deferred_queue_depth_at_seal": 0,
+            "pending_drop_count_at_seal": 0,
+            "deferred_queue_drained": True,
+            "account_login": self.context.account_login,
+            "server": self.context.server,
+            "account_currency": self.context.account_currency,
+            "engine_mode": self.context.engine_mode,
+            "engine_instance_id": self.context.engine_instance_id,
+            "source_commit": self.context.source_commit,
+            "monthly_rotation": self.monthly_rotation,
+            "context_receipt_sha256": self._receipt_file_hash(
+                context_path, "current context receipt",
+            ),
+            "activation_receipt_sha256": self._receipt_file_hash(
+                self.activation_path, "activation receipt",
+            ),
+            "rotation_receipt_sha256": (
+                self._receipt_file_hash(self.rotation_path, "rotation receipt")
+                if self.rotation_path.exists() else "DISABLED"
+            ),
+            "journals": journals,
+            "all_journals_consistent": True,
+            "no_torn_or_partial_receipt": True,
+        }
+        payload["proof_hash"] = _receipt_hash(payload)
+        # Hashing is deliberately outside the producer lock: historic ledgers can
+        # be large and the next polling cycle must not wait for a full family scan.
+        # Re-check under the lock immediately before commit. A newer cycle's
+        # IN_PROGRESS replace wins and makes this candidate seal a harmless no-op.
+        with self._epoch_lock:
+            latest = self._read_json_receipt(self.epoch_path, "observer epoch receipt")
+            if (latest.get("state") != "IN_PROGRESS" or
+                    str(latest.get("engine_instance_id", "")) !=
+                    self.context.engine_instance_id or
+                    str(latest.get("epoch_id", "")) != epoch_id or
+                    latest.get("accepted_sequence") != accepted_sequence):
+                return True
+            _atomic_json_replace(self.epoch_path, payload, "observer epoch seal")
+            self._current_epoch_id = epoch_id
+            self.record_heartbeat(
+                state="CYCLE_COMPLETED", observed_at=observed_at, epoch_seal=payload,
+            )
+        return True
+
+    def record_heartbeat(self, *, state="CYCLE_COMPLETED", observed_at=None,
+                         epoch_seal=None):
         """Atomically prove that this observer instance is currently alive.
 
         Activation is an immutable historical boundary, not a liveness signal.
@@ -1254,27 +1751,47 @@ class ShadowLedgerObserver:
             "engine_instance_id": self.context.engine_instance_id,
             "source_commit": self.context.source_commit,
         }
-        path = self.liveness_path
-        text = json.dumps(payload, sort_keys=True, indent=2) + "\n"
-        tmp = path.with_name(f".{path.name}.{os.getpid()}.{uuid.uuid4().hex}.tmp")
-        try:
-            with tmp.open("w", encoding="utf-8", newline="\n") as f:
-                f.write(text)
-                f.flush()
-                os.fsync(f.fileno())
-            os.replace(tmp, path)
-        except Exception as exc:
-            raise JournalError(f"observer liveness write failed for {path}: {exc}") from exc
-        finally:
-            try:
-                tmp.unlink(missing_ok=True)
-            except OSError:
-                pass
+        if isinstance(epoch_seal, dict):
+            payload["epoch_id"] = str(epoch_seal.get("epoch_id", ""))
+            payload["epoch_proof_hash"] = str(epoch_seal.get("proof_hash", ""))
+            payload["deferred_queue_depth_at_seal"] = epoch_seal.get(
+                "deferred_queue_depth_at_seal"
+            )
+            payload["pending_drop_count_at_seal"] = epoch_seal.get(
+                "pending_drop_count_at_seal"
+            )
+            payload["deferred_queue_drained"] = epoch_seal.get("deferred_queue_drained")
+        if self._startup_recovery is not None:
+            payload["previous_instance_recovery"] = self._startup_recovery
+        _atomic_json_replace(self.liveness_path, payload, "observer liveness")
         return observed_at
 
     def record_clean_shutdown(self):
         """Seal this process only after the engine has drained its writer queue."""
-        return self.record_heartbeat(state="OBSERVER_STOPPED_CLEAN")
+        epoch_seal = None
+        if self.epoch_path.exists():
+            epoch_seal = self._read_json_receipt(
+                self.epoch_path, "observer epoch receipt",
+            )
+            if epoch_seal.get("engine_instance_id") != self.context.engine_instance_id:
+                epoch_seal = None
+            elif epoch_seal.get("state") != "SEALED":
+                raise JournalError("cannot mark clean shutdown with an unsealed observer epoch")
+        if epoch_seal is None:
+            # A process can be asked to stop before its first polling cycle. The
+            # shutdown caller has already drained the writer, so create a real
+            # empty/current journal seal rather than trusting a bare clean flag.
+            epoch_id = f"shutdown-{uuid.uuid4().hex}"
+            self.record_cycle_started(epoch_id=epoch_id, accepted_sequence=1)
+            self.record_cycle_completed(
+                epoch_id=epoch_id, deferred_queue_depth=0, pending_drop_count=0,
+            )
+            epoch_seal = self._read_json_receipt(
+                self.epoch_path, "observer epoch receipt",
+            )
+        return self.record_heartbeat(
+            state="OBSERVER_STOPPED_CLEAN", epoch_seal=epoch_seal,
+        )
 
     def _common(self, event_id: str, event_ts: str | None = None) -> dict:
         return {

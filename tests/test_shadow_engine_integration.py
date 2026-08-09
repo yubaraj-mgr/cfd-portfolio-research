@@ -6,6 +6,7 @@ failure must never change whether or how the trading request is sent.
 """
 
 import datetime as dt
+import json
 import logging
 import threading
 import time
@@ -237,6 +238,138 @@ def test_run_once_refreshes_observer_liveness_only_after_successful_cycle(
     assert engine.shutdown_shadow_writer(timeout=2.0) is True
 
     assert observer.heartbeat_calls == ["CYCLE_COMPLETED"]
+
+
+def test_run_once_async_writer_seals_epoch_and_drained_restart_recovers(
+    tmp_path, monkeypatch
+):
+    ledger = tmp_path / "shadow"
+    writer_entered = threading.Event()
+    release_writer = threading.Event()
+
+    class BlockingObserver(ShadowLedgerObserver):
+        def record_decision(self, *args, **kwargs):
+            writer_entered.set()
+            assert release_writer.wait(2.0)
+            return super().record_decision(*args, **kwargs)
+
+    def context(instance):
+        return LedgerContext(
+            account_login="912225",
+            server="BlackBull-Demo",
+            account_currency="USD",
+            engine_mode="demo",
+            engine_instance_id=instance,
+            source_commit="a" * 40,
+        )
+
+    def prepare_quiet_cycle(engine, *, record_decision=False):
+        engine.reconcile = lambda: None
+        engine._startup_ping = lambda: None
+        engine._check_algo_trading = lambda: None
+        engine._detect_closes = lambda: None
+        engine._gate_bars = lambda: {}
+        engine.refresh = lambda: None
+        engine.manage_timeouts = lambda: None
+        if record_decision:
+            engine.evaluate_and_act = lambda: engine._shadow_decision(
+                _sig_real(_MODULE, _SYMBOL),
+                "HOLD_CLOSED",
+                reason="integration-test",
+                terminal=False,
+            )
+        else:
+            engine.evaluate_and_act = lambda: None
+        engine.sleeves = types.SimpleNamespace(run=lambda: None)
+        engine._save_gate_bars = lambda: None
+        engine._beat = lambda: None
+
+    def wait_for_writer(engine):
+        deadline = time.monotonic() + 2.0
+        while engine._shadow_writer_queue.unfinished_tasks:
+            assert time.monotonic() < deadline, "shadow writer did not drain"
+            time.sleep(0.01)
+
+    def hard_stop_idle_writer(engine):
+        work = engine._shadow_writer_queue
+        thread = engine._shadow_writer_thread
+        assert work.unfinished_tasks == 0
+        work.put_nowait(None)
+        thread.join(2.0)
+        assert not thread.is_alive()
+        assert work.unfinished_tasks == 0
+
+    observer_a = BlockingObserver(ledger, context("engine-a"))
+    engine_a = _engine(tmp_path, monkeypatch, FakeClient(), observer_a)
+    prepare_quiet_cycle(engine_a, record_decision=True)
+
+    engine_b = None
+    try:
+        engine_a.run_once()
+        assert writer_entered.wait(1.0)
+
+        # run_once() synchronously invalidates the prior seal before broker work,
+        # while its decision and completion receipt remain on the async writer.
+        in_progress = json.loads(observer_a.epoch_path.read_text(encoding="utf-8"))
+        assert in_progress["state"] == "IN_PROGRESS"
+        assert in_progress["engine_instance_id"] == "engine-a"
+        assert in_progress["accepted_sequence"] == 1
+        assert in_progress["pending_drop_count_at_start"] == 0
+
+        release_writer.set()
+        wait_for_writer(engine_a)
+
+        sealed_a = json.loads(observer_a.epoch_path.read_text(encoding="utf-8"))
+        live_a = json.loads(observer_a.liveness_path.read_text(encoding="utf-8"))
+        assert sealed_a["state"] == "SEALED"
+        assert sealed_a["accepted_sequence"] == sealed_a["drained_sequence"] == 1
+        assert sealed_a["deferred_queue_depth_at_seal"] == 0
+        assert sealed_a["pending_drop_count_at_seal"] == 0
+        assert sealed_a["deferred_queue_drained"] is True
+        assert sealed_a["all_journals_consistent"] is True
+        assert set(sealed_a["journals"]) == {
+            spec[0] for spec in shadow_ledger_module.ENGINE_JOURNAL_SPECS
+        }
+        assert live_a["state"] == "CYCLE_COMPLETED"
+        assert live_a["epoch_id"] == sealed_a["epoch_id"]
+        assert live_a["epoch_proof_hash"] == sealed_a["proof_hash"]
+        assert engine_a._shadow_pending_drops == []
+
+        # Stop the idle daemon without record_clean_shutdown(): this represents
+        # the desk's normal hard restart between two fully drained poll cycles.
+        hard_stop_idle_writer(engine_a)
+
+        observer_b = ShadowLedgerObserver(ledger, context("engine-b"))
+        assert observer_b.coverage.read() == []
+        engine_b = _engine(tmp_path, monkeypatch, FakeClient(), observer_b)
+        prepare_quiet_cycle(engine_b)
+        engine_b.run_once()
+        wait_for_writer(engine_b)
+
+        sealed_b = json.loads(observer_b.epoch_path.read_text(encoding="utf-8"))
+        live_b = json.loads(observer_b.liveness_path.read_text(encoding="utf-8"))
+        recovery = live_b["previous_instance_recovery"]
+        assert sealed_b["state"] == "SEALED"
+        assert sealed_b["engine_instance_id"] == "engine-b"
+        assert sealed_b["deferred_queue_depth_at_seal"] == 0
+        assert sealed_b["pending_drop_count_at_seal"] == 0
+        assert live_b["state"] == "CYCLE_COMPLETED"
+        assert recovery["code"] == "UNCLEAN_PREVIOUS_INSTANCE_RECOVERED"
+        assert recovery["previous_engine_instance_id"] == "engine-a"
+        assert recovery["deferred_queue_depth_at_seal"] == 0
+        assert recovery["pending_drop_count_at_seal"] == 0
+        assert recovery["deferred_queue_drained"] is True
+        assert recovery["all_journals_consistent"] is True
+        assert recovery["consistent_at_rest"] is True
+        assert engine_b._shadow_pending_drops == []
+    finally:
+        release_writer.set()
+        thread_a = engine_a._shadow_writer_thread
+        if thread_a is not None and thread_a.is_alive():
+            wait_for_writer(engine_a)
+            hard_stop_idle_writer(engine_a)
+        if engine_b is not None:
+            engine_b.shutdown_shadow_writer(timeout=2.0)
 
 
 class CloseClient(FakeClient):
