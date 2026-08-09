@@ -33,6 +33,11 @@ def _account_context(account="912225"):
     return ("BlackBull-Demo", account, "demo", "USD")
 
 
+def _current_blackbull_offset_seconds():
+    host_now = dt.datetime.now(UTC)
+    return sr._blackbull_server_utc_offset_seconds(host_now)
+
+
 def test_activation_receipt_is_post_journal_immutable_boundary(tmp_path):
     root = tmp_path / "ledger"
     sj.ShadowLedgerObserver(root, _context())
@@ -347,8 +352,11 @@ def test_cli_exit_code_treats_operational_or_delivery_failure_as_coverage():
 
 class _FakeClient:
     def __init__(self, *, deals=(), positions=(), tick_now=False,
-                 tick_offset_seconds=0, tick_offsets_by_symbol=None,
-                 history_returns_none=False, on_history=None):
+                 tick_offset_seconds=None, tick_offsets_by_symbol=None,
+                 frozen_tick_offsets_by_symbol=None,
+                 tick_base_utc=None,
+                 history_returns_none=False, on_history=None,
+                 filter_deals_by_query=False):
         self.account = SimpleNamespace(
             login=912225, server="BlackBull-Demo", currency="USD", trade_mode=0,
         )
@@ -357,10 +365,18 @@ class _FakeClient:
         self.tick_now = tick_now
         self.tick_offset_seconds = tick_offset_seconds
         self.tick_offsets_by_symbol = tick_offsets_by_symbol
+        self.tick_base_utc = tick_base_utc
+        frozen_now = dt.datetime.now(UTC)
+        self.frozen_tick_times_by_symbol = {
+            symbol: frozen_now + dt.timedelta(seconds=offset)
+            for symbol, offset in (frozen_tick_offsets_by_symbol or {}).items()
+        }
         self.history_returns_none = history_returns_none
         self.on_history = on_history
+        self.filter_deals_by_query = filter_deals_by_query
         self.history_calls = []
         self.tick_symbols = []
+        self._last_dynamic_tick_msc = {}
         self.shutdown_called = False
         self.mt5 = SimpleNamespace(
             ACCOUNT_TRADE_MODE_DEMO=0,
@@ -376,20 +392,48 @@ class _FakeClient:
             self.on_history(self)
         if self.history_returns_none:
             return None
+        if self.filter_deals_by_query:
+            kept = []
+            for deal in self.deals:
+                msc = getattr(deal, "time_msc", None)
+                sec = getattr(deal, "time", None)
+                when = dt.datetime.fromtimestamp(
+                    float(msc) / 1000.0 if msc not in (None, "", 0) else float(sec),
+                    tz=UTC,
+                )
+                if start <= when <= end:
+                    kept.append(deal)
+            return tuple(kept)
         return self.deals
 
     def _symbol_info_tick(self, symbol):
         self.tick_symbols.append(symbol)
+        if symbol in self.frozen_tick_times_by_symbol:
+            now = self.frozen_tick_times_by_symbol[symbol]
+            return SimpleNamespace(
+                time_msc=int(now.timestamp() * 1000), time=int(now.timestamp()),
+            )
         if self.tick_offsets_by_symbol is not None:
             offset = self.tick_offsets_by_symbol.get(symbol)
             if offset is None:
                 return None
         elif self.tick_now:
-            offset = self.tick_offset_seconds
+            offset = (
+                self.tick_offset_seconds
+                if self.tick_offset_seconds is not None
+                else _current_blackbull_offset_seconds()
+            )
         else:
             return None
-        now = dt.datetime.now(UTC) + dt.timedelta(seconds=offset)
-        return SimpleNamespace(time_msc=int(now.timestamp() * 1000), time=int(now.timestamp()))
+        now = (self.tick_base_utc or dt.datetime.now(UTC)) + dt.timedelta(
+            seconds=offset,
+        )
+        time_msc = max(
+            int(now.timestamp() * 1000),
+            self._last_dynamic_tick_msc.get(symbol, 0) + 1,
+        )
+        self._last_dynamic_tick_msc[symbol] = time_msc
+        return SimpleNamespace(time_msc=time_msc, time=int(time_msc / 1000))
 
     def connect(self):
         return self.account
@@ -471,9 +515,10 @@ def test_alive_empty_run_uses_fallback_clock_and_is_complete(
 
     expected_activation = dt.datetime(2026, 8, 1, tzinfo=UTC)
     assert client.history_calls
-    history_from, history_to = client.history_calls[0]
+    history_from, first_history_to = client.history_calls[0]
+    history_to = client.history_calls[-1][1]
     assert history_from == expected_activation - dt.timedelta(minutes=5)
-    assert history_to > expected_activation
+    assert first_history_to > expected_activation
     report = json.loads(
         (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
     )
@@ -510,13 +555,145 @@ def test_alive_empty_run_uses_fallback_clock_and_is_complete(
     assert client.shutdown_called is True
 
 
+@pytest.mark.parametrize("host_utc, expected", [
+    (dt.datetime(2026, 3, 8, 6, 59, 59, tzinfo=UTC), 2 * 60 * 60),
+    (dt.datetime(2026, 3, 8, 7, 0, 0, tzinfo=UTC), 3 * 60 * 60),
+    (dt.datetime(2026, 11, 1, 5, 59, 59, tzinfo=UTC), 3 * 60 * 60),
+    (dt.datetime(2026, 11, 1, 6, 0, 0, tzinfo=UTC), 2 * 60 * 60),
+])
+def test_blackbull_dst_boundaries_are_derived_from_trusted_host_utc(
+    host_utc, expected,
+):
+    assert sr._blackbull_server_utc_offset_seconds(host_utc) == expected
+
+
+@pytest.mark.parametrize("host_utc, server_offset_seconds", [
+    (dt.datetime(2026, 1, 15, 12, 0, tzinfo=UTC), 2 * 60 * 60),
+    (dt.datetime(2026, 8, 9, 2, 0, tzinfo=UTC), 3 * 60 * 60),
+])
+def test_fresh_blackbull_server_clock_is_normalized_without_losing_adjustment(
+    monkeypatch, host_utc, server_offset_seconds,
+):
+    client = _FakeClient(
+        tick_now=True,
+        tick_offset_seconds=server_offset_seconds,
+        tick_base_utc=host_utc,
+    )
+    monkeypatch.setattr(sr, "_clock_utc_now", lambda: host_utc)
+
+    receipt = sr._broker_clock_receipt(
+        client, {"BTCUSD", "EURUSD"}, _account_context(),
+    )
+
+    assert receipt["broker_clock_watermark_ok"] is True
+    assert receipt["broker_clock_offset_reference_symbol"] in {"BTCUSD", "EURUSD"}
+    assert receipt["broker_server_utc_offset_seconds"] == server_offset_seconds
+    assert (
+        receipt["broker_clock_expected_server_utc_offset_seconds"]
+        == server_offset_seconds
+    )
+    assert receipt["broker_clock_normalized_skew_seconds"] == pytest.approx(0.0, abs=2.0)
+    assert receipt["broker_time_adjustment_seconds"] == pytest.approx(
+        server_offset_seconds, abs=2.0,
+    )
+    assert receipt["broker_host_skew_seconds"] == pytest.approx(
+        server_offset_seconds, abs=2.0,
+    )
+
+
+def test_fall_transition_does_not_accept_one_hour_delayed_summer_feed(
+    monkeypatch,
+):
+    # At 03:00 UTC the US fall-back has not happened yet (it occurs at 06:00
+    # UTC), so BlackBull is still +3. A +2 tick is one hour delayed, not winter.
+    host_utc = dt.datetime(2026, 11, 1, 3, 0, tzinfo=UTC)
+    client = _FakeClient(
+        tick_now=True,
+        tick_offset_seconds=2 * 60 * 60,
+        tick_base_utc=host_utc,
+    )
+    monkeypatch.setattr(sr, "_clock_utc_now", lambda: host_utc)
+
+    receipt = sr._broker_clock_receipt(
+        client, {"BTCUSD", "EURUSD"}, _account_context(),
+    )
+
+    assert receipt["broker_clock_watermark_ok"] is False
+    assert receipt["broker_server_utc_offset_seconds"] is None
+    assert receipt["broker_server_utc_offset_candidate_seconds"] == 2 * 60 * 60
+    assert all(
+        row["expected_server_utc_offset_seconds"] == 3 * 60 * 60
+        and row["rounded_server_utc_offset_seconds"] == 2 * 60 * 60
+        and row["valid"] is False
+        for row in receipt["broker_clock_offset_reference_candidates"]
+    )
+
+
+@pytest.mark.parametrize("server_offset_seconds", [2 * 60 * 60, 3 * 60 * 60])
+def test_frozen_six_hour_stale_tick_cannot_self_calibrate_as_timezone(
+    tmp_path, monkeypatch, server_offset_seconds,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    stale_offset = server_offset_seconds - 6 * 60 * 60
+    client = _FakeClient(frozen_tick_offsets_by_symbol={
+        "EURUSD": stale_offset,
+        "BTCUSD": stale_offset,
+    })
+    _install_client(monkeypatch, client)
+
+    assert sr.run(_args(ledger, reports)) == 3
+
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    receipt = report["source_receipt"]
+    assert report["status"] == "COVERAGE_INCOMPLETE"
+    assert receipt["broker_clock_watermark_ok"] is False
+    assert receipt["broker_server_utc_offset_seconds"] is None
+    assert "calendar-consistent" in receipt["broker_clock_reason"]
+
+
+def test_advancing_but_six_hour_delayed_clock_cannot_alias_another_timezone(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    server_offset = _current_blackbull_offset_seconds()
+    client = _FakeClient(
+        tick_now=True,
+        tick_offset_seconds=server_offset - 6 * 60 * 60,
+    )
+    _install_client(monkeypatch, client)
+
+    assert sr.run(_args(ledger, reports)) == 3
+
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    receipt = report["source_receipt"]
+    assert receipt["broker_clock_watermark_ok"] is False
+    assert receipt["broker_server_utc_offset_seconds"] is None
+    candidates = receipt["broker_clock_offset_reference_candidates"]
+    assert candidates
+    assert all(row["valid"] is False for row in candidates)
+    assert all(
+        row["rounded_server_utc_offset_seconds"]
+        != row["expected_server_utc_offset_seconds"]
+        for row in candidates
+    )
+
+
 def test_weekend_clock_uses_fresh_btc_when_eurusd_tick_is_stale(tmp_path, monkeypatch):
     ledger = tmp_path / "ledger"
     reports = tmp_path / "reports"
     sj.ShadowLedgerObserver(ledger, _context())
+    server_offset = _current_blackbull_offset_seconds()
     client = _FakeClient(tick_offsets_by_symbol={
-        "EURUSD": -2 * 24 * 60 * 60,
-        "BTCUSD": 0,
+        "EURUSD": server_offset - 2 * 24 * 60 * 60,
+        "BTCUSD": server_offset,
     })
     _install_client(monkeypatch, client)
 
@@ -525,6 +702,8 @@ def test_weekend_clock_uses_fresh_btc_when_eurusd_tick_is_stale(tmp_path, monkey
     report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
     receipt = report["source_receipt"]
     assert receipt["broker_clock_watermark_symbol"] == "BTCUSD"
+    assert receipt["broker_clock_offset_reference_symbol"] == "BTCUSD"
+    assert receipt["broker_server_utc_offset_seconds"] == server_offset
     assert receipt["broker_clock_watermark_ok"] is True
 
 
@@ -724,6 +903,47 @@ def test_owned_broker_deal_defeats_quiet_and_remains_a_finding(tmp_path, monkeyp
     assert report["source_receipt"]["owned_deals_observed"] == 1
     assert any(item["code"] == "FILL_WITHOUT_INTENT" for item in report["findings"])
     assert sent
+
+
+def test_server_time_history_extension_keeps_rogue_deal_visible(
+    tmp_path, monkeypatch,
+):
+    ledger = tmp_path / "ledger"
+    reports = tmp_path / "reports"
+    sj.ShadowLedgerObserver(ledger, _context())
+    server_offset = _current_blackbull_offset_seconds()
+    deal = _deal(1.1)
+    raw_deal_time = dt.datetime.now(UTC) + dt.timedelta(
+        seconds=server_offset - 30,
+    )
+    deal.time = int(raw_deal_time.timestamp())
+    deal.time_msc = int(raw_deal_time.timestamp() * 1000)
+    deal.symbol = "EURUSD"
+    deal.comment = ""
+    client = _FakeClient(
+        deals=(deal,),
+        tick_now=True,
+        tick_offset_seconds=server_offset,
+        filter_deals_by_query=True,
+    )
+    _install_client(monkeypatch, client)
+    args = _args(ledger, reports)
+    args.grace_seconds = 0
+
+    assert sr.run(args) == 2
+
+    report = json.loads(
+        (reports / "shadow_ledger_report.json").read_text(encoding="utf-8")
+    )
+    assert report["status"] == "FINDINGS"
+    assert report["source_receipt"]["owned_deals_observed"] == 1
+    assert any(item["code"] == "FILL_WITHOUT_INTENT" for item in report["findings"])
+    assert len(client.history_calls) == 2
+    assert client.history_calls[0][1] < raw_deal_time < client.history_calls[1][1]
+    extension = (
+        client.history_calls[1][1] - client.history_calls[0][1]
+    ).total_seconds()
+    assert extension == pytest.approx(server_offset, abs=3.0)
 
 
 def test_collector_retains_unparseable_magic_for_fail_loud_parity(
@@ -975,8 +1195,10 @@ def test_signed_broker_clock_skew_is_passed_to_comparator(tmp_path, monkeypatch)
     ledger = tmp_path / "ledger"
     reports = tmp_path / "reports"
     sj.ShadowLedgerObserver(ledger, _context())
+    server_offset = _current_blackbull_offset_seconds()
     client = _FakeClient(
-        positions=(_position(),), tick_now=True, tick_offset_seconds=120,
+        positions=(_position(),), tick_now=True,
+        tick_offset_seconds=server_offset + 120,
     )
     _install_client(monkeypatch, client)
 
@@ -990,14 +1212,21 @@ def test_signed_broker_clock_skew_is_passed_to_comparator(tmp_path, monkeypatch)
     monkeypatch.setattr(sr, "reconcile", capture)
     assert sr.run(_args(ledger, reports)) == 0
     assert len(seen) == 1
-    assert seen[0] == pytest.approx(120.0, abs=2.0)
+    assert seen[0] == pytest.approx(server_offset + 120.0, abs=2.0)
     assert len(client.history_calls) == 2
     assert (
         client.history_calls[1][1] - client.history_calls[0][1]
-    ).total_seconds() >= 119.0
+    ).total_seconds() >= server_offset + 119.0
     report = json.loads((reports / "shadow_ledger_report.json").read_text(encoding="utf-8"))
     receipt = report["source_receipt"]
     assert dt.datetime.fromisoformat(receipt["history_to"]) == client.history_calls[1][1]
+    assert receipt["broker_server_utc_offset_seconds"] == server_offset
+    assert receipt["broker_clock_normalized_skew_seconds"] == pytest.approx(
+        120.0, abs=2.0,
+    )
+    assert receipt["broker_time_adjustment_seconds"] == pytest.approx(
+        server_offset + 120.0, abs=2.0,
+    )
     assert receipt["broker_clock_host_query_started"]
     assert receipt["broker_clock_host_query_completed"]
     assert receipt["broker_clock_host_midpoint"]
