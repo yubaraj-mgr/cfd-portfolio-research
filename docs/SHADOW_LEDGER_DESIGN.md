@@ -113,9 +113,11 @@ without it the join has nothing to bind on.
 - On `order_send() == None` (IPC-lost reply, ambiguous — `:907-917`): **no broker ID exists.** Record
   `retcode=NONE`, resolve via the existing `_resolve_ambiguous` → `positions_get` re-poll (`:962-982`),
   else mark the eventual fill `UNKNOWN`. **Never** declare a timestamp-based guess `MATCHED`.
-- Attempt-token option: the MT5 `comment` is **31 chars and already carries `module[:31]`**
-  (`:897`); a short `attempt_id` token can only ride there if the module string is shortened. For v1,
-  prefer the returned `order_ticket` as the join key and reserve the comment-token for the `None` case.
+- Attempt-token option: the installed MT5 Python binding accepts at most **29 comment characters**.
+  Entry and close requests therefore carry only `SL:<16-hex-token>` or
+  `SLC:<16-hex-token>`; module identity remains in the magic number and frozen intent row.
+  Prefer the returned `order_ticket` as the normal join key and reserve the comment token for
+  ambiguous/lost-reply resolution.
 
 ### 3.3 `BROKER_FILL_OPEN` — the authoritative open *(reconciler-written)*
 `ts, signal_id?, order_ticket, deal_ticket, position_id, symbol, side,

@@ -10,6 +10,23 @@ is only required for --source mt5 and --mode demo.
 from src.execution.live_config import BROKER_SYMBOL_MAP
 
 
+# MetaTrader5 Python 5.0.5735 rejects a 30-character order comment locally with
+# ``(-2, 'Invalid "comment" argument')`` on the live BlackBull terminal.  A
+# read-only order_check probe confirmed that 29 characters is accepted.  Keep
+# this constraint at the final broker boundary as well as at comment builders so
+# observer metadata can never block an otherwise valid order again.
+MT5_COMMENT_MAX_CHARS = 29
+
+
+def safe_order_comment(comment):
+    """Return the broker-safe right-truncated order comment.
+
+    All current engine comments are ASCII strings.  Preserve their prefix
+    byte-for-byte because the shadow reconciler stores its join token first.
+    """
+    return str(comment or "")[:MT5_COMMENT_MAX_CHARS]
+
+
 def to_broker(symbol):
     """Canonical backtest symbol -> current broker's symbol. Idempotent: a symbol
     that is already a broker name (or an unmapped composite) passes through."""
@@ -217,6 +234,11 @@ class MT5Client:
         # brain builds the request with a canonical symbol; translate to the broker.
         if "symbol" in request:
             request = {**request, "symbol": to_broker(request["symbol"])}
+        # Final non-bypassable guard.  Work on a copy so callers' frozen request
+        # receipts are never mutated after capture; requests without a comment
+        # (for example SL/TP modification) remain byte-for-byte unchanged.
+        if "comment" in request:
+            request = {**request, "comment": safe_order_comment(request["comment"])}
         return self.mt5.order_send(request)
 
     def order_risk_usd(self, side, symbol, volume, entry, sl):
@@ -259,7 +281,7 @@ class MT5Client:
             "price":        tick.bid if is_buy else tick.ask,
             "deviation":    20,
             "magic":        position.magic,
-            "comment":      comment[:31],
+            "comment":      safe_order_comment(comment),
             "type_time":    self.mt5.ORDER_TIME_GTC,
             "type_filling": self.filling_mode_for(position.symbol),
         }

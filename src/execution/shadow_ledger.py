@@ -28,6 +28,8 @@ import types
 import uuid
 from pathlib import Path
 
+from src.execution.mt5_client import safe_order_comment
+
 
 SCHEMA_VERSION = "2"
 ACTIVATION_FILENAME = "activation.json"
@@ -1845,8 +1847,11 @@ class ShadowLedgerObserver:
         token = attempt_id[:16]
         # Token first: a lost send reply can only be joined later if the token rode on
         # the original request.  Magic already preserves module identity.
-        suffix = str(module_comment)[:10]
-        comment = f"SL:{token}:{suffix}"[:31]
+        # Keep broker metadata deliberately short.  Magic already identifies the
+        # module, while the full module name is frozen in the intent row.  The
+        # token alone is sufficient for a deterministic broker join and avoids
+        # letting optional observer text approach MT5's hard comment boundary.
+        comment = safe_order_comment(f"SL:{token}")
         event_ts = utc_now_iso()
         required_text = (
             "magic", "broker_symbol", "planned_risk_method", "module_cut_at_decision",
@@ -1952,8 +1957,9 @@ class ShadowLedgerObserver:
         """Freeze one close intent in memory without touching the filesystem."""
         close_attempt_id = uuid.uuid4().hex
         token = close_attempt_id[:16]
-        reason = str(payload.get("reason", "close"))[:8]
-        comment = f"SLC:{token}:{reason}"[:31]
+        # The close reason is frozen in the close-intent row; only the join token
+        # needs to ride on the broker request.
+        comment = safe_order_comment(f"SLC:{token}")
         event_ts = utc_now_iso()
         record = {
             **self._common(stable_id("close-intent", self.context.namespace, close_attempt_id), event_ts),

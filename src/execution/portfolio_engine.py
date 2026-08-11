@@ -46,7 +46,7 @@ from src.strategy.module_meta import (MODULE_META, MODULE_MAGIC, MAGIC_MODULE,
 from src.strategy.sleeves_live import FRIDAY, CARRY, RV_SPECS
 from src.execution.sleeve_manager import SleeveManager
 from src.execution import alerts
-from src.execution.mt5_client import MT5Error, to_broker
+from src.execution.mt5_client import MT5Error, safe_order_comment, to_broker
 from src.data.feed import write_mt5_window, rates_to_df
 from src.execution.sizing import lot_by_risk
 from src.risk.allocator import BASE_RISK_025
@@ -1919,7 +1919,7 @@ class LivePortfolioEngine:
             "tp":           tp,
             "deviation":    20,
             "magic":        magic,
-            "comment":      module[:31],
+            "comment":      safe_order_comment(module),
             "type_time":    self.c.mt5.ORDER_TIME_GTC,
             "type_filling": self.c.filling_mode_for(symbol),
         }
@@ -1945,7 +1945,7 @@ class LivePortfolioEngine:
         # immutable intent callback was accepted by the prestarted writer; any
         # failed handoff retains the byte-for-byte legacy request/comment.
         if attempt is not None and token_ready:
-            req = {**req, "comment": attempt.comment}
+            req = {**req, "comment": safe_order_comment(attempt.comment)}
         try:
             r = self.c.send(req)
         except Exception as exc:

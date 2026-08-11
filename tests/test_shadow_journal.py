@@ -10,6 +10,8 @@ from types import SimpleNamespace
 import pytest
 
 from src.execution import shadow_ledger as sj
+from src.execution.mt5_client import MT5_COMMENT_MAX_CHARS
+from src.execution.shadow_compare import extract_attempt_token
 
 
 TEST_FIELDS = ["event_id", "event_ts", "schema_version", "value"]
@@ -842,6 +844,42 @@ def test_prepared_intent_is_frozen_before_async_persistence(tmp_path):
     assert row["attempt_id"] == attempt.attempt_id
     assert row["module"] == "AUDJPY_Long"
     assert row["requested_lot"] == "0.04"
+
+
+def test_shadow_broker_comments_are_short_ascii_tokens_with_full_round_trip(
+        tmp_path, monkeypatch):
+    observer = sj.ShadowLedgerObserver(tmp_path, _context())
+    tokens = iter((
+        "0123456789abcdef0123456789abcdef",
+        "fedcba9876543210fedcba9876543210",
+    ))
+    monkeypatch.setattr(
+        sj.uuid, "uuid4", lambda: SimpleNamespace(hex=next(tokens)),
+    )
+    signal = _signal()
+    signal["module"] = "EURUSD_MR_DipFade_Long"
+
+    attempt, intent = observer.prepare_order(
+        signal, _economics(), module_comment="long module name 日本語",
+    )
+    close_attempt, close_intent = observer.prepare_close({
+        "position_id": 701,
+        "module": signal["module"],
+        "magic": 990007,
+        "canonical_symbol": "EURUSD.a",
+        "broker_symbol": "EURUSD",
+        "reason": "timeout-日本語",
+    })
+
+    assert attempt.comment == "SL:0123456789abcdef"
+    assert close_attempt.comment == "SLC:fedcba9876543210"
+    assert attempt.comment.isascii() and close_attempt.comment.isascii()
+    assert len(attempt.comment) <= MT5_COMMENT_MAX_CHARS
+    assert len(close_attempt.comment) <= MT5_COMMENT_MAX_CHARS
+    assert extract_attempt_token(attempt.comment) == attempt.token
+    assert extract_attempt_token(close_attempt.comment, prefix="SLC:") == close_attempt.token
+    assert intent["module"] == "EURUSD_MR_DipFade_Long"
+    assert close_intent["reason"] == "timeout-日本語"
 
 
 def test_signal_identity_is_namespaced_by_account_and_mode_but_not_process(tmp_path):

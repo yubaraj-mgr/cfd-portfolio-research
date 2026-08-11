@@ -21,7 +21,11 @@ from src.execution import alerts
 from src.execution import portfolio_engine as portfolio_engine_module
 from src.execution import shadow_ledger as shadow_ledger_module
 from src.execution.portfolio_engine import LivePortfolioEngine
-from src.execution.mt5_client import MT5Client
+from src.execution.mt5_client import (
+    MT5Client,
+    MT5_COMMENT_MAX_CHARS,
+    safe_order_comment,
+)
 from src.execution.shadow_ledger import (
     Attempt,
     CloseAttempt,
@@ -394,7 +398,7 @@ class CloseClient(FakeClient):
             "price": tick.bid,
             "deviation": 20,
             "magic": position.magic,
-            "comment": comment[:31],
+            "comment": safe_order_comment(comment),
             "type_time": "GTC",
             "type_filling": "IOC",
         }
@@ -578,6 +582,8 @@ def test_stalled_intent_fsync_cannot_delay_entry_send(tmp_path, monkeypatch):
     assert results[0]["disposition"] == "DONE"
     assert results[0]["result_phase"] == "RAW"
     assert results[0]["attempt_token"] == intents[0]["attempt_token"]
+    assert client.sent[0]["comment"] == f"SL:{intents[0]['attempt_token']}"
+    assert len(client.sent[0]["comment"]) <= MT5_COMMENT_MAX_CHARS
     assert float(intents[0]["planned_risk_usd"]) == pytest.approx(40.0)
     assert intents[0]["planned_risk_method"] == "frozen_engine_tick_economics"
 
@@ -1348,7 +1354,8 @@ def test_stalled_close_intent_fsync_cannot_delay_protective_send(tmp_path, monke
     assert engine.shutdown_shadow_writer(timeout=2.0) is True
     intents = read_csv_records(root / "close_intents.csv", CLOSE_INTENT_FIELDS)
     assert len(intents) == 1
-    assert intents[0]["attempt_token"] in client.sent[0]["comment"]
+    assert client.sent[0]["comment"] == f"SLC:{intents[0]['attempt_token']}"
+    assert len(client.sent[0]["comment"]) <= MT5_COMMENT_MAX_CHARS
 
 
 def test_close_observer_prepare_failure_sends_exact_legacy_request(tmp_path, monkeypatch):
@@ -1356,19 +1363,25 @@ def test_close_observer_prepare_failure_sends_exact_legacy_request(tmp_path, mon
         def prepare_close(self, payload):
             raise RuntimeError("observer serialization failed")
 
+    class StrictCloseClient(CloseClient):
+        def send(self, request):
+            assert len(request.get("comment", "")) <= 29
+            return super().send(request)
+
     events = []
     observer = FailingCloseObserver()
-    client = CloseClient(_res(retcode=10009), events)
+    client = StrictCloseClient(_res(retcode=10009), events)
     engine = _engine(tmp_path, monkeypatch, client, observer)
-    position = _pos(920, "AUDJPY.a", 990021, volume=0.2)
+    position = _pos(920, "EURUSD", 990007, volume=0.2)
 
     result = engine._close_timeout_observed(
-        position, "AUDJPY_Long", "H1", model_ref=0.9995,
+        position, "EURUSD_MR_DipFade_Long", "H1", model_ref=0.9995,
     )
     assert engine.shutdown_shadow_writer(timeout=2.0) is True
 
     assert result.retcode == 10009
-    assert client.sent[0]["comment"] == "timeout_AUDJPY_Long"[:31]
+    assert client.sent[0]["comment"] == "timeout_EURUSD_MR_DipFade_Lon"
+    assert len(client.sent[0]["comment"]) == 29
     assert any(
         stage == "CLOSE_INTENT" and "serialization failed" in str(error)
         for stage, _key, error in observer.coverage_calls

@@ -24,7 +24,7 @@ from pathlib import Path
 
 import pandas as pd
 
-from src.execution.mt5_client import to_broker
+from src.execution.mt5_client import safe_order_comment, to_broker
 from src.execution import alerts
 from src.strategy.module_meta import MODULE_MAGIC
 from src.execution.sizing import lot_by_risk
@@ -93,7 +93,7 @@ class SleeveManager:
             "tp":           tp,
             "deviation":    20,
             "magic":        magic,
-            "comment":      comment[:31],
+            "comment":      safe_order_comment(comment),
             "type_time":    self.c.mt5.ORDER_TIME_GTC,
             "type_filling": self.c.filling_mode_for(symbol),
         }
