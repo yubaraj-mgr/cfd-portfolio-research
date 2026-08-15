@@ -2033,7 +2033,12 @@ class ShadowLedgerObserver:
             payload.get("tp"), payload.get("broker_update_time_msc"),
         )
         snapshot_key = stable_id("engine-open-position", *values)
-        observed_at = utc_now_iso()
+        observed_at_value = payload.get("observed_at") or utc_now_iso()
+        observed_at = (
+            parse_aware_utc(observed_at_value)
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        )
         record = {
             **self._common(snapshot_key),
             "snapshot_key": snapshot_key,

@@ -296,13 +296,11 @@ def _snapshot(
     symbol="GBPJPY.a",
     magic=990031,
     key=None,
+    engine_linked=True,
 ):
-    return {
+    row = {
         **_common(f"snap-event-{key or seconds}", seconds),
         "snapshot_key": key or f"snap-{position}-{seconds}-{sl}",
-        "attempt_id": "a1",
-        "attempt_token": "tok1",
-        "join_method": "ENGINE_POST_FILL",
         "observed_at": _iso(seconds),
         "is_present": True,
         "broker_update_time_msc": _msc(seconds) if update_msc is None else update_msc,
@@ -318,6 +316,13 @@ def _snapshot(
         "swap": 0.0,
         "comment": "",
     }
+    if engine_linked:
+        row.update({
+            "attempt_id": "a1",
+            "attempt_token": "tok1",
+            "join_method": "ENGINE_ACCEPTED_REQUEST_RESULT",
+        })
+    return row
 
 
 def _risk(_side, _symbol, volume, entry, sl):
@@ -331,7 +336,10 @@ def _codes(report, section="findings"):
 
 def _reconcile(intent=None, result=None, deals=None, snapshots=None, **kwargs):
     deal_rows = [_deal(601)] if deals is None else list(deals)
-    snapshot_rows = [_snapshot()] if snapshots is None else list(snapshots)
+    snapshot_rows = (
+        [_snapshot(), _snapshot(seconds=4, key="broker-current", engine_linked=False)]
+        if snapshots is None else list(snapshots)
+    )
     kwargs.setdefault("source_coverage", {
         "signals": True, "intents": True, "results": True, "deals": True,
         "positions": True, "close_intents": True, "close_results": True,
@@ -361,19 +369,25 @@ def test_full_fill_matches_frozen_b_p_a():
     assert fill["actual_planned_dev"] == pytest.approx(0.0)
 
 
-def test_frozen_12k_36_intent_detects_actual_48_risk():
+def test_frozen_12k_36_intent_detects_current_48_risk():
     intent = _intent(budget=36.0, planned=36.0)
-    # Frozen booking intent remains $36; the broker-proven fill-to-SL risk is $48.
-    snap = _snapshot(sl=95.2)
+    # The accepted opening request is still the frozen $36 risk.  A later,
+    # independently collected broker snapshot proves the stop was widened to
+    # $48 of current risk.
+    engine_snap = _snapshot()
+    broker_snap = _snapshot(
+        seconds=4, sl=95.2, key="broker-current", engine_linked=False,
+    )
 
-    report = _reconcile(intent=intent, snapshots=[snap])
+    report = _reconcile(intent=intent, snapshots=[engine_snap, broker_snap])
 
     fill = report["fills"][0]
     assert fill["budget_usd"] == pytest.approx(36.0)
     assert fill["planned_risk_usd"] == pytest.approx(36.0)
-    assert fill["actual_open_risk_usd"] == pytest.approx(48.0)
+    assert fill["actual_open_risk_usd"] == pytest.approx(36.0)
+    assert fill["actual_current_risk_usd"] == pytest.approx(48.0)
     finding = next(row for row in report["findings"]
-                   if row["code"] == "ACTUAL_VS_PLANNED_RISK")
+                   if row["code"] == "CURRENT_VS_PLANNED_RISK")
     assert finding["severity"] == "IMMEDIATE"
     assert finding["value"] == pytest.approx(48.0 / 36.0 - 1.0)
 
@@ -401,7 +415,14 @@ def test_two_entry_deals_aggregate_volume_vwap_and_cash_risk_once():
     ]
     snap = _snapshot(seconds=3, sl=96.4)
 
-    report = _reconcile(intent=intent, deals=deals, snapshots=[snap])
+    report = _reconcile(
+        intent=intent,
+        deals=deals,
+        snapshots=[
+            snap,
+            _snapshot(seconds=4, key="broker-current", engine_linked=False),
+        ],
+    )
 
     fill = report["fills"][0]
     assert fill["actual_volume"] == pytest.approx(1.0)
@@ -552,11 +573,14 @@ def test_partial_and_overfill_thresholds_are_signed_and_asymmetric():
 
 def test_snapshot_sort_is_numeric_and_opening_proof_must_be_timely():
     intent = _intent(budget=50.0, planned=50.0)
+    intent["model_sl"] = 95.0
+    intent["stop_dist"] = 5.0
     numeric_early = _snapshot(
         seconds=2, update_msc="900", sl=95.0, key="numeric-900",
     )
     numeric_late = _snapshot(
         seconds=3, update_msc="1000", sl=96.4, key="numeric-1000",
+        engine_linked=False,
     )
     report = _reconcile(intent=intent, snapshots=[numeric_late, numeric_early])
     fill = report["fills"][0]
@@ -565,9 +589,18 @@ def test_snapshot_sort_is_numeric_and_opening_proof_must_be_timely():
     assert fill["actual_current_risk_usd"] == pytest.approx(36.0)
 
     late_only = _snapshot(seconds=601, update_msc="2000", sl=96.4, key="too-late")
-    report = _reconcile(snapshots=[late_only], open_snapshot_grace_seconds=300)
+    report = _reconcile(
+        snapshots=[
+            late_only,
+            _snapshot(seconds=602, key="broker-current", engine_linked=False),
+        ],
+        open_snapshot_grace_seconds=300,
+    )
     assert report["fills"][0]["actual_open_risk_usd"] is None
-    assert "OPEN_RISK_UNKNOWN" in _codes(report, "coverage")
+    assert "OPEN_RISK_UNKNOWN" not in _codes(report, "coverage")
+    assert "OPENING_SNAPSHOT_MISSING_PROTECTION_OBSERVED" in _codes(
+        report, "notes",
+    )
 
 
 def _close_intent(close_id, token, *, volume, request, model_ref, seconds):

@@ -920,6 +920,7 @@ def test_open_snapshot_preserves_explicit_zero_sl_as_evidence(tmp_path):
     attempt = sj.Attempt("signal-1", "attempt-1", "token-1", "SL:token-1", True)
 
     observer.record_open_position(attempt, {
+        "observed_at": "2026-08-06T10:00:00.123456Z",
         "position_id": 701,
         "position_ticket": 999,
         "broker_symbol": "GBPJPY.a",
@@ -940,6 +941,7 @@ def test_open_snapshot_preserves_explicit_zero_sl_as_evidence(tmp_path):
     assert rows[0]["sl"] == "0.0"
     assert rows[0]["position_id"] == "701"
     assert rows[0]["position_ticket"] == "999"
+    assert rows[0]["observed_at"] == "2026-08-06T10:00:00.123Z"
 
 
 def test_strict_reader_rejects_header_row_version_and_identity_corruption(tmp_path):

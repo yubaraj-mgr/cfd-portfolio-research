@@ -52,6 +52,7 @@ SOURCE_NAMES = (
 )
 
 THRESHOLD_EPSILON = 1e-12
+CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS = 5.0
 
 
 def _float(value):
@@ -486,6 +487,13 @@ def _observation_sort_key(row):
     return (observed, msc if msc is not None else -1, str(row.get("snapshot_key", "")))
 
 
+def _is_engine_open_snapshot(row):
+    """Engine accepted-request evidence is not a broker position census."""
+    return row.get("attempt_id") not in (None, "") or str(
+        row.get("join_method", "")
+    ).startswith("ENGINE_")
+
+
 def _host_aligned_broker_time(row, adjustment_seconds):
     """Convert a broker fact timestamp onto the host clock when alignment is known."""
     raw = _broker_time(row)
@@ -843,6 +851,7 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
         valid_deals.append(row)
 
     snapshots_by_position = defaultdict(list)
+    engine_snapshots_by_attempt = defaultdict(list)
     for row in position_snapshots:
         context, pid = _ctx(row), str(row.get("position_id", ""))
         presence = _presence(row.get("is_present"))
@@ -863,7 +872,17 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             ))
             continue
         snapshots_by_position[(context, pid)].append(row)
+        attempt_id = str(row.get("attempt_id", ""))
+        if _is_engine_open_snapshot(row) and attempt_id:
+            # A direct MqlTradeResult exposes order/deal tickets, not a distinct
+            # position identifier.  On the live hedging account result.order
+            # currently equals deal.position_id, but do not make that broker
+            # convention the only join.  The attempt/result/deal chain remains
+            # authoritative when those identifiers differ.
+            engine_snapshots_by_attempt[(context, attempt_id)].append(row)
     for rows in snapshots_by_position.values():
+        rows.sort(key=_snapshot_sort_key)
+    for rows in engine_snapshots_by_attempt.values():
         rows.sort(key=_snapshot_sort_key)
 
     # A broker position identifier may legitimately retain a different ticket
@@ -895,9 +914,10 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
     for key, rows in list(snapshots_by_position.items()):
         by_observed = defaultdict(list)
         for row in rows:
-            by_observed[_time(row.get("observed_at"))].append(row)
+            evidence_kind = "engine" if _is_engine_open_snapshot(row) else "broker"
+            by_observed[(_time(row.get("observed_at")), evidence_kind)].append(row)
         conflicted_rows = set()
-        for observed, same_time in by_observed.items():
+        for (observed, _evidence_kind), same_time in by_observed.items():
             payloads = {
                 json.dumps(_snapshot_state_payload(row), sort_keys=True)
                 for row in same_time
@@ -924,7 +944,10 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
     for (context, pid), snaps in snapshots_by_position.items():
         if (context, pid) in deal_groups:
             continue
-        latest_observation = max(snaps, key=_observation_sort_key) if snaps else None
+        broker_snaps = [row for row in snaps if not _is_engine_open_snapshot(row)]
+        if not broker_snaps:
+            continue
+        latest_observation = max(broker_snaps, key=_observation_sort_key)
         # A complete current-query tombstone proves this lifecycle is no longer
         # open.  Never resurrect an older present snapshot merely because it has
         # a larger broker update timestamp.
@@ -944,7 +967,9 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                 "snapshot has no SL",
                 position_id=pid,
             ))
-        present_snaps = [row for row in snaps if _presence(row.get("is_present"))]
+        present_snaps = [
+            row for row in broker_snaps if _presence(row.get("is_present"))
+        ]
         open_msc = _int(present_snaps[0].get("broker_open_time_msc")) if present_snaps else None
         opened = None
         if open_msc is not None and open_msc > 0:
@@ -1297,14 +1322,35 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                     attempt_id=attempt_id, position_id=pid,
                 ))
 
-        raw_snaps = snapshots_by_position.get((context, pid), [])
+        raw_snaps = []
+        seen_snapshot_objects = set()
+        for snap in (
+                snapshots_by_position.get((context, pid), []) +
+                engine_snapshots_by_attempt.get((context, str(attempt_id)), [])):
+            # An engine receipt is primarily attempt-linked.  De-duplicate the
+            # common BlackBull case where result.order also equals position_id.
+            if id(snap) not in seen_snapshot_objects:
+                raw_snaps.append(snap)
+                seen_snapshot_objects.add(id(snap))
         snaps = []
         present_snaps = []
         price_tolerance = max(_positive(intent.get("trade_tick_size")) or 0.0, 1e-8)
         volume_tolerance = max(1e-8, (_positive(intent.get("volume_step")) or 1.0) * 1e-6)
+        entry_deal_tickets = {str(row.get("deal_ticket", "")) for row in entry_deals}
+        allowed_engine_snapshot_ids = {str(pid)}
+        for result in results_by_attempt.get(attempt_id, ()):
+            result_deal = str(result.get("deal_ticket", ""))
+            if result_deal and result_deal not in entry_deal_tickets:
+                continue
+            allowed_engine_snapshot_ids.update(
+                str(result.get(field, ""))
+                for field in ("position_id", "order_ticket")
+                if result.get(field) not in (None, "")
+            )
         for snap in raw_snaps:
             mismatches = []
             is_present = _presence(snap.get("is_present"))
+            engine_snapshot = _is_engine_open_snapshot(snap)
             if snap.get("side") != intent.get("side"):
                 mismatches.append("side")
             if snap.get("broker_symbol") != expected_symbol:
@@ -1314,6 +1360,9 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             snap_attempt = str(snap.get("attempt_id", ""))
             if snap_attempt and snap_attempt != str(attempt_id):
                 mismatches.append("attempt_id")
+            if (engine_snapshot and
+                    str(snap.get("position_id", "")) not in allowed_engine_snapshot_ids):
+                mismatches.append("result_position_link")
             if is_present:
                 snap_volume = _positive(snap.get("volume"))
                 snap_entry = _positive(snap.get("price_open"))
@@ -1345,46 +1394,130 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             _host_aligned_broker_time(row, broker_time_adjustment)
             for row in entry_deals
         ) if broker_time_adjustment is not None else None
-        by_observation = sorted(snaps, key=_observation_sort_key)
-        present_by_observation = sorted(present_snaps, key=_observation_sort_key)
-        # Only an attempt-linked engine receipt can certify the state at opening.
-        # Periodic broker collection proves current state, but even a snapshot a few
-        # seconds later cannot prove the position was never briefly naked.
+        engine_present_by_observation = sorted(
+            [snap for snap in present_snaps if _is_engine_open_snapshot(snap)],
+            key=_observation_sort_key,
+        )
+        broker_by_observation = sorted(
+            [snap for snap in snaps if not _is_engine_open_snapshot(snap)],
+            key=_observation_sort_key,
+        )
+        broker_present_by_observation = sorted(
+            [snap for snap in present_snaps if not _is_engine_open_snapshot(snap)],
+            key=_observation_sort_key,
+        )
+        # Only an attempt-linked engine accepted-request receipt can establish
+        # the SL/TP carried on the confirmed opening request. Periodic broker
+        # collection remains independent evidence of the position's later state.
         opening_present_by_observation = [
-            snap for snap in present_by_observation
+            snap for snap in engine_present_by_observation
             if str(snap.get("attempt_id", "")) == str(attempt_id)
         ]
-        post_entry = [
-            snap for snap in opening_present_by_observation
-            if (last_entry_time_host is not None and
-                _time(snap.get("observed_at")) is not None and
-                _time(snap.get("observed_at")) >= last_entry_time_host)
-        ]
-        timely = [
-            snap for snap in post_entry
-            if (_time(snap.get("observed_at")) - last_entry_time_host).total_seconds()
-            <= open_snapshot_grace_seconds
-        ]
+        timely = []
+        for snap in opening_present_by_observation:
+            observed = _time(snap.get("observed_at"))
+            if last_entry_time_host is None or observed is None:
+                continue
+            delta = (observed - last_entry_time_host).total_seconds()
+            if (-CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS <= delta <=
+                    open_snapshot_grace_seconds):
+                timely.append(snap)
         first_post_fill = timely[0] if timely else None
-        protected_snap = next(
-            (snap for snap in timely if _positive(snap.get("sl")) is not None), None,
-        )
         positions_complete = (
             source_ok["positions"] and source_ok["coverage"] and
             not tainted("positions", attempt_id) and
             (context, pid) not in tainted_snapshot_positions
         )
+        post_entry_broker_snapshots = [
+            snap for snap in broker_present_by_observation
+            if (
+                last_entry_time_host is not None and
+                _time(snap.get("observed_at")) is not None and
+                (_time(snap.get("observed_at")) -
+                 last_entry_time_host).total_seconds() >=
+                -CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS
+            )
+        ]
+        later_broker_protection = next((
+            snap for snap in reversed(post_entry_broker_snapshots)
+            if _positive(snap.get("sl")) is not None
+        ), None)
+        broker_naked_observation = next((
+            snap for snap in post_entry_broker_snapshots
+            if _positive(snap.get("sl")) is None
+        ), None)
+        broker_sl_exit = any(row.get("reason_kind") == "SL" for row in out_deals)
+        broker_protection_verified = (
+            positions_complete and broker_naked_observation is None and (
+                later_broker_protection is not None or
+                (source_ok["deals"] and
+                 (context, pid) not in tainted_positions and broker_sl_exit)
+            )
+        )
+        if positions_complete and broker_naked_observation is not None:
+            findings.append(_finding(
+                "BROKER_POSITION_OBSERVED_WITHOUT_SL", "IMMEDIATE",
+                f"position {pid} was observed by a complete broker census without a "
+                "protective SL after entry",
+                attempt_id=attempt_id, position_id=pid,
+            ))
+            coverage.append(_finding(
+                "OPEN_RISK_UNKNOWN", "COVERAGE",
+                f"position {pid}'s accepted request carried an SL, but a complete "
+                "post-entry broker census observed no protective SL",
+                attempt_id=attempt_id, position_id=pid,
+            ))
+
+        expected_open_sl = _nonnegative(intent.get("model_sl"))
+        expected_open_tp = _nonnegative(intent.get("model_tp"))
+
+        def opening_contract_matches(snap):
+            snap_sl = _nonnegative(snap.get("sl"))
+            snap_tp = _nonnegative(snap.get("tp"))
+            return (
+                snap_sl is not None and expected_open_sl is not None and
+                abs(snap_sl - expected_open_sl) <= price_tolerance and
+                snap_tp is not None and expected_open_tp is not None and
+                abs(snap_tp - expected_open_tp) <= price_tolerance
+            )
+
+        contract_mismatches = [
+            snap for snap in timely if not opening_contract_matches(snap)
+        ]
+        if contract_mismatches:
+            coverage.append(_finding(
+                "OPENING_SNAPSHOT_REQUEST_MISMATCH", "COVERAGE",
+                f"position {pid}'s engine opening receipt does not match the frozen "
+                "request SL/TP",
+                attempt_id=attempt_id, position_id=pid,
+            ))
+        protected_snap = next(
+            (snap for snap in timely
+             if opening_contract_matches(snap) and
+             _positive(snap.get("sl")) is not None),
+            None,
+        )
         if first_post_fill is not None and _positive(first_post_fill.get("sl")) is None:
             findings.append(_finding(
                 "OPENED_WITHOUT_SL", "IMMEDIATE",
-                f"position {pid} was broker-observed without a protective SL immediately after fill",
+                f"position {pid}'s confirmed opening request carried no protective SL",
                 attempt_id=attempt_id, position_id=pid,
             ))
-        effective_sl = _positive(protected_snap.get("sl")) if protected_snap else None
-        effective_tp = _positive(protected_snap.get("tp")) if protected_snap else None
+        certified_opening_snap = (
+            protected_snap if broker_protection_verified else None
+        )
+        effective_sl = (
+            _positive(certified_opening_snap.get("sl"))
+            if certified_opening_snap else None
+        )
+        effective_tp = (
+            _positive(certified_opening_snap.get("tp"))
+            if certified_opening_snap else None
+        )
         protection_latency_seconds = (
-            (_time(protected_snap.get("observed_at")) - last_entry_time_host).total_seconds()
-            if protected_snap is not None else None
+            (_time(certified_opening_snap.get("observed_at")) -
+             last_entry_time_host).total_seconds()
+            if certified_opening_snap is not None else None
         )
         actual_risk = None
         actual_risk_source = "UNAVAILABLE"
@@ -1407,10 +1540,14 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             ]
             if risks and all(value is not None for value in risks):
                 independently_calculated_risk = sum(risks)
-            frozen_snapshot_risk = _nonnegative(protected_snap.get("risk_usd_at_snapshot"))
+            frozen_snapshot_risk = _nonnegative(
+                certified_opening_snap.get("risk_usd_at_snapshot")
+            )
             if frozen_snapshot_risk is not None:
                 actual_risk = frozen_snapshot_risk
-                actual_risk_source = protected_snap.get("risk_method") or "FROZEN_SNAPSHOT"
+                actual_risk_source = (
+                    certified_opening_snap.get("risk_method") or "FROZEN_SNAPSHOT"
+                )
                 if independently_calculated_risk is None:
                     coverage.append(_finding(
                         "FROZEN_RISK_NOT_INDEPENDENTLY_VERIFIED", "COVERAGE",
@@ -1444,14 +1581,47 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                         f"position {pid} has a broker-proven SL but frozen tick economics are incomplete",
                         attempt_id=attempt_id, position_id=pid,
                     ))
+        elif first_post_fill is None:
+            if broker_protection_verified:
+                evidence = (
+                    "a complete broker position snapshot shows a protective SL"
+                    if later_broker_protection is not None else
+                    "the authoritative broker exit reason is SL"
+                )
+                notes.append(_finding(
+                    "OPENING_SNAPSHOT_MISSING_PROTECTION_OBSERVED", "NOTE",
+                    f"position {pid} has no engine opening receipt, but {evidence}; "
+                    "exact at-open cash risk remains unavailable",
+                    attempt_id=attempt_id, position_id=pid,
+                ))
+            elif broker_naked_observation is None:
+                coverage.append(_finding(
+                    "OPEN_RISK_UNKNOWN", "COVERAGE",
+                    f"opening risk/protection for {pid} has no accepted-request receipt "
+                    "and no complete broker protection evidence",
+                    attempt_id=attempt_id, position_id=pid,
+                ))
+        elif protected_snap is None:
+            if broker_naked_observation is None:
+                coverage.append(_finding(
+                    "OPEN_RISK_UNKNOWN", "COVERAGE",
+                    f"position {pid}'s accepted opening receipt does not prove the frozen "
+                    "protective request",
+                    attempt_id=attempt_id, position_id=pid,
+                ))
         else:
-            coverage.append(_finding(
-                "OPEN_RISK_UNKNOWN", "COVERAGE",
-                f"opening risk/protection for {pid} lacks an attempt-linked engine snapshot "
-                f"within {open_snapshot_grace_seconds}s of its final entry fill; periodic "
-                "broker snapshots certify current state only",
-                attempt_id=attempt_id, position_id=pid,
-            ))
+            # A confirmed broker response plus the exact accepted request is
+            # real opening evidence, so a position that closed before the first
+            # census must not be permanently tainted.  Without independent
+            # broker SL evidence we still refuse to publish an exact A-open.
+            if broker_naked_observation is None:
+                notes.append(_finding(
+                    "OPENING_PROTECTION_NOT_BROKER_CROSSCHECKED", "NOTE",
+                    f"position {pid}'s accepted opening request carried an SL, but no "
+                    "complete broker-side protection observation cross-checks it; "
+                    "exact at-open cash risk remains unavailable",
+                    attempt_id=attempt_id, position_id=pid,
+                ))
 
         current_risk = None
         current_snap = None
@@ -1466,7 +1636,7 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
                     for row in out_deals
                 )
             current_markers = [
-                snap for snap in by_observation
+                snap for snap in broker_by_observation
                 if (current_cutoff is not None and
                     _time(snap.get("observed_at")) is not None and
                     _time(snap.get("observed_at")) >= current_cutoff)
@@ -1637,8 +1807,21 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             model_request_gap_r_p = cash / planned if cash is not None else None
         intent_time = _time(intent.get("event_ts"))
         bar_time = _time(intent.get("bar_dt"))
+        first_entry_deal = min(entry_deals, key=deal_chronology_time)
+        latency_time_adjustment = _nonnegative(
+            first_entry_deal.get("broker_time_adjustment_seconds_at_collection")
+        )
+        if latency_time_adjustment is None:
+            latency_time_adjustment = broker_time_adjustment
+        bar_time_host = (
+            bar_time - dt.timedelta(seconds=latency_time_adjustment)
+            if bar_time is not None and latency_time_adjustment is not None else None
+        )
         tf_seconds = 900 if intent.get("tf") == "M15" else 3600
-        bar_close_time = bar_time + dt.timedelta(seconds=tf_seconds) if bar_time else None
+        bar_close_time = (
+            bar_time_host + dt.timedelta(seconds=tf_seconds)
+            if bar_time_host is not None else None
+        )
         engine_latency_seconds = (
             (intent_time - bar_close_time).total_seconds()
             if intent_time is not None and bar_close_time is not None else None
@@ -1658,11 +1841,30 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             (first_entry_time_host - intent_time).total_seconds()
             if intent_time is not None and first_entry_time_host is not None else None
         )
-        if ((engine_latency_seconds is not None and engine_latency_seconds < -1) or
-                (broker_latency_seconds is not None and broker_latency_seconds < -1)):
+        latency_values = {
+            "engine": engine_latency_seconds,
+            "broker": broker_latency_seconds,
+        }
+        negative_latencies = {
+            name: value for name, value in latency_values.items()
+            if value is not None and value < 0
+        }
+        if any(
+                value < -CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS
+                for value in negative_latencies.values()):
             coverage.append(_finding(
                 "LATENCY_CLOCK_INCONSISTENT", "COVERAGE",
-                f"attempt {attempt_id} has negative engine/broker latency",
+                f"attempt {attempt_id} has latency beyond the "
+                f"-{CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS:g}s clock tolerance: "
+                f"{negative_latencies}",
+                attempt_id=attempt_id, position_id=pid,
+            ))
+        elif negative_latencies:
+            notes.append(_finding(
+                "LATENCY_CLOCK_RESIDUAL_WITHIN_TOLERANCE", "NOTE",
+                f"attempt {attempt_id} has a small negative clock residual within "
+                f"the {CLOCK_LATENCY_NEGATIVE_TOLERANCE_SECONDS:g}s tolerance: "
+                f"{negative_latencies}",
                 attempt_id=attempt_id, position_id=pid,
             ))
         if slip_r_p is not None:
@@ -1720,6 +1922,7 @@ def reconcile(intents, results, deals, position_snapshots, *, signal_decisions=(
             "broker_latency_seconds": broker_latency_seconds,
             "broker_host_skew_seconds": signed_clock_skew,
             "broker_time_adjustment_seconds": broker_time_adjustment,
+            "latency_broker_time_adjustment_seconds": latency_time_adjustment,
             "deal_tickets": [str(row.get("deal_ticket")) for row in entry_deals],
             "latest_open_volume": (0.0 if state == "FLAT" else
                                    _positive(current_snap.get("volume")) if current_snap else None),

@@ -956,6 +956,111 @@ class LivePortfolioEngine:
         except Exception as exc:
             return self._shadow_coverage("ORDER_RESULT", attempt.attempt_id, exc)
 
+    def _shadow_open_position(self, attempt, payload):
+        """Persist accepted-request opening evidence without reading MT5 again."""
+        shadow = getattr(self, "shadow", None)
+        if shadow is None or attempt is None or payload is None:
+            return True
+        try:
+            shadow.record_open_position(attempt, payload)
+            return True
+        except Exception as exc:
+            return self._shadow_coverage(
+                "OPEN_POSITION_SNAPSHOT", attempt.attempt_id, exc,
+            )
+
+    def _shadow_prepare_open_position_payload(self, *args, **kwargs):
+        """Keep observer-only serialization failures out of protective handling."""
+        try:
+            return self._shadow_open_position_payload(*args, **kwargs), None
+        except Exception as exc:
+            return None, exc
+
+    def _shadow_queue_open_position(self, attempt, payload, preparation_error):
+        if attempt is None:
+            return
+        if preparation_error is not None:
+            self._shadow_after_broker(
+                self._shadow_coverage, "OPEN_POSITION_SNAPSHOT",
+                attempt.attempt_id, preparation_error,
+            )
+        else:
+            self._shadow_after_broker(
+                self._shadow_open_position, attempt, payload,
+            )
+
+    @staticmethod
+    def _shadow_open_position_payload(
+            attempt, response, signal, symbol, si, magic, requested_volume,
+            requested_price, requested_sl, requested_tp, *, request_comment="",
+            position=None, join_method="ENGINE_ACCEPTED_REQUEST_RESULT"):
+        """Freeze only facts already held after a confirmed fill.
+
+        The direct path deliberately does not call ``positions_get``.  For an
+        ambiguous send resolved by the engine's existing safety reconciliation,
+        ``position`` is the object that reconciliation already read.
+        """
+        if attempt is None:
+            return None
+        if position is None:
+            position_id = (
+                getattr(response, "position_id", "") or
+                getattr(response, "order", "")
+            )
+            position_ticket = getattr(response, "order", "")
+            volume = getattr(response, "volume", "")
+            price_open = getattr(response, "price", "")
+            broker_open_time_msc = ""
+            broker_update_time_msc = ""
+            comment = request_comment
+        else:
+            position_id = (
+                getattr(position, "identifier", "") or
+                getattr(position, "ticket", "")
+            )
+            position_ticket = getattr(position, "ticket", "")
+            volume = getattr(position, "volume", "")
+            price_open = getattr(position, "price_open", "")
+            broker_open_time_msc = (
+                getattr(position, "time_msc", "") or
+                (getattr(position, "time", 0) or 0) * 1000
+            )
+            broker_update_time_msc = getattr(position, "time_update_msc", "")
+            comment = getattr(position, "comment", "") or request_comment
+
+        volume = float(volume or requested_volume)
+        price_open = float(price_open or requested_price)
+        sl = float(requested_sl)
+        tp = float(requested_tp)
+        tick_size = float(getattr(si, "trade_tick_size", 0) or 0)
+        tick_value = float(getattr(si, "trade_tick_value", 0) or 0)
+        risk_usd = ""
+        risk_method = "ENGINE_ACCEPTED_REQUEST_RISK_UNAVAILABLE"
+        if sl > 0 and tick_size > 0 and tick_value > 0:
+            risk_usd = volume * abs(price_open - sl) / tick_size * tick_value
+            risk_method = "ENGINE_ACCEPTED_REQUEST_FROZEN_TICK_ECONOMICS"
+        return {
+            "observed_at": dtm.datetime.now(dtm.timezone.utc).isoformat(),
+            "is_present": True,
+            "broker_open_time_msc": broker_open_time_msc,
+            "broker_update_time_msc": broker_update_time_msc,
+            "position_id": position_id,
+            "position_ticket": position_ticket,
+            "broker_symbol": getattr(si, "name", "") or symbol,
+            "canonical_symbol": signal.get("symbol", symbol),
+            "magic": magic,
+            "side": signal.get("side", ""),
+            "volume": volume,
+            "price_open": price_open,
+            "sl": sl,
+            "tp": tp,
+            "swap": "",
+            "risk_usd_at_snapshot": risk_usd,
+            "risk_method": risk_method,
+            "comment": comment,
+            "join_method": join_method,
+        }
+
     def _shadow_begin_close(self, payload):
         shadow = getattr(self, "shadow", None)
         if shadow is None:
@@ -1997,6 +2102,10 @@ class LivePortfolioEngine:
         DONE_PARTIAL = getattr(self.c.mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010)
         if retcode == DONE or retcode == DONE_PARTIAL:
             raw_disposition = "DONE_PARTIAL" if retcode == DONE_PARTIAL else "DONE"
+            opening_payload, opening_payload_error = self._shadow_prepare_open_position_payload(
+                attempt, r, s, symbol, si, magic, lot, price, sl, tp,
+                request_comment=req.get("comment", ""),
+            )
             # 10010 DONE_PARTIAL: a position IS live (just smaller than asked). Booking it
             # as a failure was the old bug — the engine would have re-fired it as a dupe.
             try:
@@ -2004,6 +2113,9 @@ class LivePortfolioEngine:
             except Exception as exc:
                 self._shadow_after_broker(
                     self._shadow_order_result, attempt, r, raw_disposition,
+                )
+                self._shadow_queue_open_position(
+                    attempt, opening_payload, opening_payload_error,
                 )
                 if deferred_coverage is not None:
                     self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
@@ -2018,6 +2130,9 @@ class LivePortfolioEngine:
                 raise
             self._shadow_after_broker(
                 self._shadow_order_result, attempt, r, raw_disposition,
+            )
+            self._shadow_queue_open_position(
+                attempt, opening_payload, opening_payload_error,
             )
             if deferred_coverage is not None:
                 self._shadow_after_broker(self._shadow_coverage, *deferred_coverage)
@@ -2090,6 +2205,11 @@ class LivePortfolioEngine:
                 order=getattr(p, "ticket", None),
                 deal=None,
                 comment="reconciled_after_ambiguous_send")
+            opening_payload, opening_payload_error = self._shadow_prepare_open_position_payload(
+                attempt, proxy, s, symbol, si, magic, lot, price, sl, tp,
+                request_comment=getattr(p, "comment", ""), position=p,
+                join_method="ENGINE_AMBIGUOUS_RECONCILED_POSITION",
+            )
             try:
                 self._book_fill(s, proxy, module, magic, symbol, si, price, sl, tp, lot, rk)
             except Exception as exc:
@@ -2105,6 +2225,9 @@ class LivePortfolioEngine:
                     "AMBIGUOUS_RESOLVED_FILLED", phase="RECONCILED",
                     position_id=(getattr(p, "identifier", "") or
                                  getattr(p, "ticket", "")),
+                )
+                self._shadow_queue_open_position(
+                    attempt, opening_payload, opening_payload_error,
                 )
                 outcome = OrderOutcome(
                     "done", "FILLED_HANDLER_EXCEPTION", reason=str(exc), attempt=attempt,
@@ -2123,6 +2246,9 @@ class LivePortfolioEngine:
                 self._shadow_order_result, attempt, proxy,
                 "AMBIGUOUS_RESOLVED_FILLED", phase="RECONCILED",
                 position_id=(getattr(p, "identifier", "") or getattr(p, "ticket", "")),
+            )
+            self._shadow_queue_open_position(
+                attempt, opening_payload, opening_payload_error,
             )
             return OrderOutcome("done", "AMBIGUOUS_RESOLVED_FILLED",
                                 reason=why, attempt=attempt)

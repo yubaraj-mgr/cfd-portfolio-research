@@ -31,6 +31,7 @@ from src.execution.shadow_ledger import (
     CloseAttempt,
     CLOSE_INTENT_FIELDS,
     INTENT_FIELDS,
+    OPEN_POSITION_FIELDS,
     LedgerContext,
     RESULT_FIELDS,
     SIGNAL_FIELDS,
@@ -173,6 +174,11 @@ class RecordingObserver:
 class ResultFailingObserver(RecordingObserver):
     def record_order_result(self, *args, **kwargs):
         raise OSError("result disk full")
+
+
+class SnapshotFailingObserver(RecordingObserver):
+    def record_open_position(self, *args, **kwargs):
+        raise OSError("snapshot disk full")
 
 
 class CloseRecordingObserver(RecordingObserver):
@@ -578,10 +584,21 @@ def test_stalled_intent_fsync_cannot_delay_entry_send(tmp_path, monkeypatch):
     assert engine.shutdown_shadow_writer(timeout=2.0) is True
     results = read_csv_records(root / "order_results.csv", RESULT_FIELDS)
     intents = read_csv_records(root / "order_intents.csv", INTENT_FIELDS)
+    opening = read_csv_records(
+        root / "open_position_snapshots.csv", OPEN_POSITION_FIELDS,
+    )
     assert len(results) == 1
+    assert len(opening) == 1
     assert results[0]["disposition"] == "DONE"
     assert results[0]["result_phase"] == "RAW"
+    assert results[0]["deal_ticket"] == "777"
     assert results[0]["attempt_token"] == intents[0]["attempt_token"]
+    assert opening[0]["attempt_id"] == intents[0]["attempt_id"]
+    assert opening[0]["attempt_token"] == intents[0]["attempt_token"]
+    assert opening[0]["position_id"] == results[0]["order_ticket"]
+    assert float(opening[0]["sl"]) == pytest.approx(float(intents[0]["model_sl"]))
+    assert float(opening[0]["tp"]) == pytest.approx(float(intents[0]["model_tp"]))
+    assert opening[0]["join_method"] == "ENGINE_ACCEPTED_REQUEST_RESULT"
     assert client.sent[0]["comment"] == f"SL:{intents[0]['attempt_token']}"
     assert len(client.sent[0]["comment"]) <= MT5_COMMENT_MAX_CHARS
     assert float(intents[0]["planned_risk_usd"]) == pytest.approx(40.0)
@@ -1101,6 +1118,55 @@ def test_shadow_result_writer_failure_is_observational_only(tmp_path, monkeypatc
     assert any(stage == "ORDER_RESULT" for stage, _key, _error in observer.coverage_calls)
 
 
+def test_open_snapshot_writer_failure_is_observational_only(tmp_path, monkeypatch):
+    observer = SnapshotFailingObserver()
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert len(client.sent) == 1
+    assert client.sent[0]["action"] == "DEAL"
+    assert engine.shutdown_shadow_writer(timeout=2.0) is True
+    assert any(
+        stage == "OPEN_POSITION_SNAPSHOT"
+        for stage, _key, _error in observer.coverage_calls
+    )
+
+
+def test_open_snapshot_preparation_failure_cannot_skip_fill_handling(
+    tmp_path, monkeypatch
+):
+    observer = RecordingObserver()
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+    handled = []
+    original = engine._book_fill
+
+    def payload_failed(*_args, **_kwargs):
+        raise ValueError("observer payload encoding failed")
+
+    def fill_handled(*args, **kwargs):
+        handled.append(True)
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(engine, "_shadow_open_position_payload", payload_failed)
+    monkeypatch.setattr(engine, "_book_fill", fill_handled)
+
+    outcome = engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert outcome == "done"
+    assert handled == [True]
+    assert len(client.sent) == 1
+    assert engine.shutdown_shadow_writer(timeout=2.0) is True
+    assert observer.open_calls == []
+    assert any(
+        stage == "OPEN_POSITION_SNAPSHOT"
+        for stage, _key, _error in observer.coverage_calls
+    )
+
+
 def test_shadow_economics_failure_sends_exact_legacy_request(tmp_path, monkeypatch):
     """Observer-side serialization/calculation can never consume a real signal."""
     observer = RecordingObserver()
@@ -1185,6 +1251,32 @@ def test_ambiguous_proven_fill_preserves_fill_disposition_on_handler_error(
     assert caught.value.shadow_outcome.attempt is attempt
     assert observer.result_calls[-1]["disposition"] == "AMBIGUOUS_RESOLVED_FILLED"
     assert observer.result_calls[-1]["position_id"] == 808
+    assert len(observer.open_calls) == 1
+    assert observer.open_calls[0][1]["position_id"] == 808
+
+
+def test_direct_confirmed_fill_records_opening_receipt_even_if_handler_raises(
+    tmp_path, monkeypatch
+):
+    observer = RecordingObserver()
+    client = FakeClient(responses=[_res(price=1.0, volume=0.04)])
+    engine = _engine(tmp_path, monkeypatch, client, observer)
+
+    def fill_handler_failed(*_args, **_kwargs):
+        raise RuntimeError("post-fill handler failed")
+
+    monkeypatch.setattr(engine, "_book_fill", fill_handler_failed)
+
+    with pytest.raises(RuntimeError, match="post-fill handler failed"):
+        engine.try_order(_sig_real(_MODULE, _SYMBOL))
+
+    assert engine.shutdown_shadow_writer(timeout=2.0) is True
+    assert len(observer.open_calls) == 1
+    attempt, payload = observer.open_calls[0]
+    assert attempt.attempt_id == "attempt-id"
+    assert payload["position_id"] == 555
+    assert payload["sl"] == pytest.approx(0.99)
+    assert payload["tp"] == pytest.approx(1.05)
 
 
 def test_ambiguous_fill_adds_no_observer_mt5_read_after_reanchor(
@@ -1262,7 +1354,13 @@ def test_ambiguous_fill_adds_no_observer_mt5_read_after_reanchor(
         "result:AMBIGUOUS_RAW", "result:AMBIGUOUS_RESOLVED_FILLED",
     ]
     assert client.sent[1]["sl"] == pytest.approx(1.0)
-    assert observer.open_calls == []
+    assert client.positions_calls == 2
+    assert len(observer.open_calls) == 1
+    attempt, payload = observer.open_calls[0]
+    assert attempt.attempt_id == "attempt-id"
+    assert payload["position_id"] == 1808
+    assert payload["position_ticket"] == 1808
+    assert payload["join_method"] == "ENGINE_AMBIGUOUS_RECONCILED_POSITION"
 
 
 @pytest.mark.parametrize(
@@ -1494,3 +1592,27 @@ def test_shadow_lifecycle_and_token_comment(
             "RAW",
             "RECONCILED",
         }
+    if expected_outcome == "done":
+        assert len(observer.open_calls) == 1
+        attempt, payload = observer.open_calls[0]
+        raw_result = next(
+            call for call in observer.result_calls
+            if call["result_phase"] == "RAW"
+        )
+        # The deal ticket remains durably linked in order_results; the strict
+        # opening-snapshot CSV schema is intentionally not expanded in place.
+        assert raw_result["response"].deal == response.deal
+        assert attempt.token == _TOKEN
+        assert payload["position_id"] == response.order
+        assert payload["position_ticket"] == response.order
+        assert payload["price_open"] == pytest.approx(response.price)
+        assert payload["volume"] == pytest.approx(response.volume)
+        assert payload["sl"] == pytest.approx(client.sent[0]["sl"])
+        assert payload["tp"] == pytest.approx(client.sent[0]["tp"])
+        assert payload["comment"] == _TOKEN_COMMENT
+        assert payload["join_method"] == "ENGINE_ACCEPTED_REQUEST_RESULT"
+        assert payload["risk_method"] == (
+            "ENGINE_ACCEPTED_REQUEST_FROZEN_TICK_ECONOMICS"
+        )
+    else:
+        assert observer.open_calls == []

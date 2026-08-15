@@ -188,7 +188,7 @@ def _deal(ticket, position_id, host_time, offset_seconds, *, comment=""):
     )
 
 
-def _position(position_id, host_time, offset_seconds, *, comment=""):
+def _position(position_id, host_time, offset_seconds, *, comment="", sl=96.4):
     raw = host_time + datetime_module.timedelta(seconds=offset_seconds)
     return SimpleNamespace(
         ticket=position_id,
@@ -198,7 +198,7 @@ def _position(position_id, host_time, offset_seconds, *, comment=""):
         magic=MAGIC,
         volume=1.0,
         price_open=100.0,
-        sl=96.4,
+        sl=sl,
         tp=105.0,
         swap=0.0,
         time=int(raw.timestamp()),
@@ -390,7 +390,10 @@ def test_production_day_hard_restart_rotation_quiet_fill_extra_and_dst(
 
     # 5. A complete owned signal -> intent -> result -> broker deal remains clean.
     clock.set(REAL_DATETIME(2025, 11, 1, 1, 0, 0, tzinfo=UTC))
-    signal = _signal(clock.current - datetime_module.timedelta(hours=1))
+    signal = _signal(
+        clock.current - datetime_module.timedelta(hours=1) +
+        datetime_module.timedelta(seconds=10_800)
+    )
     observer_b.record_cycle_started(
         epoch_id="engine-b-epoch-4", accepted_sequence=4,
         observed_at=_iso(clock.current),
@@ -418,8 +421,11 @@ def test_production_day_hard_restart_rotation_quiet_fill_extra_and_dst(
     raw_fill = fill_host_time + datetime_module.timedelta(seconds=10_800)
     observer_b.record_open_position(attempt, {
         "is_present": True,
-        "position_id": 55,
-        "position_ticket": 55,
+        # MqlTradeResult supplies the order/deal tickets; the broker deal later
+        # supplies the authoritative position_id.  Deliberately keep them
+        # different so this exercises the attempt/result/deal join.
+        "position_id": 501,
+        "position_ticket": 501,
         "broker_open_time_msc": int(raw_fill.timestamp() * 1000),
         "broker_update_time_msc": int(raw_fill.timestamp() * 1000),
         "broker_symbol": BROKER_SYMBOL,
@@ -434,7 +440,7 @@ def test_production_day_hard_restart_rotation_quiet_fill_extra_and_dst(
         "risk_usd_at_snapshot": 36.0,
         "risk_method": "broker_cash_loss",
         "comment": attempt.comment,
-        "join_method": "ENGINE_POST_FILL",
+        "join_method": "ENGINE_ACCEPTED_REQUEST_RESULT",
     })
     clock.set(clock.current + datetime_module.timedelta(seconds=1))
     observer_b.record_decision(
@@ -458,9 +464,30 @@ def test_production_day_hard_restart_rotation_quiet_fill_extra_and_dst(
     )
     assert parity_tool.run(_args(ledger, reports, dedupe)) == 0
     filled = _report(reports)
+    collector_fill_report = json.loads(
+        (reports / "collector_receipt" / "shadow_ledger_report.json").read_text(
+            encoding="utf-8",
+        )
+    )
     assert filled["status"] == "CLEAN"
     assert filled["extra"] == []
     assert filled["missed"] == []
+    assert collector_fill_report["fills"][0]["position_id"] == "55"
+    assert collector_fill_report["fills"][0]["actual_open_risk_usd"] == pytest.approx(
+        36.0,
+    )
+    assert (
+        collector_fill_report["fills"][0]["actual_open_risk_source"] ==
+        "broker_cash_loss"
+    )
+    assert not any(
+        row.get("code") == "OPENING_SNAPSHOT_MISSING_PROTECTION_OBSERVED"
+        for row in collector_fill_report.get("notes", [])
+    )
+    assert not any(
+        row.get("code") in {"OPEN_RISK_UNKNOWN", "LATENCY_CLOCK_INCONSISTENT"}
+        for row in filled["coverage"]
+    )
 
     # The remaining destructive scenarios fork here because neither append-only
     # broker evidence nor fatal lifecycle coverage may be erased for phase 8.
@@ -468,6 +495,74 @@ def test_production_day_hard_restart_rotation_quiet_fill_extra_and_dst(
     checkpoint_reports = tmp_path / "checkpoint_reports"
     shutil.copytree(ledger, checkpoint)
     shutil.copytree(reports, checkpoint_reports)
+
+    # A matched fill with neither an engine opening receipt nor a broker SL is
+    # still a real safety failure. This branch must never be made CLEAN by the
+    # compatibility note for protected pre-fix fills.
+    unprotected_ledger = tmp_path / "unprotected_case"
+    unprotected_reports = tmp_path / "unprotected_reports"
+    shutil.copytree(checkpoint, unprotected_ledger)
+    clock.set(REAL_DATETIME(2025, 11, 1, 1, 6, tzinfo=UTC))
+    unprotected_observer = sj.ShadowLedgerObserver(
+        unprotected_ledger,
+        _context("engine-unprotected", activation),
+        monthly_rotation=True,
+    )
+    unprotected_observer.record_cycle_started(
+        epoch_id="engine-unprotected-epoch-1", accepted_sequence=1,
+        observed_at=_iso(clock.current),
+    )
+    naked_signal = _signal(
+        clock.current - datetime_module.timedelta(hours=1) +
+        datetime_module.timedelta(seconds=10_800)
+    )
+    unprotected_observer.record_decision(
+        naked_signal, "EMITTED", terminal=False, fill_expected=False,
+    )
+    clock.set(clock.current + datetime_module.timedelta(seconds=1))
+    naked_attempt = unprotected_observer.begin_order(
+        naked_signal, _economics(), module_comment="GBP",
+    )
+    clock.set(clock.current + datetime_module.timedelta(seconds=1))
+    naked_response = SimpleNamespace(
+        retcode=10009, order=502, deal=602, request_id=702,
+        price=100.0, volume=1.0, comment="done",
+    )
+    unprotected_observer.record_order_result(
+        naked_attempt, naked_response, "DONE", position_id="56",
+    )
+    naked_fill_time = clock.current
+    unprotected_observer.record_decision(
+        naked_signal, "FILLED", terminal=True, fill_expected=True,
+        attempt_id=naked_attempt.attempt_id, attempt_token=naked_attempt.token,
+    )
+    unprotected_observer.record_cycle_completed(
+        epoch_id="engine-unprotected-epoch-1", observed_at=_iso(clock.current),
+        deferred_queue_depth=0, pending_drop_count=0,
+    )
+    naked_deal = _deal(
+        602, 56, naked_fill_time, 10_800, comment=naked_attempt.comment,
+    )
+    naked_position = _position(
+        56, naked_fill_time, 10_800, comment=naked_attempt.comment, sl=0.0,
+    )
+    clock.set(REAL_DATETIME(2025, 11, 1, 1, 10, tzinfo=UTC))
+    active_client[0] = _DayClient(
+        clock, offset_seconds=10_800,
+        deals=(good_deal, naked_deal),
+        positions=(good_position, naked_position),
+    )
+    assert parity_tool.run(_args(
+        unprotected_ledger, unprotected_reports,
+        tmp_path / "unprotected_last_acted.json",
+    )) != 0
+    unprotected = _report(unprotected_reports)
+    assert unprotected["status"] == "COVERAGE_INCOMPLETE"
+    assert any(
+        row.get("code") == "JOURNAL_COVERAGE_ERROR" and
+        "OPEN_RISK_UNKNOWN" in row.get("message", "")
+        for row in unprotected["coverage"]
+    )
 
     # 6. A rogue owned deal on an otherwise healthy copy is a HIGH EXTRA.
     rogue_ledger = tmp_path / "rogue_ledger"

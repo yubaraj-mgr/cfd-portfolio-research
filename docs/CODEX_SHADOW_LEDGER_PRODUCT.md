@@ -126,8 +126,13 @@ Engine-written journals:
 - `close_results.csv`
 - `coverage_errors.csv`
 
-`open_position_snapshots.csv` is initialized and required for schema integrity, but is deliberately
-reserved/header-only in this integration. The engine does not make a post-fill observer MT5 query.
+`open_position_snapshots.csv` records the confirmed opening request's SL/TP and the returned fill
+identity, price, and volume. It is built only from the request and result already in hand and is
+written through the deferred observer queue; the engine still makes no post-fill observer MT5 query.
+The linked `order_results.csv` row retains the returned deal ticket, avoiding an in-place schema
+change to an already-activated journal.
+The reconciler keeps this accepted-request evidence separate from its independent broker position
+snapshots, which alone certify current presence, SL, swap, and current risk.
 
 Reconciler-written broker journals:
 
@@ -177,6 +182,9 @@ a false coverage failure. Positive broker-ahead adjustment expands and repeats t
 each persisted fact then retains its own adjustment so a later seasonal change cannot move old
 deals across activation, grace, or quiet-window boundaries. Account identity is validated around
 every MT5 query, including the final broker-native cash-risk calculations.
+Latency uses the matched entry deal's frozen per-fact offset for both the deal timestamp and the
+signal bar's broker-server wall time. Bounded negative clock residue within five seconds is retained
+as a `NOTE`; a larger negative chronology remains coverage-incomplete.
 
 ## 6. B, P, A, and cost truth
 
@@ -184,10 +192,12 @@ every MT5 query, including the final broker-native cash-risk calculations.
 - **P (planned risk):** recorded by the engine and independently rebuilt from requested lot,
   requested price, rounded requested SL, and frozen tick size/value. No observer
   `order_calc_profit` call is allowed in the send-critical path.
-- **A-open:** deliberately `UNKNOWN` in the current integration. Only an attempt-linked opening
-  snapshot could certify the SL/protection state at fill, and the engine intentionally performs no
-  observer-only post-fill MT5 read. A later collector snapshot cannot prove the position was never
-  briefly naked.
+- **A-open:** the engine freezes the confirmed request's original SL/TP plus the returned fill
+  price/volume through the deferred writer, without an observer-only MT5 read. The reconciler
+  publishes exact opening risk only when that receipt matches the frozen intent and independent,
+  complete broker evidence also proves a protective SL. A protected position that closed before
+  the first broker census is retained as an honest `NOTE`, with exact A-open left unknown; a naked
+  or unverifiable fill still fails loud.
 - **A-current:** based on the latest complete present broker snapshot. If no cash-risk value was
   frozen in that snapshot, the reconciler may call broker-native `order_calc_profit` at report time.
   Flat current risk is zero; partial positions require a snapshot after the latest partial exit. A
@@ -195,9 +205,10 @@ every MT5 query, including the final broker-native cash-risk calculations.
   unavailable.
 
 This means the product truthfully measures B/P, actual fills, actual entry slippage, realized broker
-costs, and current protection/risk. It alarms when A-current exceeds the pro-rata remaining frozen P,
-including after partial exits. It does not yet certify A-open or enable an A-open/P alarm. That is an
-explicit limitation, not a zero or inferred pass.
+costs, and current protection/risk. Where the two-source opening proof is complete it also measures
+A-open and compares it with P. It alarms when A-current exceeds the pro-rata remaining frozen P,
+including after partial exits; incomplete opening evidence remains explicitly unknown rather than a
+zero or inferred pass.
 
 Measurements remain separate:
 

@@ -158,7 +158,7 @@ def _snapshot(*, seconds=3, sl=96.4, volume=1.0, key=None, engine_linked=True):
     if engine_linked:
         row.update({
             "attempt_id": "a1", "attempt_token": "tok1",
-            "join_method": "ENGINE_POST_FILL",
+            "join_method": "ENGINE_ACCEPTED_REQUEST_RESULT",
         })
     return row
 
@@ -217,7 +217,10 @@ def _reconcile(*, intent=None, result=None, deals=None, snapshots=None,
         [_intent() if intent is None else intent],
         [_result() if result is None else result],
         [_deal(601)] if deals is None else list(deals),
-        [_snapshot()] if snapshots is None else list(snapshots),
+        ([
+            _snapshot(),
+            _snapshot(seconds=4, key="broker-current", engine_linked=False),
+        ] if snapshots is None else list(snapshots)),
         close_intents=list(close_intents),
         close_results=list(close_results),
         coverage_rows=list(coverage_rows),
@@ -276,7 +279,9 @@ def test_definite_close_failure_with_token_joined_exit_is_immediate():
 def test_proven_zero_sl_is_immediate_even_when_later_protected():
     report = _reconcile(snapshots=[
         _snapshot(seconds=2, sl=0.0, key="unprotected"),
-        _snapshot(seconds=100, sl=96.4, key="protected"),
+        _snapshot(
+            seconds=100, sl=96.4, key="protected", engine_linked=False,
+        ),
     ])
 
     finding = _finding(report, "OPENED_WITHOUT_SL")
@@ -503,12 +508,103 @@ def test_frozen_post_fill_cash_risk_does_not_drift_on_later_recalculation():
     def stale_recalculator(*_args):
         raise AssertionError("historical A must use its frozen fill-time receipt")
 
-    report = _reconcile(snapshots=[snapshot], risk_calculator=stale_recalculator)
+    report = _reconcile(
+        snapshots=[
+            snapshot,
+            _snapshot(seconds=4, key="broker-current", engine_linked=False),
+        ],
+        risk_calculator=stale_recalculator,
+    )
 
     fill = report["fills"][0]
     assert fill["actual_open_risk_usd"] == pytest.approx(36.0)
     assert fill["actual_open_risk_source"] == "mt5.order_calc_profit_at_snapshot"
     assert "RISK_CALCULATION_UNAVAILABLE" not in _codes(report, "coverage")
+
+
+def test_engine_open_receipt_joins_through_result_when_order_and_position_differ():
+    engine_receipt = _snapshot()
+    engine_receipt["position_id"] = "501"  # MqlTradeResult.order
+    engine_receipt["position_ticket"] = "501"
+    broker_snapshot = _snapshot(
+        seconds=4, key="broker-current", engine_linked=False,
+    )
+
+    report = _reconcile(snapshots=[engine_receipt, broker_snapshot])
+
+    fill = report["fills"][0]
+    assert fill["position_id"] == "p1"  # broker deal.position_id
+    assert fill["deal_tickets"] == ["601"]
+    assert fill["effective_open_sl"] == pytest.approx(96.4)
+    assert fill["actual_open_risk_usd"] == pytest.approx(36.0)
+    assert "POSITION_SNAPSHOT_IDENTITY_MISMATCH" not in _codes(report, "coverage")
+
+
+def test_intended_sl_does_not_certify_risk_when_broker_snapshot_is_naked():
+    engine_receipt = _snapshot()
+    naked_broker = _snapshot(
+        seconds=4, sl=0.0, key="broker-current", engine_linked=False,
+    )
+
+    report = _reconcile(snapshots=[engine_receipt, naked_broker])
+
+    fill = report["fills"][0]
+    assert fill["effective_open_sl"] is None
+    assert fill["actual_open_risk_usd"] is None
+    assert "CURRENT_POSITION_WITHOUT_SL" in _codes(report)
+    assert "OPEN_RISK_UNKNOWN" in _codes(report, "coverage")
+
+
+def test_protected_request_closed_at_tp_before_first_census_is_note_not_taint():
+    target_exit = _deal(
+        701, order=801, seconds=100, entry="OUT", side="SELL",
+        volume=1.0, price=105.0, reason="TP",
+    )
+
+    report = _reconcile(
+        deals=[_deal(601), target_exit], snapshots=[_snapshot()],
+    )
+
+    fill = report["fills"][0]
+    assert fill["effective_open_sl"] is None
+    assert fill["actual_open_risk_usd"] is None
+    assert "OPEN_RISK_UNKNOWN" not in _codes(report, "coverage")
+    assert "OPENING_PROTECTION_NOT_BROKER_CROSSCHECKED" in _codes(
+        report, "notes",
+    )
+
+
+def test_stale_preentry_broker_snapshot_cannot_crosscheck_opening_protection():
+    stale_broker = _snapshot(
+        seconds=-10, key="stale-broker", engine_linked=False,
+    )
+
+    report = _reconcile(snapshots=[_snapshot(), stale_broker])
+
+    assert report["fills"][0]["actual_open_risk_usd"] is None
+    assert "OPENING_PROTECTION_NOT_BROKER_CROSSCHECKED" in _codes(
+        report, "notes",
+    )
+
+
+def test_historical_broker_naked_snapshot_stays_loud_after_target_exit():
+    naked_broker = _snapshot(
+        seconds=4, sl=0.0, key="broker-naked", engine_linked=False,
+    )
+    target_exit = _deal(
+        701, order=801, seconds=100, entry="OUT", side="SELL",
+        volume=1.0, price=105.0, reason="TP",
+    )
+
+    report = _reconcile(
+        deals=[_deal(601), target_exit],
+        snapshots=[_snapshot(), naked_broker],
+    )
+
+    assert report["fills"][0]["actual_open_risk_usd"] is None
+    assert "BROKER_POSITION_OBSERVED_WITHOUT_SL" in _codes(report)
+    assert "OPEN_RISK_UNKNOWN" in _codes(report, "coverage")
+    assert report["status"] != "NO_DETERMINISTIC_FINDINGS"
 
 
 def test_equal_millisecond_closes_use_stable_deal_order_for_state():
@@ -560,7 +656,35 @@ def test_periodic_snapshot_cannot_certify_opening_protection_or_a_open():
     assert fill["actual_open_risk_usd"] is None
     assert fill["actual_current_risk_usd"] == pytest.approx(36.0)
     assert "OPENED_WITHOUT_SL" not in _codes(report)
+    assert "OPEN_RISK_UNKNOWN" not in _codes(report, "coverage")
+    assert "OPENING_SNAPSHOT_MISSING_PROTECTION_OBSERVED" in _codes(
+        report, "notes",
+    )
+
+
+def test_missing_opening_receipt_and_missing_stop_still_fail_loud():
+    naked = _snapshot(sl=0.0, engine_linked=False)
+    report = _reconcile(snapshots=[naked])
+
     assert "OPEN_RISK_UNKNOWN" in _codes(report, "coverage")
+    assert "CURRENT_POSITION_WITHOUT_SL" in _codes(report)
+    assert report["status"] != "NO_DETERMINISTIC_FINDINGS"
+
+
+def test_legacy_closed_fill_with_broker_sl_exit_is_note_not_permanent_coverage():
+    stop_exit = _deal(
+        701, order=801, seconds=100, entry="OUT", side="SELL",
+        volume=1.0, price=96.4, reason="SL",
+    )
+    report = _reconcile(
+        deals=[_deal(601), stop_exit], snapshots=[],
+    )
+
+    assert "OPEN_RISK_UNKNOWN" not in _codes(report, "coverage")
+    assert "OPENING_SNAPSHOT_MISSING_PROTECTION_OBSERVED" in _codes(
+        report, "notes",
+    )
+    assert report["fills"][0]["actual_open_risk_usd"] is None
 
 
 def test_crash_after_fill_before_raw_result_with_stripped_token_is_ambiguous():
@@ -652,17 +776,20 @@ def test_negative_grace_is_rejected_instead_of_accusing_normal_propagation(field
 
 
 def test_frozen_open_risk_is_independently_checked_against_snapshot_geometry():
-    snapshot = _snapshot(sl=92.8)
+    snapshot = _snapshot()
     snapshot.update({
-        "risk_usd_at_snapshot": 36.0,
+        "risk_usd_at_snapshot": 18.0,
         "risk_method": "mt5.order_calc_profit_at_snapshot",
     })
-    report = _reconcile(snapshots=[snapshot])
+    report = _reconcile(snapshots=[
+        snapshot,
+        _snapshot(seconds=4, key="broker-current", engine_linked=False),
+    ])
 
     finding = _finding(report, "FROZEN_RISK_MISMATCH")
     assert finding["severity"] == "IMMEDIATE"
     assert finding["value"] == pytest.approx(-0.5)
-    assert report["fills"][0]["actual_open_risk_usd"] == pytest.approx(36.0)
+    assert report["fills"][0]["actual_open_risk_usd"] == pytest.approx(18.0)
 
 
 def test_widened_current_stop_trips_open_position_overrisk_now():
@@ -806,7 +933,9 @@ def test_exit_side_and_unknown_reason_fail_closed():
 
 def test_breakeven_and_profit_lock_stops_have_zero_current_downside_risk():
     opening = _snapshot(seconds=3, sl=96.4, key="opening")
-    breakeven = _snapshot(seconds=30, sl=100.0, key="breakeven")
+    breakeven = _snapshot(
+        seconds=30, sl=100.0, key="breakeven", engine_linked=False,
+    )
     report = _reconcile(snapshots=[opening, breakeven])
 
     assert report["fills"][0]["actual_current_risk_usd"] == pytest.approx(0.0)
@@ -945,7 +1074,10 @@ def test_positive_broker_clock_skew_aligns_fill_with_host_snapshot_and_intent():
     # the protected position at T+1, which is after the actual T+0 fill.
     report = _reconcile(
         deals=[_deal(601, seconds=2)],
-        snapshots=[_snapshot(seconds=1)],
+        snapshots=[
+            _snapshot(seconds=1),
+            _snapshot(seconds=2, key="broker-current", engine_linked=False),
+        ],
         broker_host_skew_seconds=2.0,
     )
 
@@ -959,6 +1091,84 @@ def test_positive_broker_clock_skew_aligns_fill_with_host_snapshot_and_intent():
     assert "LATENCY_CLOCK_INCONSISTENT" not in _codes(report, "coverage")
 
 
+def test_server_local_bar_uses_matched_fact_offset_and_tiny_residual_is_note():
+    offset = 10_800
+    intent = _intent(seconds=26)
+    server_bar_open = T0 - dt.timedelta(hours=1) + dt.timedelta(seconds=offset)
+    intent["bar_dt"] = server_bar_open.replace(tzinfo=None).isoformat()
+
+    raw_fill = T0 + dt.timedelta(seconds=25.975 + offset)
+    deal = _deal(601)
+    deal["broker_time_adjustment_seconds_at_collection"] = offset
+    deal["broker_time"] = int(raw_fill.timestamp())
+    deal["time_msc"] = int(raw_fill.timestamp() * 1000)
+    report = _reconcile(
+        intent=intent,
+        deals=[deal],
+        snapshots=[
+            _snapshot(seconds=27),
+            _snapshot(seconds=30, key="broker-current", engine_linked=False),
+        ],
+        # The current clock may already be on the other DST offset. Historical
+        # latency must still use the adjustment frozen with this exact deal.
+        broker_host_skew_seconds=7_200,
+    )
+
+    fill = report["fills"][0]
+    assert fill["engine_latency_seconds"] == pytest.approx(26.0)
+    assert fill["broker_latency_seconds"] == pytest.approx(-0.025, abs=0.001)
+    assert fill["latency_broker_time_adjustment_seconds"] == offset
+    assert "LATENCY_CLOCK_INCONSISTENT" not in _codes(report, "coverage")
+    assert "LATENCY_CLOCK_RESIDUAL_WITHIN_TOLERANCE" in _codes(report, "notes")
+
+
+def test_live_measured_negative_clock_residual_is_a_bounded_note():
+    offset = 10_800
+    intent = _intent(seconds=26)
+    server_bar_open = T0 - dt.timedelta(hours=1) + dt.timedelta(seconds=offset)
+    intent["bar_dt"] = server_bar_open.replace(tzinfo=None).isoformat()
+    raw_fill = T0 + dt.timedelta(seconds=23.7 + offset)
+    deal = _deal(601)
+    deal["broker_time_adjustment_seconds_at_collection"] = offset
+    deal["broker_time"] = int(raw_fill.timestamp())
+    deal["time_msc"] = int(raw_fill.timestamp() * 1000)
+
+    report = _reconcile(
+        intent=intent,
+        deals=[deal],
+        broker_host_skew_seconds=offset,
+    )
+
+    assert report["fills"][0]["broker_latency_seconds"] == pytest.approx(-2.3)
+    assert "LATENCY_CLOCK_INCONSISTENT" not in _codes(report, "coverage")
+    assert "LATENCY_CLOCK_RESIDUAL_WITHIN_TOLERANCE" in _codes(report, "notes")
+
+
+def test_clock_residual_beyond_five_seconds_remains_coverage():
+    offset = 10_800
+    intent = _intent(seconds=26)
+    server_bar_open = T0 - dt.timedelta(hours=1) + dt.timedelta(seconds=offset)
+    intent["bar_dt"] = server_bar_open.replace(tzinfo=None).isoformat()
+    raw_fill = T0 + dt.timedelta(seconds=20.9 + offset)
+    deal = _deal(601)
+    deal["broker_time_adjustment_seconds_at_collection"] = offset
+    deal["broker_time"] = int(raw_fill.timestamp())
+    deal["time_msc"] = int(raw_fill.timestamp() * 1000)
+
+    report = _reconcile(
+        intent=intent,
+        deals=[deal],
+        snapshots=[
+            _snapshot(seconds=27),
+            _snapshot(seconds=30, key="broker-current", engine_linked=False),
+        ],
+        broker_host_skew_seconds=7_200,
+    )
+
+    assert report["fills"][0]["broker_latency_seconds"] == pytest.approx(-5.1)
+    assert "LATENCY_CLOCK_INCONSISTENT" in _codes(report, "coverage")
+
+
 def test_negative_tick_watermark_lag_is_signed_but_not_applied_as_clock_shift():
     report = _reconcile(broker_host_skew_seconds=-120.0)
 
@@ -970,8 +1180,8 @@ def test_negative_tick_watermark_lag_is_signed_but_not_applied_as_clock_shift():
 
 
 def test_latest_absence_tombstone_never_resurrects_stale_present_snapshot():
-    present = _snapshot(seconds=3, key="present")
-    tombstone = _snapshot(seconds=30, key="absent")
+    present = _snapshot(seconds=3, key="present", engine_linked=False)
+    tombstone = _snapshot(seconds=30, key="absent", engine_linked=False)
     tombstone.update({
         "is_present": False,
         "volume": "",
@@ -991,22 +1201,26 @@ def test_latest_absence_tombstone_never_resurrects_stale_present_snapshot():
 
 
 def test_absence_tombstone_needs_complete_deals_before_accusing_missing_exit():
-    tombstone = _snapshot(seconds=30, key="absent")
+    tombstone = _snapshot(seconds=30, key="absent", engine_linked=False)
     tombstone.update({"is_present": False, "volume": "", "price_open": "", "swap": ""})
     coverage = dict(ALL_SOURCES, deals=False)
 
-    report = _reconcile(snapshots=[_snapshot(), tombstone], source_coverage=coverage)
+    report = _reconcile(snapshots=[
+        _snapshot(engine_linked=False), tombstone,
+    ], source_coverage=coverage)
 
     assert "CURRENT_POSITION_ABSENT_WITHOUT_EXIT" not in _codes(report)
     assert "CURRENT_POSITION_ABSENCE_UNVERIFIED" in _codes(report, "coverage")
 
 
 def test_post_deal_cut_tombstone_defers_missing_exit_until_next_collection():
-    tombstone = _snapshot(seconds=30, key="post-cut-absence")
+    tombstone = _snapshot(
+        seconds=30, key="post-cut-absence", engine_linked=False,
+    )
     tombstone.update({
         "is_present": False, "volume": "", "price_open": "", "swap": "",
     })
-    snapshots = [_snapshot(), tombstone]
+    snapshots = [_snapshot(engine_linked=False), tombstone]
 
     first = _reconcile(
         snapshots=snapshots,
@@ -1023,7 +1237,7 @@ def test_post_deal_cut_tombstone_defers_missing_exit_until_next_collection():
 
 
 def test_open_position_swap_includes_current_snapshot_and_never_defaults_to_zero():
-    snapshot = _snapshot()
+    snapshot = _snapshot(engine_linked=False)
     snapshot["swap"] = -2.0
     report = _reconcile(snapshots=[snapshot])
 
@@ -1039,7 +1253,7 @@ def test_open_position_swap_includes_current_snapshot_and_never_defaults_to_zero
     assert "CURRENT_SWAP_UNKNOWN" in _codes(unknown, "coverage")
 
     unproven = _reconcile(
-        snapshots=[_snapshot()],
+        snapshots=[_snapshot(engine_linked=False)],
         source_coverage=dict(ALL_SOURCES, positions=False),
     )
     assert unproven["costs"][0]["swap"] is None
@@ -1049,9 +1263,9 @@ def test_open_position_swap_includes_current_snapshot_and_never_defaults_to_zero
 
 
 def test_same_instant_contradictory_position_snapshots_fail_closed():
-    expensive = _snapshot(seconds=3, key="same-cut-a")
+    expensive = _snapshot(seconds=3, key="same-cut-a", engine_linked=False)
     expensive["swap"] = -99.0
-    cheap = _snapshot(seconds=3, key="same-cut-b")
+    cheap = _snapshot(seconds=3, key="same-cut-b", engine_linked=False)
     cheap["swap"] = 0.0
 
     report = _reconcile(snapshots=[expensive, cheap])
@@ -1067,7 +1281,9 @@ def test_partial_position_swap_combines_realized_deals_and_current_remainder():
         701, order=801, seconds=100, entry="OUT", side="SELL",
         volume=0.4, price=101.0, swap=-0.2,
     )
-    current = _snapshot(seconds=101, volume=0.6, key="partial-current")
+    current = _snapshot(
+        seconds=101, volume=0.6, key="partial-current", engine_linked=False,
+    )
     current["swap"] = -1.2
     report = _reconcile(
         deals=[_deal(601), exit_deal],
@@ -1125,7 +1341,10 @@ def test_frozen_a_crosscheck_ignores_later_fx_sensitive_risk_calculator():
     })
 
     report = _reconcile(
-        snapshots=[snapshot],
+        snapshots=[
+            snapshot,
+            _snapshot(seconds=4, key="broker-current", engine_linked=False),
+        ],
         risk_calculator=lambda *_args: 72.0,
     )
 
